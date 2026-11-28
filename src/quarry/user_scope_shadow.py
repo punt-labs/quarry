@@ -1,125 +1,65 @@
-"""Prune a stray user-scope ``mcpServers.quarry`` entry from ``~/.claude.json``."""
+"""Prune the quarry leftovers that shadow or duplicate the Claude Code plugin."""
 
 from __future__ import annotations
 
-import json
-from pathlib import Path
-from typing import TYPE_CHECKING, ClassVar, Self, final
+from typing import TYPE_CHECKING, Self, final
 
-from quarry.atomic_file import AtomicFile
-from quarry.file_lock import FileLock
+from quarry.claude_json_prune import ClaudeJsonPrune
+from quarry.doctor_mcp import ClaudeCodeMcp
 from quarry.home_paths import QuarryHome
-from quarry.json_file import JsonFile
-from quarry.mcp_constants import MCP_SERVER_NAME as _MCP_SERVER_NAME
-from quarry.shadow_prune import ShadowPrune, ShadowPruneKind
+from quarry.project_plugin_installs import ProjectPluginInstalls
+from quarry.prune_outcome import PruneOutcome
 
 if TYPE_CHECKING:
-    from quarry.doctor_mcp import ClaudeCodeMcp
+    from quarry.results import CheckResult
 
 
 @final
 class UserScopeShadow:
-    """Prune a stray ``mcpServers.quarry`` entry from ``~/.claude.json``.
+    """Prune what older quarry installers left beside the Claude Code plugin.
 
-    The quarry Claude Code plugin owns the server
-    (tool-enable-disable.md §2.6/§2.8), so a user-scope entry shadows it when
-    the plugin is confirmed registered at user scope. A project-scope-only
-    plugin install does not own the server for this user, so the fallback
-    stays. This collaborator of :class:`~quarry.doctor_mcp.ClaudeCodeMcp` owns
-    the ``~/.claude.json`` path and pruning, not plugin registration.
-
-    Claude Code's primary state file grows with session history, so it uses a
-    generous cap rather than :attr:`JsonFile.MAX_BYTES`, which guards untrusted
-    configuration.
+    The quarry plugin owns the server (tool-enable-disable.md §2.6/§2.8), so a
+    stray ``mcpServers.quarry`` entry -- top-level or per-project -- shadows it,
+    and a plugin install outside user scope lists quarry a second time. The
+    entries go, but only when the plugin is confirmed registered at user scope:
+    the ``--no-plugin`` path and a project-scope-only install still need their
+    own entry. The extra installs are reported with the command that removes
+    them, not removed: a project-scope install lives in that project's tracked
+    settings file. :class:`ClaudeJsonPrune` edits ``~/.claude.json`` and
+    :class:`ProjectPluginInstalls` reads the registry.
     """
 
-    __slots__ = ("_claude_json_path", "_plugin")
-
-    # Claude Code's own history-bearing state file has been reported well past
-    # the 1 MiB untrusted-config cap (60+ MiB); this bound only rules out a
-    # truly pathological file, not a real one.
-    _CLAUDE_JSON_MAX_BYTES: ClassVar[int] = 128 * 1024 * 1024
+    __slots__ = ("_plugin",)
 
     _plugin: ClaudeCodeMcp
-    _claude_json_path: Path
 
-    def __new__(
-        cls, plugin: ClaudeCodeMcp, claude_json_path: Path | None = None
-    ) -> Self:
-        """Select Claude Code's state file and plugin-scope check for safe pruning."""
+    def __new__(cls, plugin: ClaudeCodeMcp) -> Self:
+        """Select the plugin-scope check that gates the cleanup."""
         self = super().__new__(cls)
         self._plugin = plugin
-        self._claude_json_path = claude_json_path or (
-            QuarryHome.home() / ".claude.json"
-        )
         return self
 
-    def prune(self) -> ShadowPrune:
-        """Remove the stray entry; a no-op, never an error, when not applicable.
+    def prune(self) -> PruneOutcome:
+        """Remove the stray entries and report the extra installs; never raise.
 
-        Opportunistic: a no-op when the plugin is not registered at user
-        scope (the ``--no-plugin`` path, and a project-scope-only install,
-        still need their own user-scope entry), the file is absent, or the
-        ``quarry`` key is already gone -- the file is then never touched.
-
-        ``~/.claude.json`` is Claude Code's own primary state file; this
-        process's :class:`~quarry.file_lock.FileLock` only serializes against
-        other punt tools, not against Claude Code's own writer, which does not
-        take it. A concurrent Claude-Code write landing between the read below
-        and the rename can still be lost -- accepted because this prune runs
-        only from install/doctor/uninstall (rare) and the read-to-write window
-        is the smallest this method can make it.
+        Opportunistic: nothing is touched when the plugin is not registered at
+        user scope. An unreadable plugin registry is not "not registered" -- it
+        is reported, so a damaged registry never reads as a clean machine.
         """
-        if not self._plugin.check().passed:
-            return ShadowPrune(ShadowPruneKind.ABSENT)
-        # Every I/O path -- taking the lock, reading, and the atomic write --
-        # is caught here so prune() honors its "never an error" contract: a
-        # read-only or full home must not propagate out and abort quarry
-        # uninstall before the service is removed. The stray entry is cosmetic;
-        # an I/O failure is reported as UNREADABLE, never raised. ValueError
-        # covers a malformed ~/.claude.json from JsonFile.load.
-        try:
-            with FileLock.shared(self._claude_json_path):
-                return self._strip_entry()
-        except (OSError, ValueError) as exc:
-            return ShadowPrune(
-                ShadowPruneKind.UNREADABLE, JsonFile.why(exc, self._claude_json_path)
-            )
-
-    def _strip_entry(self) -> ShadowPrune:
-        """Delete the ``quarry`` key under a held lock; the file-touch boundary.
-
-        Raises ``OSError``/``ValueError`` on an unreadable or unwritable file;
-        :meth:`prune` catches both and reports them as UNREADABLE.
-        """
-        if not self._claude_json_path.exists():
-            return ShadowPrune(ShadowPruneKind.ABSENT)
-        config = JsonFile.load(
-            self._claude_json_path, max_bytes=self._CLAUDE_JSON_MAX_BYTES
+        check = self._plugin.check()
+        if not check.passed:
+            return self._skipped(check)
+        state_file = QuarryHome.home() / ".claude.json"
+        stray = ClaudeJsonPrune(state_file).run()
+        return stray.merged_with(
+            ProjectPluginInstalls(self._plugin.registry_path).report()
         )
-        servers = config.get("mcpServers")
-        if not isinstance(servers, dict) or _MCP_SERVER_NAME not in servers:
-            return ShadowPrune(ShadowPruneKind.ABSENT)
-        if not self._is_quarrys_own_entry(servers[_MCP_SERVER_NAME]):
-            # A user deliberately set a different quarry command/remote. Deleting
-            # it would be silent data loss; leave it and let the user decide.
-            return ShadowPrune(ShadowPruneKind.PRESERVED)
-        del servers[_MCP_SERVER_NAME]
-        AtomicFile(self._claude_json_path).replace(json.dumps(config, indent=2) + "\n")
-        return ShadowPrune(ShadowPruneKind.REMOVED)
 
     @staticmethod
-    def _is_quarrys_own_entry(entry: object) -> bool:
-        """Return whether *entry* is the ``quarry mcp`` registration quarry writes.
-
-        Matches a stdio entry whose command is the ``quarry`` binary (by
-        basename, so an absolute path still matches) and whose args are exactly
-        ``["mcp"]`` -- the shape :meth:`ClaudeCodeMcp._command` produces. Any
-        other shape is a user's own entry and is never deleted.
-        """
-        if not isinstance(entry, dict):
-            return False
-        command = entry.get("command")
-        if not isinstance(command, str) or Path(command).name != "quarry":
-            return False
-        return entry.get("args") == ["mcp"]
+    def _skipped(check: CheckResult) -> PruneOutcome:
+        """Return the outcome of a prune the failed *check* ruled out."""
+        prefix = ClaudeCodeMcp.CONFIG_ERROR_PREFIX
+        if not check.message.startswith(prefix):
+            return PruneOutcome()
+        why = check.message.removeprefix(prefix)
+        return PruneOutcome(problems=(f"skipped: plugin registry unreadable ({why})",))

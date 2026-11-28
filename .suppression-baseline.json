@@ -29,6 +29,9 @@
     "src/quarry/checkout_ignore.py": {
       "noqa": 1
     },
+    "src/quarry/claude_call.py": {
+      "noqa": 1
+    },
     "src/quarry/cli_admin.py": {
       "noqa": 3
     },
@@ -81,9 +84,6 @@
       "noqa": 3
     },
     "src/quarry/doctor_inference.py": {
-      "noqa": 1
-    },
-    "src/quarry/doctor_mcp.py": {
       "noqa": 1
     },
     "src/quarry/doctor_memory.py": {
@@ -245,5 +245,5 @@
       "per_file_ignores": 1
     }
   },
-  "updated_at": "2026-11-27T09:19:25Z"
+  "updated_at": "2026-11-28T01:21:44Z"
 }

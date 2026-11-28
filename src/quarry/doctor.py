@@ -223,6 +223,10 @@ def _configure_mcp_clients() -> None:
     for entry in (
         CheckEntry("Claude Code MCP", lambda: ClaudeCodeMcp().configure()),
         CheckEntry("Claude Desktop MCP", lambda: ClaudeDesktopMcp().configure()),
+        CheckEntry(
+            "Stray quarry MCP entries",
+            lambda: UserScopeShadow(ClaudeCodeMcp()).prune().as_check_result(),
+        ),
     ):
         if (check := CheckRunner.attempt(entry)) is not None:
             _print_check(check)
@@ -320,7 +324,7 @@ def _run_checks() -> list[CheckResult]:
             "Claude Desktop MCP", lambda: ClaudeDesktopMcp().check(), needs=Need.HOME
         ),
         CheckEntry(
-            "User-scope MCP shadow",
+            "Stray quarry MCP entries",
             lambda: UserScopeShadow(ClaudeCodeMcp()).prune().as_check_result(),
             needs=Need.HOME,
         ),

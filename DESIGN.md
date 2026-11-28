@@ -534,6 +534,10 @@ Fixed in two parts:
 
 `ClaudeDesktopMcp` moved to its own module (`claude_desktop_mcp.py`) in the same change: the two classes (Claude Code's plugin-aware registry read vs. Claude Desktop's direct JSON-config write) shared no methods and no state, so `doctor_mcp.py` was two unrelated concerns bundled by name alone. The split paid down real OO debt (module_size 293→209 lines, max_complexity 8→5) that the new gate+prune logic would otherwise have pushed well over the module-size ratchet.
 
+### Amendment 2026-11-27 (PL-1772): the prune covers per-project entries and reports plugin installs outside user scope
+
+Before commit ae9b68a, `claude mcp add` ran without a scope, so older installers wrote `projects["<dir>"].mcpServers.quarry` into `~/.claude.json`; a project entry wins over the plugin's server in that project. The registry can also hold `quarry@punt-labs` installs at project or local scope beside the user-scope one. `UserScopeShadow` (`user_scope_shadow.py`) is a coordinator, gated as before on the plugin being registered at user scope (an unreadable registry is reported, not treated as clean), over collaborators: `QuarryMcpEntry` recognizes by structure, and for the `sh -c` forms by exact literal, the entries quarry's installers wrote; `ClaudeJsonPrune` strips every such entry, top-level and per-project, in one locked read and one atomic write, stamping the file before and after so a concurrent Claude Code write is retried rather than clobbered, and refusing to rewrite a file another user owns; `ProjectPluginInstalls` only reads the registry. Plugin installs outside user scope are reported with their project path and the command to run there (`cd <projectPath> && claude plugin uninstall quarry@punt-labs --scope <scope>`) and are never uninstalled by quarry: a project-scope install is recorded in that project's committed `.claude/settings.json`, which quarry must not rewrite. Failures are reported in the `PruneOutcome`, never raised; the doctor check "Stray quarry MCP entries" warns while anything is left for the user.
+
 ---
 
 ## DES-025: Agent Tool Access — disallowedTools vs tools
