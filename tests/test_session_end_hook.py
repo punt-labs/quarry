@@ -410,3 +410,47 @@ def test_the_payload_arrives_byte_for_byte_and_is_never_executed(
     assert result.returncode == 0
     assert _wait_for_file(out) == payload
     assert not marker.exists()
+
+
+class TestSessionEndWithStderrClosed:
+    """The harness may have closed its end of the hook's stderr by teardown."""
+
+    @staticmethod
+    def _run_with_dead_stderr(
+        home: Path, env_home: str | None = None
+    ) -> subprocess.CompletedProcess[bytes]:
+        read_end, write_end = os.pipe()
+        os.close(read_end)  # a write to this pipe now raises SIGPIPE
+        env = _env(home, [home])
+        if env_home is not None:
+            env["HOME"] = env_home
+        try:
+            return subprocess.run(
+                [BASH, str(HOOK)],
+                input=PAYLOAD.encode(),
+                stdout=subprocess.DEVNULL,
+                stderr=write_end,
+                env=env,
+                cwd=home,
+                timeout=30,
+                check=False,
+            )
+        finally:
+            os.close(write_end)
+
+    def test_an_unusable_log_does_not_cost_the_payload(self, tmp_path: Path) -> None:
+        out = tmp_path / "payload.bin"
+        _mock_capture_hook(tmp_path, out)
+        log = tmp_path / LOG_REL
+        log.parent.mkdir(parents=True)
+        os.mkfifo(log)
+        result = self._run_with_dead_stderr(tmp_path)
+        assert result.returncode == 0
+        assert _wait_for_file(out) == PAYLOAD.encode()
+
+    def test_a_relative_home_does_not_cost_the_payload(self, tmp_path: Path) -> None:
+        out = tmp_path / "payload.bin"
+        _mock_capture_hook(tmp_path, out)
+        result = self._run_with_dead_stderr(tmp_path, env_home="relhome")
+        assert result.returncode == 0
+        assert _wait_for_file(out) == PAYLOAD.encode()
