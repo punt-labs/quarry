@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import errno
+import gc
 import logging
 import threading
 import time
@@ -390,6 +391,50 @@ async def test_a_cancelled_queued_spool_is_unfinished_and_corrected_when_it_ends
 
     assert tally.term_of(job) is AbortTerm.SPOOLED
     assert "spooled for recovery" in job.state.error
+
+
+def _forbid_shield(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Make ``asyncio.shield`` fail: a CPython 3.14.0 shield reports a late failure."""
+
+    def refused(_arg: object) -> object:
+        msg = "asyncio.shield reports a late failure to the loop on CPython 3.14.0"
+        raise AssertionError(msg)
+
+    monkeypatch.setattr(asyncio, "shield", refused)
+
+
+async def test_a_spool_that_fails_after_its_waiter_was_cancelled_is_not_reported(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _forbid_shield(monkeypatch)
+    heard: list[str] = []
+    asyncio.get_running_loop().set_exception_handler(
+        lambda _loop, context: heard.append(str(context.get("message")))
+    )
+    abort, tally = _abort(tmp_path)
+    job = _job("a")
+    release = threading.Event()
+
+    async def fails(_self: DaemonThreads, _call: object) -> Aborted:
+        await asyncio.get_running_loop().run_in_executor(None, release.wait, 5)
+        msg = "late disk failure detail"
+        raise RuntimeError(msg)
+
+    with caplog.at_level(logging.INFO, logger="quarry.daemon"):
+        with patch.object(DaemonThreads, "run", fails):
+            running = asyncio.ensure_future(abort.fail_off_loop([job]))
+            await asyncio.sleep(0.05)
+            running.cancel()
+            await asyncio.wait({running})
+            release.set()
+            while tally.term_of(job) is AbortTerm.UNFINISHED:
+                await asyncio.sleep(0.005)
+        gc.collect()
+        await asyncio.sleep(0.05)
+
+    assert heard == []
+    assert "late disk failure detail" not in caplog.text
+    assert "a late spool of a _Unit job for c (task a) failed" in caplog.text
 
 
 async def test_spool_writes_run_on_daemon_threads_not_the_default_executor(

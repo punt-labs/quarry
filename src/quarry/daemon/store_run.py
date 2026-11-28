@@ -114,8 +114,8 @@ class StoreRun:
         """Return how the store ended, or raise what it raised.
 
         A cancel of the waiter does not cancel the store: it ends the wait only.
-        ``asyncio.wait`` gives that without ``asyncio.shield``, which from
-        Python 3.14 reports a failure of the store to the loop's exception handler
+        ``asyncio.wait`` gives that without ``asyncio.shield``, which in CPython
+        3.14.0 reports a failure of the store to the loop's exception handler
         when the waiter was cancelled first, on top of what :meth:`detach` logs.
         """
         await asyncio.wait({self._task})

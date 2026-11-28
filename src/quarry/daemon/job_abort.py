@@ -163,24 +163,25 @@ class JobAbort:
         """Spool one job on a daemon thread and record it on the loop when it ends.
 
         A cancel of the wait records the job *unfinished* and leaves the spool
-        thread's future, which the wait only shields, to correct it when it ends.
+        thread's future, which the wait does not cancel, to correct it when it ends.
+        The wait is ``asyncio.wait``, not ``asyncio.shield``: CPython 3.14.0's
+        shield reports a failure of the inner future to the loop's exception
+        handler when its waiter was cancelled first, unredacted and on top of what
+        :meth:`AbortRecord.late` logs.
         """
         spooling = self._spool(item)
         try:
-            outcome = await asyncio.shield(spooling)
+            await asyncio.wait({spooling})
+            failure = spooling.exception()  # a cancelled spool raises here
         except asyncio.CancelledError:
             self._record.record(item, AbortReason.UNFINISHED)
             spooling.add_done_callback(partial(self._record.late, item))
             raise
-        except Exception as exc:
-            logger.error(
-                "abort: spooling a %s job for %s failed",
-                type(item.job).__name__,
-                item.job.collection,
-                exc_info=RedactedFailure.of(exc),
-            )
-            outcome = AbortReason.NOT_WRITTEN
-        self._record.record(item, outcome)
+        if failure is None:
+            self._record.record(item, spooling.result())
+        else:
+            item.log_failure("spooling", failure)
+            self._record.record(item, AbortReason.NOT_WRITTEN)
 
     def _spool(self, item: QueuedUnit) -> asyncio.Future[Aborted]:
         """Start deciding *item*'s outcome on a daemon thread."""

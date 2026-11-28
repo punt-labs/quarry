@@ -119,7 +119,20 @@ async def test_a_cancelled_waiter_leaves_the_store_running() -> None:
     assert outcome.results == {"chunks": 2}
 
 
-async def test_a_late_failure_after_a_cancelled_waiter_is_not_reported() -> None:
+def _forbid_shield(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Make ``asyncio.shield`` fail: a CPython 3.14.0 shield reports a late failure."""
+
+    def refused(_arg: object) -> object:
+        msg = "asyncio.shield reports a late failure to the loop on CPython 3.14.0"
+        raise AssertionError(msg)
+
+    monkeypatch.setattr(asyncio, "shield", refused)
+
+
+async def test_a_late_failure_after_a_cancelled_waiter_is_not_reported(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _forbid_shield(monkeypatch)
     release = threading.Event()
     heard: list[str] = []
     asyncio.get_running_loop().set_exception_handler(
