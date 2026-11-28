@@ -39,7 +39,8 @@ class PluginInstall:
 
     def advice(self) -> str:
         """Return the command that removes this install, and where to run it."""
-        uninstall = f"claude plugin uninstall {PLUGIN_KEY} --scope {self.scope}"
+        scope = shlex.quote(self.scope)
+        uninstall = f"claude plugin uninstall {PLUGIN_KEY} --scope {scope}"
         if not self.project_path:
             return f"{uninstall} (in the project it was installed in)"
         return f"cd {shlex.quote(self.project_path)} && {uninstall}"

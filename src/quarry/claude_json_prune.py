@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import ClassVar, Self, final
 
-from quarry.atomic_file import AtomicFile
+from quarry.atomic_file import AtomicFile, RenameVetoedError
 from quarry.doctor_failure import CheckFailure
 from quarry.file_lock import FileLock
 from quarry.json_file import ConfigError, JsonFile
@@ -46,10 +46,13 @@ class ClaudeJsonPrune:
 
     ``~/.claude.json`` is Claude Code's own file, and its writer does not take
     this process's :class:`~quarry.file_lock.FileLock`. So the file is stamped
-    when read and stamped again just before the rename; a change in between
-    discards the attempt and starts over, up to :attr:`_ATTEMPTS` times, rather
-    than overwrite what Claude Code just wrote. The rename itself cannot be made
-    atomic with that check, so the window is the few microseconds between them.
+    before it is read and stamped again by :meth:`AtomicFile.replace` after the
+    temp file is written and fsynced, immediately before the rename; a change in
+    between discards the attempt and starts over, up to :attr:`_ATTEMPTS`
+    times, rather than overwrite what Claude Code just wrote. The check and the
+    rename are two system calls, so a write landing between that one ``stat`` and
+    that one ``rename`` is still lost; nothing short of a lock Claude Code
+    honours closes it.
 
     Claude Code's state file grows with session history, so it uses a generous
     cap rather than :attr:`JsonFile.MAX_BYTES`, which guards untrusted
@@ -111,12 +114,16 @@ class ClaudeJsonPrune:
             return self._unrewritten(found, why, preserved)
         try:
             text = json.dumps(config, indent=2, ensure_ascii=False, allow_nan=False)
-        except ValueError as exc:
-            return self._unrewritten(found, f"not writable as JSON: {exc}", preserved)
-        if _Stamp.of(self._path) != stamp:
-            return None
+        except (ValueError, RecursionError) as exc:
+            # RecursionError: a deeply nested object outruns json's own stack.
+            why = f"not writable as JSON: {CheckFailure.detail(exc)}"
+            return self._unrewritten(found, why, preserved)
         try:
-            AtomicFile(self._path).replace(text + "\n")
+            AtomicFile(self._path).replace(
+                text + "\n", before_rename=lambda: _Stamp.of(self._path) == stamp
+            )
+        except RenameVetoedError:
+            return None
         except OSError as exc:
             return self._unrewritten(found, CheckFailure.detail(exc), preserved)
         return PruneOutcome(removed=removed, preserved=preserved)

@@ -7,9 +7,16 @@ import os
 import stat
 import tempfile
 from pathlib import Path
-from typing import Self, final
+from typing import TYPE_CHECKING, Self, final
 
-__all__ = ["AtomicFile"]
+if TYPE_CHECKING:
+    from collections.abc import Callable
+
+__all__ = ["AtomicFile", "RenameVetoedError"]
+
+
+class RenameVetoedError(Exception):
+    """A ``before_rename`` check refused the rename; the target is untouched."""
 
 
 @final
@@ -70,7 +77,13 @@ class AtomicFile:
             return ""
         return self._path.read_text(encoding="utf-8", newline="")
 
-    def replace(self, text: str, *, mode: int | None = None) -> None:
+    def replace(
+        self,
+        text: str,
+        *,
+        mode: int | None = None,
+        before_rename: Callable[[], bool] | None = None,
+    ) -> None:
         """Replace the file's contents with *text* atomically.
 
         Write *text* to a temp file in the target's own directory, flush and
@@ -81,6 +94,11 @@ class AtomicFile:
         ``mode`` forces the replacement's permission bits when set; ``None``
         keeps the default policy of preserving an existing target's mode, else
         :data:`_NEW_FILE_MODE`.
+
+        ``before_rename`` runs after the temp is written, fsynced and
+        chmod-ed, immediately before the rename. A caller that must not
+        overwrite a concurrent writer checks the target there; returning
+        ``False`` removes the temp and raises :class:`RenameVetoedError`.
         """
         target = self._write_target()
         directory = target.parent
@@ -110,6 +128,8 @@ class AtomicFile:
             # ``Path.replace`` preserves the temp's 0600, so stamp the intended
             # mode before the rename or an existing 0644 file would become 0600.
             tmp.chmod(self._replacement_mode(target, mode))
+            if before_rename is not None and not before_rename():
+                raise RenameVetoedError
             tmp.replace(target)
         except BaseException:
             # Any pre-rename failure (of any exception type) orphans the temp;

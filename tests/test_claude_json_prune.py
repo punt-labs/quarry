@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import stat
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
@@ -169,7 +170,9 @@ def test_a_write_failure_says_what_was_found_and_leaves_the_bytes(
     _write(state, _config(Path("/p")))
     before = state.read_bytes()
 
-    def fail(_self: AtomicFile, _text: str) -> None:
+    def fail(
+        _self: AtomicFile, _text: str, *, before_rename: Callable[[], bool]
+    ) -> None:
         raise OSError(28, "no space")
 
     monkeypatch.setattr(AtomicFile, "replace", fail)
@@ -275,9 +278,11 @@ def test_every_entry_goes_in_one_read_and_one_write(
         reads.append(path)
         return real_load(path, max_bytes=max_bytes)
 
-    def counting_replace(self: AtomicFile, text: str) -> None:
+    def counting_replace(
+        self: AtomicFile, text: str, *, before_rename: Callable[[], bool]
+    ) -> None:
         writes.append(self.path)
-        real_replace(self, text)
+        real_replace(self, text, before_rename=before_rename)
 
     monkeypatch.setattr(JsonFile, "load", staticmethod(counting_load))
     monkeypatch.setattr(AtomicFile, "replace", counting_replace)
