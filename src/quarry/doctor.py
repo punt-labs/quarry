@@ -320,7 +320,7 @@ def _run_checks() -> list[CheckResult]:
             "Claude Desktop MCP", lambda: ClaudeDesktopMcp().check(), needs=Need.HOME
         ),
         CheckEntry(
-            "User-scope MCP shadow",
+            "Stray quarry MCP entries",
             lambda: UserScopeShadow(ClaudeCodeMcp()).prune().as_check_result(),
             needs=Need.HOME,
         ),

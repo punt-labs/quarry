@@ -534,6 +534,10 @@ Fixed in two parts:
 
 `ClaudeDesktopMcp` moved to its own module (`claude_desktop_mcp.py`) in the same change: the two classes (Claude Code's plugin-aware registry read vs. Claude Desktop's direct JSON-config write) shared no methods and no state, so `doctor_mcp.py` was two unrelated concerns bundled by name alone. The split paid down real OO debt (module_size 293→209 lines, max_complexity 8→5) that the new gate+prune logic would otherwise have pushed well over the module-size ratchet.
 
+### Amendment 2026-11-27 (PL-1772): the prune covers per-project entries and project-scope plugin installs
+
+Before commit ae9b68a, `claude mcp add` ran without a scope, so older installers wrote `projects["<dir>"].mcpServers.quarry` into `~/.claude.json`; a project entry wins over the plugin's server in that project. The registry can also hold `scope: project` installs of `quarry@punt-labs` beside the user-scope one. `UserScopeShadow` (now `user_scope_shadow.py`) is a coordinator, gated as before on the plugin being registered at user scope, over three collaborators: `QuarryMcpEntry` recognizes by structure the entries quarry's installers wrote (`quarry mcp`, `uvx --from quarry-mcp|punt-quarry quarry mcp`, the `sh -c` mcp-proxy fallback); `ClaudeJsonPrune` strips every such entry, top-level and per-project, in one locked read and one atomic write, preserving and naming any custom entry; `ProjectPluginInstalls` runs `claude plugin uninstall quarry@punt-labs --scope project` from each entry's `projectPath` (project scope is keyed by cwd) and never edits the registry. Failures are reported in the `PruneOutcome` outcome, never raised. The doctor check is now named "Stray quarry MCP entries".
+
 ---
 
 ## DES-025: Agent Tool Access — disallowedTools vs tools

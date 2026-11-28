@@ -14,6 +14,15 @@ across `transform`, `index`, and `connector`).
 
 ## [Unreleased]
 
+### Fixed
+
+- install: `quarry install`, `quarry doctor` and `quarry uninstall` now remove
+  the per-project `mcpServers.quarry` entries that older installers wrote into
+  `~/.claude.json`, and the project-scope installs of the `quarry@punt-labs`
+  plugin (through `claude plugin uninstall --scope project`), so Claude Code no
+  longer lists quarry twice. A custom `quarry` entry is left in place and its
+  project is named in the report, which also gives counts and project paths.
+
 ## [4.0.0] - 2026-11-27
 
 ### Changed

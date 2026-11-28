@@ -12,8 +12,9 @@ import pytest
 from quarry.atomic_file import AtomicFile
 from quarry.doctor_mcp import ClaudeCodeMcp
 from quarry.json_file import JsonFile
-from quarry.shadow_prune import ShadowPrune, ShadowPruneKind
+from quarry.prune_outcome import PruneKind, PruneOutcome
 from quarry.user_scope_shadow import UserScopeShadow
+from tests.home_only import HomeOnly
 from tests.test_quarry_mcp_entry import CUSTOM, WRITTEN_BY_QUARRY
 
 MP = pytest.MonkeyPatch
@@ -107,13 +108,12 @@ class _Machine:
         )
 
     def shadow(self, claude: _FakeClaude | None = None) -> UserScopeShadow:
-        return UserScopeShadow(
-            ClaudeCodeMcp(self.registry), self.claude_json, claude or _FakeClaude()
-        )
+        return UserScopeShadow(ClaudeCodeMcp(self.registry), claude or _FakeClaude())
 
 
 @pytest.fixture
-def machine(tmp_path: Path) -> _Machine:
+def machine(tmp_path: Path, monkeypatch: MP) -> _Machine:
+    HomeOnly.apply(monkeypatch, tmp_path)
     return _Machine(tmp_path)
 
 
@@ -236,7 +236,7 @@ def test_a_preserved_entry_does_not_stop_the_others_being_removed(
 
     assert result.removed == (str(mine),)
     assert result.preserved == (str(theirs),)
-    assert result.kind is ShadowPruneKind.REMOVED
+    assert result.kind is PruneKind.REMOVED
 
 
 def test_the_top_level_entry_is_still_removed(machine: _Machine) -> None:
@@ -263,7 +263,7 @@ def test_nothing_is_written_when_there_is_nothing_to_prune(
 
     result = machine.shadow().prune()
 
-    assert result.kind is ShadowPruneKind.ABSENT
+    assert result.kind is PruneKind.ABSENT
     assert machine.claude_json.stat().st_mtime_ns == before
 
 
@@ -288,7 +288,7 @@ def test_without_the_user_scope_plugin_nothing_is_touched(
 
     result = machine.shadow(claude).prune()
 
-    assert result.kind is ShadowPruneKind.ABSENT
+    assert result.kind is PruneKind.ABSENT
     assert machine.claude_json.read_text(encoding="utf-8") == original
     assert claude.calls == []
 
@@ -301,7 +301,7 @@ def test_malformed_claude_json_is_unreadable_and_left_alone(
 
     result = machine.shadow().prune()
 
-    assert result.kind is ShadowPruneKind.UNREADABLE
+    assert result.kind is PruneKind.UNREADABLE
     assert result.detail
     assert machine.claude_json.read_text(encoding="utf-8") == "{not json"
 
@@ -364,9 +364,7 @@ def test_one_failed_uninstall_does_not_stop_the_next(machine: _Machine) -> None:
     def flaky(argv: tuple[str, ...], cwd: Path) -> subprocess.CompletedProcess[str]:
         return subprocess.CompletedProcess(list(argv), next(outcomes), "", "boom")
 
-    result = UserScopeShadow(
-        ClaudeCodeMcp(machine.registry), machine.claude_json, flaky
-    ).prune()
+    result = UserScopeShadow(ClaudeCodeMcp(machine.registry), flaky).prune()
 
     assert result.uninstalled == (str(second),)
     assert any(str(first) in problem for problem in result.problems)
@@ -384,24 +382,24 @@ def test_a_project_install_without_a_project_path_is_reported(
     assert result.problems
 
 
-class TestShadowPruneMessage:
+class TestPruneOutcomeMessage:
     def test_counts_and_paths_of_what_was_removed(self) -> None:
-        message = ShadowPrune(removed=("/a", "/b"), uninstalled=("/c",)).message()
+        message = PruneOutcome(removed=("/a", "/b"), uninstalled=("/c",)).message()
 
         assert "removed 2 stray quarry MCP entries (/a, /b)" in message
         assert "uninstalled 1 project-scope quarry plugin install (/c)" in message
 
     def test_preserved_entries_are_named_with_their_projects(self) -> None:
-        message = ShadowPrune(preserved=("/x",)).message()
+        message = PruneOutcome(preserved=("/x",)).message()
 
         assert "left 1 custom 'quarry' MCP entry" in message
         assert "/x" in message
 
     def test_nothing_to_prune_says_so(self) -> None:
-        assert ShadowPrune().message() == "nothing to prune"
+        assert PruneOutcome().message() == "nothing to prune"
 
     def test_the_check_always_passes_and_is_not_required(self) -> None:
-        result = ShadowPrune(problems=("/p: boom",)).as_check_result()
+        result = PruneOutcome(problems=("/p: boom",)).as_check_result()
 
         assert result.passed is True
         assert result.required is False

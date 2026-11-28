@@ -27,7 +27,7 @@ from quarry.doctor_mcp import ClaudeCodeMcp
 from quarry.doctor_memory import MemoryDiagnostics
 from quarry.json_file import JsonFile
 from quarry.opencv_headless import HeadlessOpenCv
-from quarry.shadow_prune import ShadowPrune, ShadowPruneKind
+from quarry.prune_outcome import PruneOutcome
 from quarry.user_scope_shadow import UserScopeShadow
 from tests.test_doctor import _mock_install_deps
 
@@ -218,7 +218,8 @@ class TestClaudeCodeConfigure:
         self, monkeypatch: MP
     ) -> None:
         monkeypatch.setattr(
-            "quarry.doctor_mcp.shutil.which", lambda _name: "/usr/bin/claude"
+            "quarry.claude_mcp_registration.shutil.which",
+            lambda _name: "/usr/bin/claude",
         )
         calls: list[list[str]] = []
 
@@ -232,7 +233,7 @@ class TestClaudeCodeConfigure:
                 "CP", (), {"returncode": code, "stdout": "", "stderr": stderr}
             )()
 
-        monkeypatch.setattr("quarry.doctor_mcp.subprocess.run", run)
+        monkeypatch.setattr("quarry.claude_call.subprocess.run", run)
 
         result = ClaudeCodeMcp().configure()
 
@@ -244,7 +245,8 @@ class TestClaudeCodeConfigure:
 
     def test_the_calls_share_one_total_time_bound(self, monkeypatch: MP) -> None:
         monkeypatch.setattr(
-            "quarry.doctor_mcp.shutil.which", lambda _name: "/usr/bin/claude"
+            "quarry.claude_mcp_registration.shutil.which",
+            lambda _name: "/usr/bin/claude",
         )
         timeouts: list[float] = []
 
@@ -254,9 +256,9 @@ class TestClaudeCodeConfigure:
                 "CP", (), {"returncode": 1, "stdout": "", "stderr": "already exists"}
             )()
 
-        monkeypatch.setattr("quarry.doctor_mcp.subprocess.run", run)
+        monkeypatch.setattr("quarry.claude_call.subprocess.run", run)
         clock = iter([0.0, 0.0, 100.0, 100.0, 119.0, 119.0, 130.0, 130.0])
-        monkeypatch.setattr("quarry.doctor_mcp.time.monotonic", lambda: next(clock))
+        monkeypatch.setattr("quarry.claude_call.time.monotonic", lambda: next(clock))
 
         result = ClaudeCodeMcp().configure()
 
@@ -293,7 +295,9 @@ class TestDesktopFailures:
     def test_quarry_that_is_not_on_path_is_never_registered_as_configured(
         self, tmp_path: Path, monkeypatch: MP
     ) -> None:
-        monkeypatch.setattr("quarry.doctor_mcp.shutil.which", lambda _name: None)
+        monkeypatch.setattr(
+            "quarry.claude_mcp_registration.shutil.which", lambda _name: None
+        )
         config = tmp_path / "claude_desktop_config.json"
         config.write_text("{}")
 
@@ -351,7 +355,7 @@ class TestDesktopCommand:
         self, tmp_path: Path, monkeypatch: MP
     ) -> None:
         monkeypatch.setattr(
-            "quarry.doctor_mcp.shutil.which",
+            "quarry.claude_mcp_registration.shutil.which",
             lambda _n, path=None: None if path is not None else "bin/quarry",
         )
         config = tmp_path / "claude_desktop_config.json"
@@ -389,7 +393,9 @@ class TestDesktopCommand:
         target.write_text("#!/bin/sh\n")
         shim = tmp_path / "quarry"
         shim.symlink_to(target)
-        monkeypatch.setattr("quarry.doctor_mcp.shutil.which", lambda _n: str(shim))
+        monkeypatch.setattr(
+            "quarry.claude_mcp_registration.shutil.which", lambda _n: str(shim)
+        )
         config = tmp_path / "claude_desktop_config.json"
 
         ClaudeDesktopMcp(config).configure()
@@ -447,7 +453,8 @@ class TestRemoveAndOutput:
     @staticmethod
     def _scripted(monkeypatch: MP, steps: list[object]) -> None:
         monkeypatch.setattr(
-            "quarry.doctor_mcp.shutil.which", lambda _name: "/usr/bin/claude"
+            "quarry.claude_mcp_registration.shutil.which",
+            lambda _name: "/usr/bin/claude",
         )
         calls = iter(steps)
 
@@ -457,7 +464,7 @@ class TestRemoveAndOutput:
                 raise step
             return step
 
-        monkeypatch.setattr("quarry.doctor_mcp.subprocess.run", run)
+        monkeypatch.setattr("quarry.claude_call.subprocess.run", run)
 
     @staticmethod
     def _done(code: int, stderr: str = "", stdout: str = "") -> object:
@@ -493,13 +500,14 @@ class TestRemoveAndOutput:
         self, monkeypatch: MP
     ) -> None:
         monkeypatch.setattr(
-            "quarry.doctor_mcp.shutil.which", lambda _name: "/usr/bin/claude"
+            "quarry.claude_mcp_registration.shutil.which",
+            lambda _name: "/usr/bin/claude",
         )
         clock = iter([0.0, 150.0, 150.0])
-        monkeypatch.setattr("quarry.doctor_mcp.time.monotonic", lambda: next(clock))
+        monkeypatch.setattr("quarry.claude_call.time.monotonic", lambda: next(clock))
         ran: list[object] = []
         monkeypatch.setattr(
-            "quarry.doctor_mcp.subprocess.run", lambda *a, **k: ran.append(a)
+            "quarry.claude_call.subprocess.run", lambda *a, **k: ran.append(a)
         )
 
         result = ClaudeCodeMcp().configure()
@@ -511,7 +519,8 @@ class TestRemoveAndOutput:
         self, monkeypatch: MP
     ) -> None:
         monkeypatch.setattr(
-            "quarry.doctor_mcp.shutil.which", lambda _name: "/usr/bin/claude"
+            "quarry.claude_mcp_registration.shutil.which",
+            lambda _name: "/usr/bin/claude",
         )
         timeouts: list[float] = []
 
@@ -519,9 +528,9 @@ class TestRemoveAndOutput:
             timeouts.append(kw["timeout"])
             return self._done(0 if len(timeouts) == 2 else 1, "already exists")
 
-        monkeypatch.setattr("quarry.doctor_mcp.subprocess.run", run)
+        monkeypatch.setattr("quarry.claude_call.subprocess.run", run)
         clock = iter([0.0, 10.0, 100.0, 119.0])
-        monkeypatch.setattr("quarry.doctor_mcp.time.monotonic", lambda: next(clock))
+        monkeypatch.setattr("quarry.claude_call.time.monotonic", lambda: next(clock))
 
         ClaudeCodeMcp().configure()
 
@@ -924,7 +933,7 @@ _CHECKS = (
     "Core imports",
     "Claude Code MCP",
     "Claude Desktop MCP",
-    "User-scope MCP shadow",
+    "Stray quarry MCP entries",
     "Daemon",
     "Serve token",
     "Fd headroom",
@@ -1071,9 +1080,9 @@ def test_uninstall_prunes_the_user_scope_shadow_before_the_daemon_step(
     """``quarry uninstall`` strips the shadow entry, then the service."""
     calls: list[str] = []
 
-    def fake_prune(_self: UserScopeShadow) -> ShadowPrune:
+    def fake_prune(_self: UserScopeShadow) -> PruneOutcome:
         calls.append("prune")
-        return ShadowPrune(ShadowPruneKind.REMOVED)
+        return PruneOutcome(removed=("user scope",))
 
     def fake_svc_uninstall() -> str:
         calls.append("service")
@@ -1098,9 +1107,9 @@ def test_uninstall_removes_the_service_even_when_the_shadow_prune_cannot_write(
     """
     calls: list[str] = []
 
-    def fake_prune(_self: UserScopeShadow) -> ShadowPrune:
+    def fake_prune(_self: UserScopeShadow) -> PruneOutcome:
         calls.append("prune")
-        return ShadowPrune(ShadowPruneKind.UNREADABLE, "read-only file system")
+        return PruneOutcome(detail="read-only file system")
 
     def fake_svc_uninstall() -> str:
         calls.append("service")
@@ -1123,8 +1132,8 @@ def test_uninstall_is_quiet_about_the_shadow_when_there_is_nothing_to_prune(
 ) -> None:
     """A routine uninstall does not print a shadow line for the common no-op."""
 
-    def fake_prune(_self: UserScopeShadow) -> ShadowPrune:
-        return ShadowPrune(ShadowPruneKind.ABSENT)
+    def fake_prune(_self: UserScopeShadow) -> PruneOutcome:
+        return PruneOutcome()
 
     monkeypatch.setattr(UserScopeShadow, "prune", fake_prune)
     monkeypatch.setattr("quarry.service.uninstall", lambda: "uninstalled")

@@ -43,8 +43,8 @@ from quarry.doctor_model import EmbeddingModel
 from quarry.doctor_sync import SyncDiagnostics
 from quarry.gpu_status import GpuStatus
 from quarry.json_file import JsonFile
+from quarry.prune_outcome import PruneKind, PruneOutcome
 from quarry.results import CheckResult
-from quarry.shadow_prune import ShadowPrune, ShadowPruneKind
 from quarry.user_scope_shadow import UserScopeShadow
 from tests.home_only import HomeOnly
 
@@ -608,21 +608,19 @@ class TestPruneUserScopeShadowCheck:
     """The doctor-side wiring of the opportunistic strip."""
 
     def test_always_passes_and_names_a_prune(self):
-        result = ShadowPrune(ShadowPruneKind.REMOVED).as_check_result()
+        result = PruneOutcome(removed=("user scope",)).as_check_result()
         assert result.passed is True
         assert result.required is False
         assert "removed" in result.message
 
     def test_always_passes_when_nothing_to_prune(self):
-        result = ShadowPrune(ShadowPruneKind.ABSENT).as_check_result()
+        result = PruneOutcome().as_check_result()
         assert result.passed is True
         assert "nothing to prune" in result.message
 
     def test_passes_but_says_so_when_the_file_could_not_be_checked(self):
         """An unreadable ``~/.claude.json`` is reported, never mistaken for clean."""
-        result = ShadowPrune(
-            ShadowPruneKind.UNREADABLE, "larger than 999 bytes"
-        ).as_check_result()
+        result = PruneOutcome(detail="larger than 999 bytes").as_check_result()
         assert result.passed is True
         assert "could not check" in result.message
         assert "larger than 999 bytes" in result.message
@@ -631,10 +629,10 @@ class TestPruneUserScopeShadowCheck:
     def test_is_wired_into_run_checks(self, tmp_path: Path, monkeypatch: MP):
         """The check entry is present in the full `quarry doctor` report."""
         HomeOnly.apply(monkeypatch, tmp_path)
-        absent = ShadowPrune(ShadowPruneKind.ABSENT)
+        absent = PruneOutcome()
         monkeypatch.setattr(UserScopeShadow, "prune", lambda _self: absent)
         names = [check.name for check in _run_checks()]
-        assert "User-scope MCP shadow" in names
+        assert "Stray quarry MCP entries" in names
 
 
 _INSERT_DIR = (
@@ -905,14 +903,17 @@ class TestConfigureClaudeCode:
     @staticmethod
     def _install(monkeypatch: MP, results: list[tuple[int, str]]) -> _ScriptedClaude:
         monkeypatch.setattr(
-            "quarry.doctor_mcp.shutil.which", lambda _name: "/usr/bin/claude"
+            "quarry.claude_mcp_registration.shutil.which",
+            lambda _name: "/usr/bin/claude",
         )
         claude = _ScriptedClaude(results)
-        monkeypatch.setattr("quarry.doctor_mcp.subprocess.run", claude.run)
+        monkeypatch.setattr("quarry.claude_call.subprocess.run", claude.run)
         return claude
 
     def test_claude_not_on_path(self, monkeypatch: MP):
-        monkeypatch.setattr("quarry.doctor_mcp.shutil.which", lambda _name: None)
+        monkeypatch.setattr(
+            "quarry.claude_mcp_registration.shutil.which", lambda _name: None
+        )
         result = ClaudeCodeMcp().configure()
         assert result.passed is False
         assert "not found" in result.message
@@ -1051,9 +1052,10 @@ class TestConfigurePluginScopeGate:
         )
         claude = _ScriptedClaude([])
         monkeypatch.setattr(
-            "quarry.doctor_mcp.shutil.which", lambda _name: "/usr/bin/claude"
+            "quarry.claude_mcp_registration.shutil.which",
+            lambda _name: "/usr/bin/claude",
         )
-        monkeypatch.setattr("quarry.doctor_mcp.subprocess.run", claude.run)
+        monkeypatch.setattr("quarry.claude_call.subprocess.run", claude.run)
 
         result = ClaudeCodeMcp(plugins_path).configure()
 
@@ -1068,9 +1070,10 @@ class TestConfigurePluginScopeGate:
         missing_registry = tmp_path / "nonexistent" / "installed_plugins.json"
         claude = _ScriptedClaude([(0, "")])
         monkeypatch.setattr(
-            "quarry.doctor_mcp.shutil.which", lambda _name: "/usr/bin/claude"
+            "quarry.claude_mcp_registration.shutil.which",
+            lambda _name: "/usr/bin/claude",
         )
-        monkeypatch.setattr("quarry.doctor_mcp.subprocess.run", claude.run)
+        monkeypatch.setattr("quarry.claude_call.subprocess.run", claude.run)
 
         result = ClaudeCodeMcp(missing_registry).configure()
 
@@ -1086,6 +1089,11 @@ class TestUserScopeShadow:
     is genuinely shadow only then); absent plugin, absent file, or an absent
     key are all no-ops that never touch the file.
     """
+
+    @pytest.fixture(autouse=True)
+    def _home(self, tmp_path: Path, monkeypatch: MP) -> None:
+        """Make ``tmp_path`` the home, so ``~/.claude.json`` lands inside it."""
+        HomeOnly.apply(monkeypatch, tmp_path)
 
     @staticmethod
     def _write_plugins(tmp_path: Path, plugins: dict[str, object]) -> Path:
@@ -1136,9 +1144,9 @@ class TestUserScopeShadow:
         )
         plugin = self._configured_plugin(tmp_path)
 
-        result = UserScopeShadow(plugin, claude_json).prune()
+        result = UserScopeShadow(plugin).prune()
 
-        assert result.kind is ShadowPruneKind.REMOVED
+        assert result.kind is PruneKind.REMOVED
         config = json.loads(claude_json.read_text())
         assert "quarry" not in config["mcpServers"]
         assert config["mcpServers"]["other"] == {"command": "other-tool"}
@@ -1158,9 +1166,9 @@ class TestUserScopeShadow:
         )
         plugin = self._configured_plugin(tmp_path)
 
-        result = UserScopeShadow(plugin, claude_json).prune()
+        result = UserScopeShadow(plugin).prune()
 
-        assert result.kind is ShadowPruneKind.REMOVED
+        assert result.kind is PruneKind.REMOVED
         assert "quarry" not in json.loads(claude_json.read_text())["mcpServers"]
 
     def test_a_custom_quarry_entry_is_preserved_not_deleted(self, tmp_path: Path):
@@ -1177,9 +1185,9 @@ class TestUserScopeShadow:
         )
         plugin = self._configured_plugin(tmp_path)
 
-        result = UserScopeShadow(plugin, claude_json).prune()
+        result = UserScopeShadow(plugin).prune()
 
-        assert result.kind is ShadowPruneKind.PRESERVED
+        assert result.kind is PruneKind.PRESERVED
         assert json.loads(claude_json.read_text())["mcpServers"]["quarry"] == custom
 
     def test_key_absent_is_a_no_op_and_never_writes(self, tmp_path: Path):
@@ -1190,9 +1198,9 @@ class TestUserScopeShadow:
         before = claude_json.stat().st_mtime_ns
         plugin = self._configured_plugin(tmp_path)
 
-        result = UserScopeShadow(plugin, claude_json).prune()
+        result = UserScopeShadow(plugin).prune()
 
-        assert result.kind is ShadowPruneKind.ABSENT
+        assert result.kind is PruneKind.ABSENT
         assert claude_json.stat().st_mtime_ns == before
         assert claude_json.read_text() == original
 
@@ -1206,9 +1214,9 @@ class TestUserScopeShadow:
         missing_registry = tmp_path / "nonexistent" / "installed_plugins.json"
         plugin = ClaudeCodeMcp(missing_registry)
 
-        result = UserScopeShadow(plugin, claude_json).prune()
+        result = UserScopeShadow(plugin).prune()
 
-        assert result.kind is ShadowPruneKind.ABSENT
+        assert result.kind is PruneKind.ABSENT
         assert claude_json.read_text() == original
 
     def test_file_absent_is_a_no_op(self, tmp_path: Path):
@@ -1216,9 +1224,9 @@ class TestUserScopeShadow:
         claude_json = tmp_path / ".claude.json"
         plugin = self._configured_plugin(tmp_path)
 
-        result = UserScopeShadow(plugin, claude_json).prune()
+        result = UserScopeShadow(plugin).prune()
 
-        assert result.kind is ShadowPruneKind.ABSENT
+        assert result.kind is PruneKind.ABSENT
         assert not claude_json.exists()
 
     def test_an_oversize_claude_json_still_gets_its_entry_stripped(
@@ -1245,9 +1253,9 @@ class TestUserScopeShadow:
         assert claude_json.stat().st_size > JsonFile.MAX_BYTES
         plugin = self._configured_plugin(tmp_path)
 
-        result = UserScopeShadow(plugin, claude_json).prune()
+        result = UserScopeShadow(plugin).prune()
 
-        assert result.kind is ShadowPruneKind.REMOVED
+        assert result.kind is PruneKind.REMOVED
         config = json.loads(claude_json.read_text())
         assert "quarry" not in config["mcpServers"]
 
@@ -1259,13 +1267,15 @@ class TestUserScopeShadow:
         claude_json.write_text("{not json", encoding="utf-8")
         plugin = self._configured_plugin(tmp_path)
 
-        result = UserScopeShadow(plugin, claude_json).prune()
+        result = UserScopeShadow(plugin).prune()
 
-        assert result.kind is ShadowPruneKind.UNREADABLE
+        assert result.kind is PruneKind.UNREADABLE
         assert result.detail
         assert claude_json.read_text() == "{not json"
 
-    def test_a_write_failure_is_reported_not_propagated(self, tmp_path: Path):
+    def test_a_write_failure_is_reported_not_propagated(
+        self, tmp_path: Path, monkeypatch: MP
+    ):
         """A read-only home makes the strip's write fail; prune() must not raise.
 
         prune()'s contract is "a no-op, never an error" -- a propagating OSError
@@ -1275,6 +1285,7 @@ class TestUserScopeShadow:
         """
         home = tmp_path / "ro-home"
         home.mkdir()
+        HomeOnly.apply(monkeypatch, home)
         claude_json = home / ".claude.json"
         claude_json.write_text(
             json.dumps({"mcpServers": {"quarry": {"command": "quarry"}}}),
@@ -1283,11 +1294,11 @@ class TestUserScopeShadow:
         plugin = self._configured_plugin(tmp_path)
         home.chmod(0o500)  # read+execute, no write: AtomicFile.mkstemp fails here
         try:
-            result = UserScopeShadow(plugin, claude_json).prune()
+            result = UserScopeShadow(plugin).prune()
         finally:
             home.chmod(0o700)
 
-        assert result.kind is ShadowPruneKind.UNREADABLE
+        assert result.kind is PruneKind.UNREADABLE
         assert result.detail
 
 
@@ -2098,13 +2109,14 @@ class TestConfigureClaudeCodeNeverRaises:
         self, exc: Exception, monkeypatch: MP
     ) -> None:
         monkeypatch.setattr(
-            "quarry.doctor_mcp.shutil.which", lambda _name: "/usr/bin/claude"
+            "quarry.claude_mcp_registration.shutil.which",
+            lambda _name: "/usr/bin/claude",
         )
 
         def run(*_a: object, **_k: object) -> object:
             raise exc
 
-        monkeypatch.setattr("quarry.doctor_mcp.subprocess.run", run)
+        monkeypatch.setattr("quarry.claude_call.subprocess.run", run)
 
         result = ClaudeCodeMcp().configure()
 
@@ -2114,14 +2126,15 @@ class TestConfigureClaudeCodeNeverRaises:
     def test_every_claude_call_has_a_timeout(self, monkeypatch: MP) -> None:
         seen: list[object] = []
         monkeypatch.setattr(
-            "quarry.doctor_mcp.shutil.which", lambda _name: "/usr/bin/claude"
+            "quarry.claude_mcp_registration.shutil.which",
+            lambda _name: "/usr/bin/claude",
         )
 
         def run(argv: list[str], **kw: object) -> object:
             seen.append(kw.get("timeout"))
             return type("CP", (), {"returncode": 0, "stdout": "", "stderr": ""})()
 
-        monkeypatch.setattr("quarry.doctor_mcp.subprocess.run", run)
+        monkeypatch.setattr("quarry.claude_call.subprocess.run", run)
 
         ClaudeCodeMcp().configure()
 
@@ -2134,10 +2147,11 @@ class TestMcpCommands:
 
     def test_claude_code_registers_the_bare_command(self, monkeypatch: MP) -> None:
         monkeypatch.setattr(
-            "quarry.doctor_mcp.shutil.which", lambda _name: "/usr/bin/claude"
+            "quarry.claude_mcp_registration.shutil.which",
+            lambda _name: "/usr/bin/claude",
         )
         claude = _ScriptedClaude([(0, "")])
-        monkeypatch.setattr("quarry.doctor_mcp.subprocess.run", claude.run)
+        monkeypatch.setattr("quarry.claude_call.subprocess.run", claude.run)
 
         ClaudeCodeMcp().configure()
 
@@ -2148,7 +2162,8 @@ class TestMcpCommands:
         self, tmp_path: Path, monkeypatch: MP
     ) -> None:
         monkeypatch.setattr(
-            "quarry.doctor_mcp.shutil.which", lambda name: f"/usr/local/bin/{name}"
+            "quarry.claude_mcp_registration.shutil.which",
+            lambda name: f"/usr/local/bin/{name}",
         )
         config_path = tmp_path / "claude_desktop_config.json"
 
