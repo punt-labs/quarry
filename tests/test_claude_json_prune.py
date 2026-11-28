@@ -304,3 +304,77 @@ def test_a_config_error_names_the_file(state: Path) -> None:
     result = ClaudeJsonPrune(state).run()
 
     assert result.kind is PruneKind.UNREADABLE
+
+
+def test_a_write_landing_during_the_temp_write_is_not_overwritten(
+    state: Path, monkeypatch: MP
+) -> None:
+    """Claude Code writes after the first stamp check, while the temp is fsynced."""
+    _write(state, _config(Path("/p")))
+    real_fsync = os.fsync
+    landed: list[bool] = []
+
+    def racing_fsync(fd: int) -> None:
+        real_fsync(fd)
+        if not landed:
+            landed.append(True)
+            external = _config(Path("/p"))
+            external["claude_wrote"] = "NEW"
+            _write(state, external)
+
+    monkeypatch.setattr(os, "fsync", racing_fsync)
+
+    result = ClaudeJsonPrune(state).run()
+
+    final = json.loads(state.read_text())
+    assert final["claude_wrote"] == "NEW"
+    assert result.removed == ("/p",)
+    assert "quarry" not in final["projects"]["/p"]["mcpServers"]
+
+
+def test_a_file_that_changes_during_every_temp_write_is_left_as_is(
+    state: Path, monkeypatch: MP
+) -> None:
+    _write(state, _config(Path("/p")))
+    real_fsync = os.fsync
+    writes = iter(range(99))
+
+    def racing_fsync(fd: int) -> None:
+        real_fsync(fd)
+        external = _config(Path("/p"))
+        external["claude_wrote"] = "x" * (10 + next(writes))
+        _write(state, external)
+
+    monkeypatch.setattr(os, "fsync", racing_fsync)
+
+    result = ClaudeJsonPrune(state).run()
+
+    assert result.removed == ()
+    assert result.problems == ("~/.claude.json changed while pruning; left as is",)
+    assert [p.name for p in state.parent.iterdir() if p.suffix == ".tmp"] == []
+
+
+def test_an_object_too_deep_to_write_is_reported_and_left_alone(
+    state: Path, monkeypatch: MP
+) -> None:
+    """json.dumps raises RecursionError on a deep object (its limit is the stack's)."""
+    depth = 2000
+    nested = "[" * depth + "]" * depth
+    state.write_text(
+        '{"deep": '
+        + nested
+        + ', "mcpServers": {"quarry": {"command": "quarry", "args": ["mcp"]}}}',
+        encoding="utf-8",
+    )
+    before = state.read_bytes()
+
+    def too_deep(*_args: object, **_kwargs: object) -> str:
+        raise RecursionError("maximum recursion depth exceeded")
+
+    monkeypatch.setattr("quarry.claude_json_prune.json.dumps", too_deep)
+
+    result = ClaudeJsonPrune(state).run()
+
+    assert result.removed == ()
+    assert result.problems or result.detail
+    assert state.read_bytes() == before

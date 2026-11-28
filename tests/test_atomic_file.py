@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from quarry.atomic_file import AtomicFile
+from quarry.atomic_file import AtomicFile, RenameVetoedError
 
 
 def test_read_missing_returns_empty(tmp_path: Path) -> None:
@@ -140,3 +140,54 @@ def test_creates_parent_directories(tmp_path: Path) -> None:
     path = tmp_path / "nested" / "deep" / "CLAUDE.md"
     AtomicFile(path).replace("x\n")
     assert path.read_text() == "x\n"
+
+
+def test_before_rename_true_lets_the_rename_happen(tmp_path: Path) -> None:
+    path = tmp_path / "state.json"
+    path.write_text("old")
+    seen: list[str] = []
+
+    def allow() -> bool:
+        seen.append(path.read_text())
+        return True
+
+    AtomicFile(path).replace("new", before_rename=allow)
+
+    assert seen == ["old"]
+    assert path.read_text() == "new"
+
+
+def test_before_rename_false_keeps_the_original_and_removes_the_temp(
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "state.json"
+    path.write_text("old")
+
+    with pytest.raises(RenameVetoedError):
+        AtomicFile(path).replace("new", before_rename=lambda: False)
+
+    assert path.read_text() == "old"
+    assert [p.name for p in tmp_path.iterdir()] == ["state.json"]
+
+
+def test_before_rename_runs_after_the_temp_is_fsynced(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = tmp_path / "state.json"
+    path.write_text("old")
+    order: list[str] = []
+    real_fsync = os.fsync
+
+    def recording_fsync(fd: int) -> None:
+        order.append("fsync")
+        real_fsync(fd)
+
+    def check() -> bool:
+        order.append("check")
+        return True
+
+    monkeypatch.setattr(os, "fsync", recording_fsync)
+
+    AtomicFile(path).replace("new", before_rename=check)
+
+    assert order == ["fsync", "check"]

@@ -1352,6 +1352,26 @@ class TestRunInstall:
         assert data_dir.is_dir()
         assert (tmp_path / ".punt-labs" / "quarry" / "cache").is_dir()
 
+    def test_install_prunes_stray_entries_and_reports_the_outcome(
+        self, tmp_path: Path, monkeypatch: MP, capsys: pytest.CaptureFixture[str]
+    ):
+        HomeOnly.apply(monkeypatch, tmp_path)
+        _mock_install_deps(monkeypatch)
+        pruned: list[bool] = []
+
+        def fake_prune(_self: UserScopeShadow) -> PruneOutcome:
+            pruned.append(True)
+            return PruneOutcome(removed=("/old/project",))
+
+        monkeypatch.setattr(UserScopeShadow, "prune", fake_prune)
+        with patch(self._DL) as mock_dl:
+            mock_dl.return_value = ("/fake/model.onnx", "/fake/tokenizer.json")
+            run_install()
+
+        out = capsys.readouterr().out
+        assert pruned == [True]
+        assert "removed 1 stray quarry MCP entry (/old/project)" in out
+
     def test_downloads_model(self, tmp_path: Path, monkeypatch: MP):
         HomeOnly.apply(monkeypatch, tmp_path)
         _mock_install_deps(monkeypatch)

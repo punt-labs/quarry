@@ -84,3 +84,9 @@ def test_an_unreadable_file_is_never_called_clean() -> None:
     assert "could not check" in message
     assert "larger than 999 bytes" in message
     assert "nothing to prune" not in message
+
+
+def test_the_scope_is_quoted_as_well_as_the_path() -> None:
+    install = PluginInstall(scope="project; touch /tmp/x", project_path="/p")
+
+    assert "--scope 'project; touch /tmp/x'" in install.advice()
