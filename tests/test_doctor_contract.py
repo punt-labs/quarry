@@ -1074,10 +1074,10 @@ def test_an_xdg_cache_root_lets_the_model_check_run_without_a_home(
     assert model.startswith("✗ Embedding model: Not cached"), model
 
 
-def test_uninstall_prunes_the_user_scope_shadow_before_the_daemon_step(
+def test_uninstall_prunes_the_stray_quarry_entries_before_the_daemon_step(
     monkeypatch: MP,
 ) -> None:
-    """``quarry uninstall`` strips the shadow entry, then the service."""
+    """``quarry uninstall`` strips the stray quarry entries, then the service."""
     calls: list[str] = []
 
     def fake_prune(_self: UserScopeShadow) -> PruneOutcome:
@@ -1097,12 +1097,12 @@ def test_uninstall_prunes_the_user_scope_shadow_before_the_daemon_step(
     assert calls == ["prune", "service"]
 
 
-def test_uninstall_removes_the_service_even_when_the_shadow_prune_cannot_write(
+def test_uninstall_removes_the_service_even_when_the_prune_cannot_write(
     monkeypatch: MP,
 ) -> None:
     """A read-only home must not block the real teardown.
 
-    The shadow prune is cosmetic; a write failure returns UNREADABLE rather than
+    The prune is cosmetic; a write failure returns UNREADABLE rather than
     raising, so ``quarry uninstall`` still reaches ``svc_uninstall`` and exits 0.
     """
     calls: list[str] = []
@@ -1127,10 +1127,10 @@ def test_uninstall_removes_the_service_even_when_the_shadow_prune_cannot_write(
     assert "could not check" in result.output
 
 
-def test_uninstall_is_quiet_about_the_shadow_when_there_is_nothing_to_prune(
+def test_uninstall_is_quiet_about_stray_entries_when_there_is_nothing_to_prune(
     monkeypatch: MP,
 ) -> None:
-    """A routine uninstall does not print a shadow line for the common no-op."""
+    """A routine uninstall does not print a prune line for the common no-op."""
 
     def fake_prune(_self: UserScopeShadow) -> PruneOutcome:
         return PruneOutcome()

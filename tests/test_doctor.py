@@ -607,21 +607,22 @@ class TestCheckEnvironment:
 class TestPruneUserScopeShadowCheck:
     """The doctor-side wiring of the opportunistic strip."""
 
-    def test_always_passes_and_names_a_prune(self):
+    def test_a_removal_passes_and_names_it(self):
         result = PruneOutcome(removed=("user scope",)).as_check_result()
         assert result.passed is True
         assert result.required is False
         assert "removed" in result.message
 
-    def test_always_passes_when_nothing_to_prune(self):
+    def test_passes_when_nothing_to_prune(self):
         result = PruneOutcome().as_check_result()
         assert result.passed is True
         assert "nothing to prune" in result.message
 
-    def test_passes_but_says_so_when_the_file_could_not_be_checked(self):
-        """An unreadable ``~/.claude.json`` is reported, never mistaken for clean."""
+    def test_warns_when_the_file_could_not_be_checked(self):
+        """An unreadable ``~/.claude.json`` is a warning, never mistaken for clean."""
         result = PruneOutcome(detail="larger than 999 bytes").as_check_result()
-        assert result.passed is True
+        assert result.passed is False
+        assert result.required is False
         assert "could not check" in result.message
         assert "larger than 999 bytes" in result.message
         assert "nothing to prune" not in result.message
