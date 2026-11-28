@@ -2,9 +2,10 @@
 
 enable/disable go through the daemon registry via the injected client; these
 tests patch ``TargetResolver.connect`` to a stateful ``FakeRegistryClient`` (from
-conftest) so no real ``SyncRegistry`` or daemon is involved — hermetic, since CI
-has no daemon.  The fake persists across an enable→disable pair in one context, so
-a registration written by enable is visible to the subsequent disable.
+tests.fake_registry_client) so no real ``SyncRegistry`` or daemon is involved --
+hermetic, since CI has no daemon.  The fake persists across an enable→disable pair
+in one context, so a registration written by enable is visible to the subsequent
+disable.
 """
 
 from __future__ import annotations

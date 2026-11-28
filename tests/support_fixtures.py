@@ -12,7 +12,6 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from tests.git_sandbox import GitSandbox
 from tests.inproc_daemon import InProcessDaemon
 from tests.job_abort_world import WRITES, World
 
@@ -63,12 +62,6 @@ def forbid_asyncio_shield(monkeypatch: pytest.MonkeyPatch) -> None:
         raise AssertionError(msg)
 
     monkeypatch.setattr(asyncio, "shield", refused)
-
-
-@pytest.fixture()
-def git_sandbox(tmp_path: Path) -> GitSandbox:
-    """Return a fresh :class:`GitSandbox` rooted at ``tmp_path``."""
-    return GitSandbox(tmp_path)
 
 
 @pytest.fixture(scope="session")

@@ -2,7 +2,7 @@
 
 enable/disable drive the daemon's registry through a client port
 (``RegistryClient``); these tests supply the in-memory ``FakeRegistryClient``
-(from conftest) so no real ``SyncRegistry`` or daemon is involved.
+(from tests.fake_registry_client) so no real ``SyncRegistry`` or daemon is involved.
 """
 
 from __future__ import annotations
