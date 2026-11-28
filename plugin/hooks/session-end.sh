@@ -12,14 +12,16 @@ command -v quarry-hook >/dev/null 2>&1 || exit 0
 # The payload read is time-bounded, never EOF-bounded: the harness can leave
 # its end of the pipe open at teardown, and a plain `cat` would then block
 # inside the cancellation window. read -t returns whatever arrived by the
-# deadline (and at once on EOF).
+# deadline (and at once on EOF). macOS /bin/bash 3.2 discards the partial
+# input of a timed-out `read -t`, so the payload is read one byte at a time:
+# bytes already consumed stay in INPUT when the idle timeout fires.
 #
 # The job leads its own session and process group, so it survives both SIGHUP
 # and a teardown kill of the hook's process group. setsid does that where
 # present; the macOS base install lacks it but ships perl, whose POSIX::setsid
 # is the same call. With neither, nohup survives SIGHUP only.
 INPUT=""
-IFS= read -r -d "" -t 1 INPUT || true
+while IFS= read -r -d "" -n 1 -t 1 CHAR; do INPUT+="$CHAR"; done
 JOB="printf '%s' \"\$1\" | quarry-hook session-end"
 if command -v setsid >/dev/null 2>&1; then
   setsid bash -c "$JOB" _ "$INPUT" >/dev/null 2>&1 &
