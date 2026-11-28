@@ -8,6 +8,7 @@ slow transcript ingest to a detached job.
 from __future__ import annotations
 
 import os
+import re
 import shutil
 import stat
 import subprocess
@@ -21,10 +22,10 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 HOOK = REPO_ROOT / "plugin" / "hooks" / "session-end.sh"
 PARENT_DEADLINE_S = 2.0
 JOB_DEADLINE_S = 15.0
-# The hook ends its read once SECONDS reaches 1 (a tick that comes 0 to 1 s after
-# the shell starts) or after 1 s without a byte, so it is back in under 2 s whatever
-# the writer does.  A loaded runner needs slack on top of that.
-TRICKLE_DEADLINE_S = 3.5
+# The hook ends its read once SECONDS has advanced by 2, which takes 1 to 2 s of
+# wall clock (SECONDS counts whole seconds), or after 1 s without a byte: it is out
+# of its read in under 3 s however the writer behaves.  A loaded runner needs slack.
+TRICKLE_DEADLINE_S = 4.5
 # On macOS the system bash is 3.2, the one a user's hook runs under; a bash 5 first
 # on PATH there would hide the bugs the hook works around.
 BASH = "/bin/bash" if Path("/bin/bash").exists() else (shutil.which("bash") or "bash")
@@ -66,7 +67,18 @@ def _mock_failing_hook(bin_dir: Path) -> None:
 def _tools_without(bin_dir: Path, hidden: set[str]) -> Path:
     """A PATH dir of symlinks to every tool the hook needs except ``hidden``."""
     bin_dir.mkdir()
-    for name in ("bash", "cat", "ps", "sleep", "printf", "nohup", "perl", "env", "mv"):
+    for name in (
+        "bash",
+        "cat",
+        "ps",
+        "sleep",
+        "printf",
+        "nohup",
+        "perl",
+        "env",
+        "mv",
+        "date",
+    ):
         found = BASH if name == "bash" else shutil.which(name)
         if found and name not in hidden:
             (bin_dir / name).symlink_to(found)
@@ -253,6 +265,108 @@ class TestSessionEndHook:
         result, _ = _run_hook(tmp_path, [tmp_path])
         assert result.returncode == 0
         assert _wait_for_file(out) == PAYLOAD.encode()
+        assert CANNOT_WRITE in result.stderr
+
+
+CANNOT_WRITE = "quarry session-end: cannot write "
+LOG_REL = Path(".punt-labs") / "quarry" / "logs" / "session-end-hook.log"
+
+
+def _mode(path: Path) -> int:
+    return stat.S_IMODE(path.stat().st_mode)
+
+
+def test_a_payload_written_just_after_a_second_boundary_still_arrives(
+    tmp_path: Path,
+) -> None:
+    # bash's SECONDS counts whole wall-clock seconds, so a hook started at x.97 sees
+    # it tick 30 ms later: a read bounded by SECONDS alone would stop right there.
+    out = tmp_path / "payload.bin"
+    _mock_capture_hook(tmp_path, out)
+    payload = (PAYLOAD + " ").encode() * 6
+    while not 0.96 < time.time() % 1 < 0.975:
+        time.sleep(0.001)
+    proc = subprocess.Popen(
+        [BASH, str(HOOK)],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        env=_env(tmp_path, [tmp_path]),
+    )
+    assert proc.stdin is not None
+    time.sleep(0.05)
+    proc.stdin.write(payload)
+    proc.stdin.close()
+    assert proc.wait(timeout=10) == 0
+    assert _wait_for_file(out) == payload
+
+
+class TestSessionEndLog:
+    def test_a_new_log_is_private(self, tmp_path: Path) -> None:
+        _mock_failing_hook(tmp_path)
+        result, _ = _run_hook(tmp_path, [tmp_path])
+        assert result.returncode == 0
+        log = tmp_path / LOG_REL
+        assert _mode(log) == 0o600
+        assert [_mode(d) for d in (log.parent, log.parent.parent)] == [0o700, 0o700]
+
+    def test_each_failure_line_carries_a_utc_timestamp(self, tmp_path: Path) -> None:
+        _mock_failing_hook(tmp_path)
+        _run_hook(tmp_path, [tmp_path])
+        log = tmp_path / LOG_REL
+        deadline = time.monotonic() + JOB_DEADLINE_S
+        while time.monotonic() < deadline and "exited" not in (
+            log.read_text() if log.exists() else ""
+        ):
+            time.sleep(0.1)
+        pattern = r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ quarry-hook session-end exited 1$"
+        assert re.search(pattern, log.read_text(), re.MULTILINE)
+
+    def test_a_fifo_at_the_log_path_does_not_hang_the_hook(
+        self, tmp_path: Path
+    ) -> None:
+        out = tmp_path / "payload.bin"
+        _mock_capture_hook(tmp_path, out)
+        log = tmp_path / LOG_REL
+        log.parent.mkdir(parents=True)
+        os.mkfifo(log)
+        result, elapsed = _run_hook(tmp_path, [tmp_path])
+        assert result.returncode == 0
+        assert elapsed < PARENT_DEADLINE_S
+        assert CANNOT_WRITE in result.stderr
+        assert _wait_for_file(out) == PAYLOAD.encode()
+
+    def test_a_symlink_at_the_log_path_is_not_followed(self, tmp_path: Path) -> None:
+        _mock_failing_hook(tmp_path)
+        target = tmp_path / "target.txt"
+        target.write_text("keep")
+        log = tmp_path / LOG_REL
+        log.parent.mkdir(parents=True)
+        log.symlink_to(target)
+        result, _ = _run_hook(tmp_path, [tmp_path])
+        assert result.returncode == 0
+        assert CANNOT_WRITE in result.stderr
+        time.sleep(1.0)  # the job has failed by now; it must not have written
+        assert target.read_text() == "keep"
+
+    def test_a_relative_home_writes_nothing_and_says_so(self, tmp_path: Path) -> None:
+        _mock_failing_hook(tmp_path)
+        env = _env(tmp_path, [tmp_path])
+        env["HOME"] = "relhome"
+        result = subprocess.run(
+            [BASH, str(HOOK)],
+            input=PAYLOAD,
+            capture_output=True,
+            text=True,
+            env=env,
+            cwd=tmp_path,
+            timeout=30,
+            check=False,
+        )
+        assert result.returncode == 0
+        assert CANNOT_WRITE in result.stderr
+        time.sleep(1.0)
+        assert not (tmp_path / "relhome").exists()
 
 
 HOSTILE_PAYLOADS = {
