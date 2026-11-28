@@ -19,15 +19,12 @@ import shutil
 import sys
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, Self, final
+from typing import Self, final
 
 from quarry._frontmatter import Frontmatter
-from quarry._hook_trace import HookPayload, HookTrace, MalformedHookPayloadError
-from quarry.home_paths import HomeUnresolvedError, QuarryHome
-from quarry.logging_config import LoggingConfig
-
-if TYPE_CHECKING:
-    from collections.abc import Callable
+from quarry._hook_trace import HookTrace
+from quarry.home_paths import QuarryHome
+from quarry.hook_config_fields import HookConfigFields
 
 logger = logging.getLogger(__name__)
 
@@ -70,15 +67,16 @@ class HookConfig:
         # session_end and subagent_stop both capture the transcript, same as
         # compaction — an operator who disables compaction to turn off
         # transcript capture expects both to follow unless explicitly overridden.
-        compaction = _bool_field(auto, "compaction", default=True)
+        field = HookConfigFields(auto).boolean
+        compaction = field("compaction", default=True)
         return cls(
-            session_sync=_bool_field(auto, "session_sync", default=True),
-            web_fetch=_bool_field(auto, "web_fetch", default=True),
+            session_sync=field("session_sync", default=True),
+            web_fetch=field("web_fetch", default=True),
             compaction=compaction,
-            session_end=_bool_field(auto, "session_end", default=compaction),
-            web_search=_bool_field(auto, "web_search", default=True),
-            read=_bool_field(auto, "read", default=False),
-            subagent_stop=_bool_field(auto, "subagent_stop", default=compaction),
+            session_end=field("session_end", default=compaction),
+            web_search=field("web_search", default=True),
+            read=field("read", default=False),
+            subagent_stop=field("subagent_stop", default=compaction),
         )
 
 
@@ -99,36 +97,6 @@ def load_hook_config(cwd: str) -> HookConfig:
         return HookConfig.parse(path.read_text())
     except (OSError, UnicodeDecodeError):
         return HookConfig()
-
-
-# YAML 1.1 boolean aliases (case-insensitive).
-_YAML_BOOLEANS: dict[str, bool] = {
-    **dict.fromkeys(("true", "yes", "on"), True),
-    **dict.fromkeys(("false", "no", "off"), False),
-}
-
-
-def _bool_field(data: dict[str, str], key: str, *, default: bool) -> bool:
-    """Parse a boolean value from a string dict.
-
-    Supports YAML boolean aliases (true/false, yes/no, on/off).
-    Returns *default* when the key is absent.  Fails closed (returns
-    ``False``) when a key is present but its value is not a recognized
-    boolean — a user who explicitly sets a key intends to control the
-    behavior, so an unparseable value should not silently re-enable.
-    """
-    val = data.get(key)
-    if val is None:
-        return default
-    if (parsed := _YAML_BOOLEANS.get(val.lower())) is not None:
-        return parsed
-    # Present but unrecognized — fail closed to respect user intent.
-    logger.warning(
-        "hook-config: unrecognized boolean %r for %s, defaulting to False",
-        val,
-        key,
-    )
-    return False
 
 
 # ── Hook stdin/stdout plumbing ───────────────────────────────────────
@@ -160,25 +128,6 @@ def read_hook_stdin() -> str:
         if not select.select([fd], [], [], 0.05)[0]:
             break
     return b"".join(chunks).decode()
-
-
-def run_hook(handler: Callable[[dict[str, object]], dict[str, object]]) -> None:
-    """Read stdin JSON, call *handler*, write stdout JSON.  Fail-open.
-
-    Hook diagnostics use the shared durable file, never the JSON stdout stream.
-    """
-    try:
-        LoggingConfig.hook()
-        reply = json.dumps(handler(HookPayload.parse(read_hook_stdin())))
-    except (MalformedHookPayloadError, UnicodeDecodeError):
-        HookTrace.reject()
-        reply = "{}"
-    except Exception as exc:
-        if isinstance(exc, HomeUnresolvedError):
-            raise  # one clean line from the entry point, never a traceback
-        logger.error("Hook dispatch failed (fail-open, %s)", type(exc).__name__)
-        reply = "{}"
-    sys.stdout.write(reply + "\n")
 
 
 # ── Session setup (plugin bootstrap) ─────────────────────────────────

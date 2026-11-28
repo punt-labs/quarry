@@ -45,6 +45,23 @@ def test_register_preserves_user_prose(tmp_path: Path) -> None:
     assert path.read_text() == f"{prose}{IMPORT}\n"
 
 
+@pytest.mark.parametrize(
+    ("host", "tree"),
+    [("CLAUDE.md", ".punt-labs"), ("CLAUDE.local.md", ".punt-labs/local")],
+)
+def test_register_inserts_in_sorted_position_without_moving_user_imports(
+    tmp_path: Path, host: str, tree: str
+) -> None:
+    path = tmp_path / host
+    before = f"@{tree}/biff/CLAUDE.md\n@docs/rules.md\n"
+    after = f"@{tree}/vox/CLAUDE.md\n"
+    path.write_text(before + after)
+    line = f"@{tree}/quarry/CLAUDE.md"
+
+    assert ClaudeMdImport(path).register(line) is True
+    assert path.read_text() == before + line + "\n" + after
+
+
 # ── host EOL preservation ────────────────────────────────────────────
 
 

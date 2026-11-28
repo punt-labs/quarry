@@ -24,11 +24,11 @@ from quarry.daemon.fs_watchdog import WatchdogSource
 from quarry.daemon.route_key import RouteKey
 from quarry.daemon.scan_summary import ScanSummary
 from quarry.daemon.terminal import Terminal
+from quarry.daemon.watch_paths import WatchPaths
 from quarry.daemon.watch_reconcile import ReconcilerDeps, WatchReconciler
 from quarry.daemon.watch_roster import WatchRoster
 from quarry.daemon.watch_stop import WatchStop
 from quarry.daemon.watch_submit import WatchSubmitter
-from quarry.scratch_paths import ScratchGuard
 
 if TYPE_CHECKING:
     from quarry.daemon.context import DaemonContext
@@ -53,7 +53,6 @@ class WatchLoop:
     __slots__ = (
         "_ctx",
         "_dispatcher",
-        "_guard",
         "_loop",
         "_reconciler",
         "_roster",
@@ -72,7 +71,6 @@ class WatchLoop:
     _loop: asyncio.AbstractEventLoop | None
     _safety_task: asyncio.Task[None] | None
     _started: bool
-    _guard: ScratchGuard
 
     def __new__(
         cls, ctx: DaemonContext, *, source: FsEventSource | None = None
@@ -80,7 +78,6 @@ class WatchLoop:
         """Prepare inert watch state; allocate timers and observers only at start."""
         self = super().__new__(cls)
         self._ctx = ctx
-        self._guard = ScratchGuard()
         # A test injects a synthetic source; production builds a watchdog observer
         # lazily in start() so importing the loop never starts a thread.
         self._source = source
@@ -129,7 +126,12 @@ class WatchLoop:
             debounce_s=settings.watch_debounce_s,
             max_delay_s=settings.watch_max_delay_s,
             bulk_threshold=settings.watch_bulk_threshold,
-            sink=self._submitter.on_batch,
+            sink=partial(
+                WatchPaths.dispatch,
+                self._roster,
+                self._submitter.on_batch,
+                self._teardown,
+            ),
         )
         self._submitter.bind(self._dispatcher)
         self._reconciler = WatchReconciler(
@@ -286,11 +288,9 @@ class WatchLoop:
             return None
         name = self._ctx.database_name
         roster.ensure_database(name)
-        sweep = submitter.sweep()
-        for collection, root in roster.registrations(name):
-            if (resolved := self._resolve_watchable(root, collection)) is not None:
-                sweep.add(RouteKey(name, collection), resolved)
-        return sweep
+        return WatchPaths.explicit_sweep(
+            submitter, name, roster.registrations(name), logger
+        )
 
     # -- internals ----------------------------------------------------------
 
@@ -308,34 +308,11 @@ class WatchLoop:
         for collection, root in registrations:
             self._begin_collection(name, collection, root)
 
-    def _resolve_watchable(self, root: Path, collection: str) -> Path | None:
-        """Resolve *root* for watching, or return ``None`` to skip it (fail closed).
-
-        ``None`` is a control sentinel meaning "do not watch this root": either
-        the resolved path is a temp/scratch tree (``/private/tmp`` was in the
-        operator's registry; watching it OCR-storms the OS temp dir), OR
-        ``resolve()`` raised (ELOOP symlink cycle, permission) — a root the
-        daemon cannot resolve is not one it should walk.  Both fail closed so a
-        single bad registration skips-and-continues, never aborting an on-demand
-        sync or the roster start (an exception boundary).
-        """
-        try:
-            resolved = root.resolve()
-        except (OSError, RuntimeError, ValueError) as exc:
-            logger.warning(
-                "watch: skipping unresolvable root %s (%s): %s", root, collection, exc
-            )
-            return None
-        if self._guard.refuses_root(resolved):
-            logger.info("watch: skipping temp/scratch root")
-            return None
-        return resolved
-
     def _begin_collection(self, database: str, collection: str, root: Path) -> None:
         """Schedule *collection*'s tree and submit its initial scan + finalize."""
         if self._roster is None or self._submitter is None:
             return
-        resolved = self._resolve_watchable(root, collection)
+        resolved = WatchPaths.resolve(root, collection, logger)
         if resolved is None:
             return
         key = RouteKey(database, collection)
@@ -357,26 +334,9 @@ class WatchLoop:
         loop, dispatcher, roster = self._loop, self._dispatcher, self._roster
         if loop is None or dispatcher is None or roster is None:
             return
-        root = roster.resolved_root(key)
-        # Observer thread stays cheap: only a lexical dot-segment reject here (no
-        # resolve, no .gitignore reads), so a hot writer never backs up the
-        # observer queue.  The authoritative filter — suffix (at the source),
-        # symlink-escape, and ignore rules — runs post-debounce in the submitter.
-        if root is None or self._has_hidden_segment(root, event.path):
-            return
-        try:
-            loop.call_soon_threadsafe(dispatcher.feed, key, event)
-        except RuntimeError as exc:
-            logger.debug("watch: dropped event after loop close: %s", exc)
-
-    @staticmethod
-    def _has_hidden_segment(root: Path, path: Path) -> bool:
-        """Return whether *path* has a dot-segment inside *root* (a cheap reject)."""
-        try:
-            relative = path.relative_to(root)
-        except ValueError:
-            return True
-        return any(part.startswith(".") for part in relative.parts)
+        WatchPaths.marshal(
+            loop, dispatcher, roster.resolved_root(key), key, event, logger
+        )
 
     async def _await_children(self, summary: ScanSummary) -> bool:
         """Poll children to a terminal status; return True if the deadline hit.

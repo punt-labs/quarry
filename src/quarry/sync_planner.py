@@ -26,9 +26,10 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Self, final
 
 from quarry.sync_change import FileChange, FileChangeDetector
-from quarry.sync_discovery import FileDiscovery
+from quarry.sync_sources import SyncSources
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
     from pathlib import Path
 
     from quarry.sync_file_store import FileRecord
@@ -65,12 +66,10 @@ class SyncPlanner:
     the fail-closed delete rule live as methods rather than free helpers.
     """
 
-    __slots__ = ("_collection", "_conn", "_discovery", "_extensions")
+    __slots__ = ("_collection", "_sources")
 
-    _discovery: FileDiscovery
+    _sources: SyncSources
     _collection: str
-    _conn: SyncRegistry
-    _extensions: frozenset[str]
 
     def __new__(
         cls,
@@ -81,13 +80,11 @@ class SyncPlanner:
     ) -> Self:
         """Bind discovery and registry comparison to a collection's extensions."""
         self = super().__new__(cls)
-        self._discovery = FileDiscovery(directory)
+        self._sources = SyncSources(directory, extensions, conn)
         self._collection = collection
-        self._conn = conn
-        self._extensions = extensions
         return self
 
-    def compute(self) -> SyncPlan:
+    def compute(self, *, permits: Callable[[Path], bool] | None = None) -> SyncPlan:
         """Compare files on disk against the registry to produce a sync plan.
 
         Buckets each discovered file:
@@ -104,10 +101,9 @@ class SyncPlanner:
         all fall through to ``to_ingest``; a vanished file is dropped from
         ``disk_paths`` so it reconciles into ``to_delete``.
         """
-        disk_files = self._discovery.discover(self._extensions)
-        deletions_safe = self._discovery.discovery_reliable
+        rows = self._sources.registered_files(self._collection)
+        disk_files, known_files = self._sources.select(rows, permits)
         disk_paths = {str(p) for p in disk_files}
-        known_files = {r.path: r for r in self._conn.files.list_files(self._collection)}
 
         to_ingest, to_refresh, unchanged = self._categorize(
             disk_files, disk_paths, known_files
@@ -115,10 +111,10 @@ class SyncPlanner:
         return SyncPlan(
             to_ingest=to_ingest,
             to_refresh=to_refresh,
-            to_delete=self._deletions(disk_paths, known_files, safe=deletions_safe),
+            to_delete=self._deletions(disk_paths, known_files),
             unchanged=unchanged,
-            registry_tracked=bool(known_files),
-            deletions_safe=deletions_safe,
+            registry_tracked=bool(rows),
+            deletions_safe=self._sources.discovery_reliable,
         )
 
     def _categorize(
@@ -174,11 +170,11 @@ class SyncPlanner:
             return None
 
     def _deletions(
-        self, disk_paths: set[str], known_files: dict[str, FileRecord], *, safe: bool
+        self, disk_paths: set[str], known_files: dict[str, FileRecord]
     ) -> list[str]:
         """Registry documents whose path is no longer on disk.
 
-        Fail-closed on *safe* (``FileDiscovery.discovery_reliable``): when the
+        Fail-closed on ``FileDiscovery.discovery_reliable``: when the
         root could not be resolved/is excluded OR the walk could not fully
         enumerate the tree (permission loss, ``ESTALE``, or a vanish mid-walk),
         ``discover()`` returns empty/partial for a reason OTHER than deletion.
@@ -186,7 +182,7 @@ class SyncPlanner:
         transient blip — strictly worse than skipping this scan. A legitimately
         empty directory (reliable discovery, nothing found) still deletes.
         """
-        if not safe:
+        if not self._sources.discovery_reliable:
             logger.warning(
                 "Sync plan: unreliable discovery for %s — skipping deletions this scan",
                 self._collection,

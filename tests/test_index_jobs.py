@@ -10,8 +10,11 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from contextlib import closing
 from pathlib import Path
-from typing import TYPE_CHECKING, cast
+from typing import cast
+
+import pytest
 
 from quarry.config import Settings
 from quarry.daemon.context import DaemonContext
@@ -24,9 +27,6 @@ from quarry.db import Database
 from quarry.ingestion.file_indexer import SingleFileIndexer
 from quarry.sync_registry import SyncRegistry
 from tests.fakes import FakeEmbeddingBackend, patched_embedder
-
-if TYPE_CHECKING:
-    import pytest
 
 _DIM = 768
 
@@ -193,6 +193,48 @@ def test_collection_sync_job_deletes_documents_gone_from_disk(tmp_path: Path) ->
     assert state.status == "completed"
     assert state.results["deleted"] == 1
     assert _docs(db) == {"keep.md"}  # the gone document was purged from the index
+
+
+@pytest.mark.parametrize("kept_registry", [True, False])
+def test_automatic_scan_preserves_disabled_child(
+    tmp_path: Path, *, kept_registry: bool
+) -> None:
+    async def _run() -> None:
+        db, settings, root = _fixture(tmp_path)
+        child = root / "child"
+        child.mkdir()
+        gone = child / "gone.md"
+        gone.write_text("indexed before disable")
+        sibling = root / "sibling.md"
+        sibling.write_text("indexed before removal")
+        explicit = CollectionSyncJob(db, settings, "col", root)
+        await explicit.run(_dummy_ctx(), TaskState(task_id="before", kind="sync"))
+        assert _docs(db) == {"child/gone.md", "sibling.md"}
+        if not kept_registry:
+            with closing(SyncRegistry(settings.registry_path)) as conn:
+                conn.files.delete_file(str(gone))
+                conn.files.delete_file(str(sibling))
+
+        marker = child / ".punt-labs/quarry/opt-out"
+        marker.parent.mkdir(parents=True)
+        marker.touch()
+        gone.unlink()
+        sibling.unlink()
+        (child / "new.md").write_text("created while disabled")
+        automatic = CollectionSyncJob(db, settings, "col", root, automatic=True)
+        state = TaskState(task_id="automatic", kind="sync")
+        await automatic.run(_dummy_ctx(), state)
+        assert state.status == "completed"
+        assert _docs(db) == {"child/gone.md"}
+        with closing(SyncRegistry(settings.registry_path)) as conn:
+            assert {r.document_name for r in conn.files.list_files("col")} == (
+                {"child/gone.md"} if kept_registry else set()
+            )
+
+        await explicit.run(_dummy_ctx(), TaskState(task_id="explicit", kind="sync"))
+        assert _docs(db) == {"child/new.md"}
+
+    asyncio.run(_run())
 
 
 def test_deregister_purge_after_queued_index_leaves_no_orphans(tmp_path: Path) -> None:

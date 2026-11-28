@@ -19,7 +19,7 @@ import sys
 from collections.abc import Callable
 
 from quarry._cli_entry import CliEntry
-from quarry._stdlib import run_hook
+from quarry.hook_dispatch import run_hook
 
 
 def main() -> None:

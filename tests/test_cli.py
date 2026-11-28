@@ -432,6 +432,11 @@ class TestStatus:
         options: list[str],
     ) -> None:
         monkeypatch.setenv("HOME", str(tmp_path))
+        monkeypatch.chdir(tmp_path)
+        marker = tmp_path / ".punt-labs/quarry/enabled"
+        marker.parent.mkdir(parents=True)
+        marker.touch()
+        activation = f"Quarry on: project enabled ({marker})"
         with patch.object(
             RecordingTransport,
             "request",
@@ -453,6 +458,7 @@ class TestStatus:
                 "disk_bytes": None,
                 "live_bytes": None,
                 "free_disk_bytes": None,
+                "enablement": activation,
             }
         else:
             assert result.stdout == (
@@ -466,6 +472,7 @@ class TestStatus:
                 "   Free disk:      free unmeasured\n"
                 "   Model:          synthetic-private-model\n"
                 "   Provider:       cpu\n"
+                f"{activation}\n"
             )
         assert result.stderr == ""
         log = (tmp_path / ".punt-labs/quarry/logs/quarry.log").read_text(

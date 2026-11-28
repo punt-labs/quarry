@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING, Self, final
 if TYPE_CHECKING:
     from pathlib import Path
 
-    from quarry.enable import RegistryClient
+    from quarry.enable_contract import RegistryClient
     from quarry.registration_resolution import Resolution
 
 __all__ = ["Registrar"]
@@ -40,7 +40,6 @@ class Registrar:
         ValueError when *collection_override* names a different collection than
         the covering registration's: the override cannot take effect there.
         """
-        from quarry.api import RegisterRequest  # noqa: PLC0415
         from quarry.registration_resolution import Resolution  # noqa: PLC0415
         from quarry.registrations import Registrations  # noqa: PLC0415
 
@@ -56,9 +55,4 @@ class Registrar:
         # archived name (I7).
         archived = view.archived_collection_for(directory)
         name = collection_override or archived or view.unique_collection_name(directory)
-        # Fire-and-forget: the daemon re-guards the path on its own filesystem
-        # and writes the registry row as a background task.
-        self._client.register(
-            RegisterRequest(directory=str(directory), collection=name)
-        )
         return Resolution(name, created=True)

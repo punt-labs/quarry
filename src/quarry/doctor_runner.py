@@ -115,10 +115,7 @@ class SettingsChecks:
             ),
             CheckEntry(
                 "Sync enable",
-                lambda: SyncDiagnostics.enable_status(
-                    pre.settings.registry_path, SettingsChecks.cwd()
-                ),
-                needs=need,
+                lambda: SyncDiagnostics.enable_status(SettingsChecks.cwd()),
             ),
             CheckEntry(
                 "Unlinked captures",

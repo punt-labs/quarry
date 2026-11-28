@@ -10,13 +10,13 @@ from quarry.registrar import Registrar
 from tests.conftest import FakeRegistryClient
 
 
-def test_registers_new_directory() -> None:
+def test_resolves_new_directory_without_dispatching() -> None:
     client = FakeRegistryClient()
     res = Registrar(client).resolve(Path("/proj"), "")
     assert res.created is True
-    assert res.collection  # a fresh unique name was dispatched
+    assert res.collection
     assert res.covered_by == ""
-    assert [r.directory for r in client._registered] == ["/proj"]
+    assert client._registered == []
 
 
 def test_reuses_covering_same_directory() -> None:

@@ -77,7 +77,10 @@ class TestRuleSet:
         _write(tmp_path, {"permissions": {"ask": ["Bash(ls:*)", "Bash(quarry -*)"]}})
         change = getattr(ProjectPermissions(tmp_path), verb)()
         assert ("Bash(quarry -*)" in change.changed) == (verb == "revoke")
-        assert _ask(tmp_path) == ["Bash(ls:*)", *(_ASK if verb == "grant" else ())]
+        assert _ask(tmp_path) == [
+            "Bash(ls:*)",
+            *(sorted(_ASK) if verb == "grant" else ()),
+        ]
 
     def test_mcp_delete_asks(self) -> None:
         assert "mcp__quarry__delete" in _ASK
@@ -89,8 +92,8 @@ class TestGrant:
 
         assert change.error == ""
         assert change.changed == _ALL
-        assert _allow(tmp_path) == list(_ALLOW)
-        assert _ask(tmp_path) == list(_ASK)
+        assert _allow(tmp_path) == sorted(_ALLOW)
+        assert _ask(tmp_path) == sorted(_ASK)
 
     def test_preserves_unrelated_settings_and_rule_order(self, tmp_path: Path) -> None:
         _write(
@@ -110,7 +113,7 @@ class TestGrant:
         assert data["theme"] == "dark"
         assert data["permissions"]["deny"] == ["X"]
         allow = data["permissions"]["allow"]
-        assert allow[:2] == ["Bash(make:*)", "Skill(quarry:*)"]
+        assert allow == sorted({"Bash(make:*)", *_ALLOW})
         assert allow.count("Skill(quarry:*)") == 1
         assert "Skill(quarry:*)" not in change.changed
         assert set(allow) == {"Bash(make:*)", *_ALLOW}

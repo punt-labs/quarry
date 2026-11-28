@@ -18,8 +18,8 @@ Parse the first token as a subcommand. Default to `status` if empty.
 - **databases**: Call `mcp__quarry__list` with `kind` set to `"databases"`
 - **registrations**: Call `mcp__quarry__list` with `kind` set to `"registrations"`
 - **use `<name>`**: Call `mcp__quarry__use` with `name` set to the second token. If no name is given after `use`, reply with brief usage: `/quarry use <database-name>`
-- **enable**: Run `quarry enable` via the Bash tool. If a directory argument follows, pass it as a positional argument. Supports `--collection <name>` to override the collection name. Enable also allows quarry's MCP tools and commands in that project's `.claude/settings.json` and prints the rules it added.
-- **disable**: Run `quarry disable` via the Bash tool. If a directory argument follows, pass it as a positional argument. Supports `--keep-data` to preserve indexed data in LanceDB. Disable removes the permission rules enable added.
+- **enable [local|project]**: Call `mcp__quarry__enablement` with `action: "enable"` and the requested `scope` (default `"local"`). Pass `refresh: true` for `--refresh`, or `clear_opt_out: true` for `--clear-opt-out` with project scope. Use the CLI if the user supplies a directory or `--collection`.
+- **disable [local|project]**: Call `mcp__quarry__enablement` with `action: "disable"` and the requested `scope` (default `"local"`). Pass `opt_out: true` for `--opt-out` with project scope. Indexed data stays in place; use the CLI if the user supplies a directory or explicitly requests `--purge`.
 - **missions sync**: Call `mcp__quarry__missions_sync`. Files each frozen ethos mission round of this repo into the worker's memory; run it after `ethos mission close`. Pass `mission` when a mission id follows, `dry_run: true` for `--dry-run`, and `force: true` for `--force`.
 
 ## Output

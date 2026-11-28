@@ -273,6 +273,39 @@ def test_start_submits_initial_scan_and_finalize_per_collection(tmp_path: Path) 
     asyncio.run(_run())
 
 
+def test_checkout_watch_follows_effective_markers(tmp_path: Path) -> None:
+    """Keep the registration, but stop observing and scanning when opted out."""
+
+    async def _run() -> None:
+        queue = _RecordingQueue()
+        ctx, root = _build(tmp_path, queue=queue)
+        (root / ".git").mkdir()
+        (root / ".git/HEAD").write_text("ref: refs/heads/main\n")
+        source = _FakeSource()
+        loop = WatchLoop(ctx, source=source)
+        await loop.start()
+        try:
+            assert source.watch_count == 0
+            assert not queue.jobs(CollectionSyncJob)
+            marker = root / ".punt-labs/quarry/enabled"
+            marker.parent.mkdir(parents=True)
+            marker.touch()
+            await _reconciler(loop).run_once()
+            assert source.watch_count == 1
+            scans = len(queue.jobs(CollectionSyncJob))
+            assert scans > 0
+            override = root / ".punt-labs/local/quarry/disabled"
+            override.parent.mkdir(parents=True)
+            override.touch()
+            await _reconciler(loop).run_once()
+            assert source.watch_count == 0
+            assert len(queue.jobs(CollectionSyncJob)) == scans
+        finally:
+            await loop.stop()
+
+    asyncio.run(_run())
+
+
 def test_start_warns_when_the_safety_scan_backstop_is_disabled(
     tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
@@ -1716,6 +1749,35 @@ def test_batch_with_every_path_filtered_out_requests_no_finalize(
         source.emit(root, _fs(root / "gone.bin", deleted=True))
         await asyncio.sleep(0.15)
         assert queue.submitted == []
+        await loop.stop()
+
+    asyncio.run(_run())
+
+
+@pytest.mark.parametrize(
+    "marker",
+    [".punt-labs/quarry/opt-out", ".punt-labs/local/quarry/disabled"],
+)
+def test_parent_watch_skips_disabled_child_deltas(tmp_path: Path, marker: str) -> None:
+    async def _run() -> None:
+        queue = _RecordingQueue()
+        ctx, root = _build(tmp_path, queue=queue)
+        source = _FakeSource()
+        loop = WatchLoop(ctx, source=source)
+        await loop.start()
+        queue.submitted.clear()
+        child = root / "child"
+        marker_path = child / marker
+        marker_path.parent.mkdir(parents=True)
+        marker_path.touch()
+        source.emit(root, _fs(_write(child, "changed.md")))
+        source.emit(root, _fs(child / "gone.md", deleted=True))
+        source.emit(root, _fs(_write(root, "allowed.md")))
+        await asyncio.sleep(0.15)
+        assert queue.jobs(DocumentDeleteJob) == []
+        assert [
+            job.path.name for _, job in queue.submitted if isinstance(job, FileIndexJob)
+        ] == ["allowed.md"]
         await loop.stop()
 
     asyncio.run(_run())

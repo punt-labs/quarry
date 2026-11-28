@@ -5,12 +5,9 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Self, final
 
-from quarry.claude_import import ClaudeMdImport
-from quarry.enabled_marker import EnabledMarker
+from quarry.checkout_activation_files import CheckoutActivationFiles
 from quarry.enablement_result import DisablementResult, EnablementResult
 from quarry.file_lock import FileLock
-from quarry.gitignore import QuarryGitignore
-from quarry.guidance import REPO_IMPORT_LINE, Guidance
 from quarry.skills_sync import SkillDeposit
 
 __all__ = ["DisablementResult", "Enablement", "EnablementResult"]
@@ -57,25 +54,23 @@ class Enablement:
     another still-enabled repo depends on.
     """
 
-    __slots__ = ("_gitignore", "_guidance", "_import", "_marker")
+    __slots__ = ("_files",)
 
-    _guidance: Guidance
-    _marker: EnabledMarker
-    _import: ClaudeMdImport
-    _gitignore: QuarryGitignore
+    _files: CheckoutActivationFiles
 
-    def __new__(cls, root: Path) -> Self:
+    def __new__(cls, root: Path | CheckoutActivationFiles) -> Self:
         """Bind guidance, marker, import, and gitignore updates to one repo root."""
         self = super().__new__(cls)
-        self._guidance = Guidance(root)
-        self._marker = EnabledMarker(root)
-        self._import = ClaudeMdImport(root / "CLAUDE.md")
-        self._gitignore = QuarryGitignore(root)
+        self._files = (
+            root
+            if isinstance(root, CheckoutActivationFiles)
+            else CheckoutActivationFiles(root)
+        )
         return self
 
     def is_enabled(self) -> bool:
         """Return whether this repo's ``enabled`` marker is present."""
-        return self._marker.is_present()
+        return self._files.marker_present()
 
     def enable(self) -> EnablementResult:
         """Ensure the ignore, deposit the guide, register the import, write the marker.
@@ -102,14 +97,14 @@ class Enablement:
         checkout: Claude Code already reads the skills from the plugin
         directly.
         """
-        gitignore_ensured = self._gitignore.ensure()
-        self._guidance.deposit()
-        with FileLock.shared(self._import.path):
-            import_registered = self._import.register(REPO_IMPORT_LINE)
-            enabled_marker_written = self._marker.write()
+        gitignore_ensured = self._files.exclude_captures()
+        with FileLock.shared(self._files.host):
+            guide_deposited = self._files.deposit_guide()
+            import_registered = self._files.register_import()
+            enabled_marker_written = self._files.write_marker()
         skills_deposited = SkillDeposit.run()
         return EnablementResult(
-            guide_deposited=True,
+            guide_deposited=guide_deposited,
             enabled_marker_written=enabled_marker_written,
             import_registered=import_registered,
             gitignore_ensured=gitignore_ensured,
@@ -149,12 +144,9 @@ class Enablement:
         unlink error still propagates, leaving the recoverable marker-present +
         import-present enabled state, never marker-present + import-absent.
         """
-        with FileLock.shared(self._import.path):
-            try:
-                enabled_marker_removed = self._marker.remove()
-            except ValueError:
-                enabled_marker_removed = False
-            import_pruned = self._import.prune(REPO_IMPORT_LINE)
+        with FileLock.shared(self._files.host):
+            enabled_marker_removed = self._files.remove_marker()
+            import_pruned = self._files.prune_import()
         return DisablementResult(
             import_pruned=import_pruned,
             enabled_marker_removed=enabled_marker_removed,

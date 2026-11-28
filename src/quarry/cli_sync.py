@@ -11,8 +11,8 @@ from __future__ import annotations
 import logging
 from typing import TYPE_CHECKING, Self, final
 
+from quarry.checkout_reports import CheckoutStatus, InsightsReport
 from quarry.cli_sync_dispatch import DirectorySyncCli
-from quarry.reports import InsightsReport, StatusReport
 
 if TYPE_CHECKING:
     import typer
@@ -44,8 +44,8 @@ class SyncCli:
 
     def _status(self) -> None:
         """Show database status: documents, chunks, storage, model info."""
-        data = self._p.client().status().model_dump()
-        self._p.emit(data, StatusReport(data).render())
+        status = CheckoutStatus(self._p.client().status().model_dump())
+        self._p.emit(status.json_data(), status.render())
         _logger.info("CLI operation status succeeded")
 
     def _insights(self) -> None:

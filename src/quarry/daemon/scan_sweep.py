@@ -19,7 +19,8 @@ different consequences: one drops repeated work, the other defers needed work.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Self, final
+from dataclasses import dataclass, field
+from typing import TYPE_CHECKING, NamedTuple, final
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -30,6 +31,7 @@ if TYPE_CHECKING:
 
 
 @final
+@dataclass(slots=True)
 class ScanSweep:
     """Accumulate per-collection scans, then finalize each database once.
 
@@ -38,26 +40,21 @@ class ScanSweep:
     every task state the sweep produced.
     """
 
-    __slots__ = ("_collections", "_databases", "_states", "_submitter")
+    class Request(NamedTuple):
+        """A bulk scan's root and whether it must honor activation."""
+
+        root: Path
+        automatic: bool
 
     _submitter: WatchSubmitter
-    _states: list[TaskState]
-    _databases: dict[str, RouteKey]
-    _collections: int
-
-    def __new__(cls, submitter: WatchSubmitter) -> Self:
-        """Start an empty scan batch with no databases awaiting finalization."""
-        self = super().__new__(cls)
-        self._submitter = submitter
-        self._states = []
-        self._databases = {}
-        self._collections = 0
-        return self
+    automatic: bool
+    _states: list[TaskState] = field(init=False, default_factory=list)
+    _databases: dict[str, RouteKey] = field(init=False, default_factory=dict)
 
     @property
     def collections(self) -> int:
         """Return how many collections this sweep scanned."""
-        return self._collections
+        return len(self._states)
 
     def add(self, key: RouteKey, root: Path) -> None:
         """Submit *key*'s bulk rescan now and mark its database for finalizing.
@@ -66,8 +63,8 @@ class ScanSweep:
         The finalize is table-wide, so which collection's routing key carries it
         does not affect what it does — only which FIFO it queues behind.
         """
-        self._states.append(self._submitter.submit_scan_job(key, root))
-        self._collections += 1
+        request = self.Request(root, self.automatic)
+        self._states.append(self._submitter.submit_scan_job(key, request))
         self._databases.setdefault(key.database, key)
 
     def finish(self) -> list[TaskState]:
@@ -79,7 +76,8 @@ class ScanSweep:
         already armed for that database in place; one that skips leaves the
         throttle alone.
         """
-        for key in self._databases.values():
-            self._states.append(self._submitter.submit_finalize_job(key))
+        finalizes = list(
+            map(self._submitter.submit_finalize_job, self._databases.values())
+        )
         self._databases.clear()
-        return self._states
+        return [*self._states, *finalizes]

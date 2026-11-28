@@ -5,7 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Self, final
 
-from quarry.enabled_marker import EnabledMarker
+from quarry.enablement_state import Activation
 
 __all__ = ["MarkerSearch"]
 
@@ -41,7 +41,7 @@ class MarkerSearch:
 
         None is the contract for "no marker anywhere on the path".
         """
-        return next((d for d in self._trail if EnabledMarker(d).is_present()), None)
+        return next(Activation.enabled_roots(self._trail), None)
 
     def markers(self) -> tuple[Path, ...]:
         """Return every directory on the search path holding the marker, nearest first.
@@ -49,4 +49,4 @@ class MarkerSearch:
         A disable that must say what keeps a directory captured needs all of
         them: disabling the nearest leaves the next one still found.
         """
-        return tuple(d for d in self._trail if EnabledMarker(d).is_present())
+        return tuple(Activation.enabled_roots(self._trail))

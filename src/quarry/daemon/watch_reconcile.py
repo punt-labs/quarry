@@ -20,7 +20,7 @@ from starlette.concurrency import run_in_threadpool
 
 from quarry.daemon.finalize_job import CollectionPurgeJob
 from quarry.daemon.route_key import RouteKey
-from quarry.scratch_paths import ScratchGuard
+from quarry.daemon.watch_paths import WatchPaths
 from quarry.sync_registry import SyncRegistry
 
 if TYPE_CHECKING:
@@ -53,18 +53,16 @@ class ReconcilerDeps:
 class WatchReconciler:
     """Reconcile the roster on a timer and back-stop orphaned collection chunks."""
 
-    __slots__ = ("_deps", "_guard", "_pending_purges")
+    __slots__ = ("_deps", "_pending_purges")
 
     _deps: ReconcilerDeps
     _pending_purges: set[RouteKey]
-    _guard: ScratchGuard
 
     def __new__(cls, deps: ReconcilerDeps) -> Self:
-        """Start reconciliation with no deferred purges and a shared scratch guard."""
+        """Start reconciliation with no deferred purges."""
         self = super().__new__(cls)
         self._deps = deps
         self._pending_purges = set()
-        self._guard = ScratchGuard()
         return self
 
     def defer_purge(self, key: RouteKey) -> None:
@@ -104,12 +102,12 @@ class WatchReconciler:
         watch or its chunks.  A partial cycle skips every removal; the next full
         reconcile self-heals.
         """
-        watched, current, complete = self._sync_enumerated()
+        watched, current, registered, complete = self._sync_enumerated()
         if not complete:
             return
         for gone in watched - current:
             self._deps.teardown(gone)
-        self._drain_pending(live=current)
+        self._drain_pending(live=registered)
         await self._sweep_orphans()
 
     async def _sweep_orphans(self) -> None:
@@ -189,8 +187,10 @@ class WatchReconciler:
             conn.close()
         return (pending & chunk_cols) - registered - retained
 
-    def _sync_enumerated(self) -> tuple[set[RouteKey], set[RouteKey], bool]:
-        """Add/rescan every enumerated collection; return (watched, live, complete).
+    def _sync_enumerated(
+        self,
+    ) -> tuple[set[RouteKey], set[RouteKey], set[RouteKey], bool]:
+        """Return watched, watchable, registered, and complete after rescanning.
 
         ``complete`` is False when enumeration raised partway — ``current`` is
         then only a partial view, so the caller must skip every removal action.
@@ -202,6 +202,7 @@ class WatchReconciler:
         """
         roster, submitter = self._deps.roster, self._deps.submitter
         current: set[RouteKey] = set()
+        registered: set[RouteKey] = set()
         # One sweep for the whole cycle: every collection is rescanned, but the
         # table-wide finalize runs once per database instead of once per
         # collection (which repeated identical optimize+FTS work N times).
@@ -211,24 +212,11 @@ class WatchReconciler:
             for name in roster.roster_names():
                 roster.ensure_database(name)
                 for collection, root in roster.registrations(name):
-                    # A temp/scratch root already in the registry (e.g. a stale
-                    # /private/tmp entry) is refused here too, so a restart never
-                    # enumerates or re-scans it and a vanishing temp tree cannot
-                    # thrash the cycle.  Same predicate the watch gate uses.
-                    # Resolve once, per-root fail-closed: an unresolvable root
-                    # (ELOOP) skips this one registration, never the whole cycle.
-                    try:
-                        resolved = root.resolve()
-                    except (OSError, RuntimeError, ValueError) as exc:
-                        logger.warning(
-                            "watch: reconcile skipping unresolvable root %s: %s",
-                            root,
-                            exc,
-                        )
-                        continue
-                    if self._guard.refuses_root(resolved):
-                        continue
                     key = RouteKey(name, collection)
+                    registered.add(key)
+                    resolved = WatchPaths.resolve(root, collection, logger)
+                    if resolved is None:
+                        continue
                     current.add(key)
                     if key not in watched:
                         self._deps.begin(name, collection, root)
@@ -240,14 +228,14 @@ class WatchReconciler:
             logger.warning(
                 "watch: safety-scan reconcile failed: %s", exc, exc_info=True
             )
-            return set(), current, False
+            return set(), current, registered, False
         finally:
             # Finalize whatever WAS scanned, including on the failure path: those
             # collections were rescanned and their FTS would otherwise lag until
             # the next cycle, and a partial cycle is when the self-heal matters
             # most.
             sweep.finish()
-        return watched, current, True
+        return watched, current, registered, True
 
     def _drain_pending(self, live: set[RouteKey]) -> None:
         """Re-submit each deferred purge whose collection is no longer registered.

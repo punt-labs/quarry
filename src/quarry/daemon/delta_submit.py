@@ -7,8 +7,8 @@ from typing import TYPE_CHECKING, Self, final
 
 from quarry.daemon.fs_events import FsEvent
 from quarry.daemon.index_jobs import DocumentDeleteJob, FileIndexJob
+from quarry.daemon.watch_activation import WatchFileDiscovery
 from quarry.ingestion.pipeline import SUPPORTED_EXTENSIONS
-from quarry.sync_discovery import FileDiscovery
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -55,7 +55,7 @@ class DeltaSubmission:
         ignore rules BEFORE any content is read; a delete gets lexical
         ``is_deletable``.  A rejected path is dropped, not re-armed.
         """
-        discovery = FileDiscovery(root)
+        discovery = WatchFileDiscovery(root)
         admitted = 0
         failed: list[FsEvent] = []
         for path in batch.modified:

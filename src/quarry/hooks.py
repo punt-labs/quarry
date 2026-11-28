@@ -172,19 +172,20 @@ class _SessionStartContext:
         registry refuses, or a daemon-unreachable defer — each traced as what it
         is, never as a capture.
         """
-        if self._conn.has_registrations_under(self._directory):
+        root = GoverningMarker(self._directory, None).root
+        if self._conn.has_registrations_under(root):
             logger.warning(
                 "session-start: existing child registrations found under %s; "
                 "skipping auto-register to prevent subsumption. Run "
                 "'quarry enable %s' to explicitly register the parent.",
-                self._directory,
-                self._directory,
+                root,
+                root,
             )
-            return SessionStartReply.subsumption(self._directory)
+            return SessionStartReply.subsumption(root)
         # A same-directory re-adopt reuses this cwd's own keep-data archive
         # before consulting the daemon — so a re-open of an archived repo
         # works even when quarryd is down.
-        collection = self._resolver.archived_collection_for(self._directory)
+        collection = self._resolver.archived_collection_for(root)
         if collection is None:
             try:
                 chunk_collections = self._daemon_chunk_collections()
@@ -198,18 +199,16 @@ class _SessionStartContext:
                 logger.warning(
                     "session-start: quarryd unreachable; deferring "
                     "auto-registration of %s to avoid a cross-project merge",
-                    self._directory,
+                    root,
                 )
-                return SessionStartReply.daemon_unreachable(self._directory)
-            collection = self._resolver.unique_collection_name(
-                self._directory, chunk_collections
-            )
-        refused = SessionStartReply.refusing(self._conn, self._directory, collection)
+                return SessionStartReply.daemon_unreachable(root)
+            collection = self._resolver.unique_collection_name(root, chunk_collections)
+        refused = SessionStartReply.refusing(self._conn, root, collection)
         if refused is not None:
             return refused
         logger.info(
             "session-start: auto-registered %s as '%s'",
-            self._directory,
+            root,
             collection,
         )
         return collection

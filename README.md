@@ -203,7 +203,7 @@ Search by meaning:
 | `quarry register <dir>` | Watch a directory and keep its index current |
 | `quarry deregister <collection>` | Stop watching a directory and remove its data (`--keep-data` keeps it) |
 | `quarry sync` | Re-index registered directories |
-| `quarry enable` / `quarry disable` | Turn project indexing and capture on or off for a repo |
+| `quarry enable` / `quarry disable` | Turn automatic indexing and capture on or off for this checkout; use `--scope project` to change shared policy |
 | `quarry missions sync` | Save each completed ethos mission round to `memory-<worker>` (`--mission`, `--dry-run`, `--force`) |
 | `quarry use <name>` | Set the default database |
 | `quarry status` | Show document and chunk counts, storage size, and model |
@@ -233,10 +233,29 @@ need `quarry sync`. `quarry list registrations` shows each directory's watch
 state (`watched`, `degraded`, or `scan-only`); a `scan-only` directory still
 stays current through the sweep.
 
-To set up a repo, run `quarry enable` in it. No other setup is needed.
-`quarry enable` also lets Claude call quarry without asking each time: it adds
-quarry's allow rules to that project's `.claude/settings.json` (admin and
-destructive commands still prompt), and `quarry disable` removes them.
+Run `quarry enable` to turn on automatic indexing and capture for this checkout.
+The default `--scope local` writes an ignored marker and guide under
+`.punt-labs/local/quarry/`, one guide import in `CLAUDE.local.md`, and Quarry's
+normal-use allow rules in `.claude/settings.local.json`. If the repository
+doesn't ignore these paths yet, Quarry adds checkout-local Git exclusions.
+
+Team scripts that previously used bare `quarry enable` or `quarry disable`
+must now pass `--scope project` to change shared enablement.
+Use `quarry enable --scope project` to share the marker and guide under
+`.punt-labs/quarry/`, the import in `CLAUDE.md`, and the grants in
+`.claude/settings.json` through a PR. Existing project enablement stays shared.
+Re-running enable leaves the guide pinned; use `enable --refresh` in the same
+scope to update it. Use `quarry init` to create editable capture settings
+without activating Quarry.
+
+`quarry disable` stops automatic activity here without erasing the index,
+guide, or capture configuration. In a project-enabled checkout it leaves the
+shared guide and grants in place and records a personal runtime override.
+`quarry disable --scope project --opt-out` records a shared opt-out that also
+blocks personal enablement; lift it with
+`quarry enable --scope project --clear-opt-out`. Use `quarry status` or
+`quarry doctor` to see which marker decided the state. Explicit CLI searches
+and sync still work while automatic activity is off.
 Driving quarry from an agent — memory tagging and agent handles — is covered in
 [AGENTS.md](AGENTS.md).
 
@@ -260,8 +279,8 @@ Uploaded files in Claude Desktop live in a sandbox quarry cannot read — use `r
 
 ## Knowledge Capture
 
-The Claude Code plugin runs hooks (commands Claude Code runs on session events)
-that capture knowledge automatically:
+In an enabled checkout, the Claude Code plugin runs hooks that capture
+knowledge automatically:
 
 | Hook | What it captures |
 |------|-------------------|

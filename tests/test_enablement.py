@@ -20,6 +20,7 @@ from quarry.enable import disable_project
 from quarry.enabled_marker import EnabledMarker
 from quarry.enablement import Enablement
 from quarry.enablement_result import DisablementResult
+from quarry.enablement_state import Scope
 from quarry.file_lock import FileLock
 from quarry.gitignore import CAPTURES_GITIGNORE_ENTRY, QuarryGitignore
 from quarry.guidance import REPO_IMPORT_LINE
@@ -97,12 +98,12 @@ def test_enable_ensures_gitignore_before_guide_deposit_fails_closed(
     vulnerability window (unprotected capture writing) never opens, even
     though enable() itself did not complete.
     """
-    from quarry.guidance import Guidance
+    from quarry.checkout_guide import CheckoutGuide
 
-    def boom(self: Guidance) -> None:
+    def boom(self: CheckoutGuide) -> None:
         raise OSError("deposit failed")
 
-    monkeypatch.setattr(Guidance, "deposit", boom)
+    monkeypatch.setattr(CheckoutGuide, "deposit", boom)
 
     with pytest.raises(OSError, match="deposit failed"):
         Enablement(tmp_path).enable()
@@ -592,7 +593,7 @@ class TestDisableProjectOrdering:
         recorder = _OrderingRecorder()
         self._instrument(monkeypatch, recorder, client)
 
-        result = disable_project(project, client)
+        result = disable_project(project, client, scope=Scope.PROJECT, keep_data=False)
 
         assert recorder.calls == [
             "list_registrations",
@@ -616,7 +617,7 @@ class TestDisableProjectOrdering:
         recorder = _OrderingRecorder()
         self._instrument(monkeypatch, recorder, client)
 
-        disable_project(project, client)
+        disable_project(project, client, scope=Scope.PROJECT, keep_data=False)
 
         assert recorder.calls.index("list_registrations") == 0
         for mutation in ("Enablement.disable", "deregister", "delete_collection"):
@@ -630,13 +631,13 @@ class TestDisableProjectOrdering:
         """A retry sees covering=None and never dispatches a second deregister."""
         project = self._prepare_repo(tmp_path)
         client = FakeRegistryClient([("proj", project)])
-        disable_project(project, client)
+        disable_project(project, client, scope=Scope.PROJECT, keep_data=False)
         assert len(client.deregistered) == 1
 
         recorder = _OrderingRecorder()
         self._instrument(monkeypatch, recorder, client)
 
-        disable_project(project, client)
+        disable_project(project, client, scope=Scope.PROJECT, keep_data=False)
 
         assert "deregister" not in recorder.calls
         assert "delete_collection" not in recorder.calls
@@ -658,7 +659,7 @@ class TestDisableProjectOrdering:
         self._instrument(monkeypatch, recorder, client, disable_raises=OSError("boom"))
 
         with pytest.raises(OSError, match="boom"):
-            disable_project(project, client)
+            disable_project(project, client, scope=Scope.PROJECT, keep_data=False)
 
         assert "deregister" not in recorder.calls
         assert "delete_collection" not in recorder.calls

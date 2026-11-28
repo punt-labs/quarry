@@ -5,25 +5,13 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Self, final
 
 from quarry.atomic_file import AtomicFile
-from quarry.capture_directory import CaptureDirectory
-from quarry.file_lock import FILE_LOCK_GITIGNORE_GLOB, FileLock
+from quarry.checkout_ignore_rules import CAPTURES_GITIGNORE_ENTRY, CheckoutIgnoreRules
+from quarry.file_lock import FileLock
 
 if TYPE_CHECKING:
     from pathlib import Path
 
 __all__ = ["CAPTURES_GITIGNORE_ENTRY", "QuarryGitignore"]
-
-# The path quarry's CaptureWriter writes auto-captures under (session
-# transcripts, web fetches — DES-036). A repo that never excludes it can
-# commit raw, unscrubbed captures the moment the redaction pipeline lags a
-# new capture kind or is bypassed — the root cause of the pkit-kcps leak.
-CAPTURES_GITIGNORE_ENTRY = CaptureDirectory.IGNORE
-
-# Every .gitignore line quarry's own file-writing needs, in write order.
-# FILE_LOCK_GITIGNORE_GLOB excludes FileLock's own lock files (e.g.
-# ".CLAUDE.md.punt-import.lock", "..gitignore.lock") -- see its docstring for why they
-# are permanent, unignored artifacts without this.
-_ENTRIES = (CAPTURES_GITIGNORE_ENTRY, FILE_LOCK_GITIGNORE_GLOB)
 
 
 @final
@@ -66,11 +54,7 @@ class QuarryGitignore:
         """
         with FileLock(self._file.path):
             content = self._file.read()
-            present = set(content.splitlines())
-            root = self._file.path.parent
-            if CaptureDirectory(root).is_ignored("session-probe.md"):
-                present.add(CAPTURES_GITIGNORE_ENTRY)
-            missing = [entry for entry in self._rules_at(root) if entry not in present]
+            missing = CheckoutIgnoreRules(self._file.path.parent).missing_from(content)
             if not missing:
                 return False
             eol = self._host_eol(content)
@@ -81,17 +65,10 @@ class QuarryGitignore:
             return True
 
     @staticmethod
-    def _rules_at(root: Path) -> tuple[str, ...]:
-        """Keep a superseded capture directory excluded without opening it."""
-        if (root / CaptureDirectory.LEGACY).exists(follow_symlinks=False):
-            return (*_ENTRIES, f"{CaptureDirectory.LEGACY}/")
-        return _ENTRIES
-
-    @staticmethod
     def _host_eol(content: str) -> str:
         r"""Return the host's line ending from its FIRST newline: CRLF, lone CR, or LF.
 
-        Mirrors :meth:`ClaudeMdImport._host_eol` — detecting the first
+        Mirrors the Claude import editor — detecting the first
         terminator, not "contains anywhere", keeps a stray ``\r`` later in the
         file from overriding a mostly-LF file's true ending.
         """

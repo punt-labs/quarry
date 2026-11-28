@@ -1,0 +1,166 @@
+"""Apply a scope's activation edits without touching the other scope."""
+
+from __future__ import annotations
+
+from dataclasses import replace
+from typing import TYPE_CHECKING, Self, final
+
+from quarry.checkout_activation_files import CheckoutActivationFiles
+from quarry.claude_permissions import PermissionChange, ProjectPermissions
+from quarry.enablement import Enablement
+from quarry.enablement_result import DisablementResult, EnablementResult
+from quarry.enablement_state import Scope
+from quarry.file_lock import FileLock
+from quarry.personal_paths import PersonalPaths
+
+if TYPE_CHECKING:
+    from pathlib import Path
+
+
+@final
+class ScopedEnablement:
+    """Coordinate a scope's marker, guidance, grants and personal override."""
+
+    __slots__ = ("_root", "_scope")
+
+    _root: Path
+    _scope: Scope
+
+    def __new__(cls, root: Path, scope: Scope) -> Self:
+        """Bind activation edits to one checkout and scope."""
+        self = super().__new__(cls)
+        self._root = root
+        self._scope = scope
+        return self
+
+    def validate_enable(self, *, refresh: bool, clear_opt_out: bool) -> None:
+        """Validate options and path policy before contacting the registry."""
+        project = self._scope is Scope.PROJECT
+        opt_out = Scope.PROJECT.file(self._root, "opt-out")
+        if clear_opt_out and not project:
+            msg = "--clear-opt-out requires --scope project"
+            raise ValueError(msg)
+        if opt_out.path.exists(follow_symlinks=False) and not clear_opt_out:
+            msg = (
+                f"Quarry is opted out by {opt_out.path}; "
+                "use --scope project --clear-opt-out"
+            )
+            raise ValueError(msg)
+        shared = self._shared_enabled()
+        if not project and shared and refresh:
+            msg = (
+                "Refresh the shared guide with quarry enable --scope project --refresh"
+            )
+            raise ValueError(msg)
+
+    def enable(
+        self, *, refresh: bool, clear_opt_out: bool
+    ) -> tuple[EnablementResult, PermissionChange]:
+        """Enable the intended scope, or lift the local override of a shared marker."""
+        self.validate_enable(refresh=refresh, clear_opt_out=clear_opt_out)
+        project = self._scope is Scope.PROJECT
+        opt_out = Scope.PROJECT.file(self._root, "opt-out")
+        disabled = Scope.LOCAL.file(self._root, "disabled")
+        paths = PersonalPaths(self._root)
+        shared = self._shared_enabled()
+        if not project and shared:
+            if disabled.path.exists(follow_symlinks=False):
+                paths.verify(disabled.path)
+                disabled.remove()
+            return EnablementResult(
+                guide_deposited=False,
+                enabled_marker_written=False,
+                import_registered=False,
+                gitignore_ensured=False,
+            ), PermissionChange()
+        excluded = False if project else paths.verify(*self._targets())
+        permissions = ProjectPermissions(self._root, self._scope)
+        with FileLock.shared(self._root / self._scope.host):
+            outcome = Enablement(
+                CheckoutActivationFiles(self._root, self._scope, refresh=refresh)
+            ).enable()
+            grants = permissions.grant()
+            if project and clear_opt_out:
+                opt_out.remove()
+            if not project:
+                disabled.remove()
+        if excluded:
+            outcome = replace(outcome, gitignore_ensured=True)
+        return outcome, grants
+
+    def disable(self, *, opt_out: bool) -> tuple[DisablementResult, PermissionChange]:
+        """Withdraw the selected scope's edits, retaining dormant vendored data."""
+        project = self._scope is Scope.PROJECT
+        if opt_out and not project:
+            msg = "--opt-out requires --scope project"
+            raise ValueError(msg)
+        shared = self._shared_enabled()
+        host = self._root / self._scope.host
+        marker = self._scope.file(self._root, "enabled")
+        teardown = marker.is_regular_file() or host.is_file()
+        if not project:
+            targets = self._local_disable_targets(
+                host, teardown=teardown, shared=shared
+            )
+            if targets:
+                PersonalPaths(self._root).verify(*targets)
+        outcome = DisablementResult(import_pruned=False, enabled_marker_removed=False)
+        if teardown or opt_out:
+            with FileLock.shared(host):
+                outcome = Enablement(
+                    CheckoutActivationFiles(self._root, self._scope)
+                ).disable()
+                if opt_out:
+                    self._scope.file(self._root, "opt-out").create_exclusive(
+                        "", mode=0o644
+                    )
+        if not project:
+            self._set_local_disabled(shared=shared)
+        return outcome, ProjectPermissions(self._root, self._scope).revoke()
+
+    def _shared_enabled(self) -> bool:
+        return Scope.PROJECT.file(self._root, "enabled").is_regular_file()
+
+    def _local_disable_targets(
+        self, host: Path, *, teardown: bool, shared: bool
+    ) -> tuple[Path, ...]:
+        host_lock = host.with_name(f".{host.name}.punt-import.lock")
+        settings = self._root / ".claude" / self._scope.settings
+        marker = self._scope.file(self._root, "enabled")
+        targets = (host, host_lock, marker.path) if teardown else ()
+        if settings.exists(follow_symlinks=False):
+            targets = (
+                *targets,
+                settings,
+                settings.with_name(f".{settings.name}.punt-import.lock"),
+            )
+        if shared:
+            return (*targets, Scope.LOCAL.file(self._root, "disabled").path)
+        return targets
+
+    def _set_local_disabled(self, *, shared: bool) -> None:
+        disabled = Scope.LOCAL.file(self._root, "disabled")
+        if shared:
+            disabled.create_exclusive("", mode=0o644)
+        elif disabled.path.exists(follow_symlinks=False):
+            PersonalPaths(self._root).verify(disabled.path)
+            disabled.remove()
+
+    def _targets(self) -> tuple[Path, ...]:
+        host = self._root / self._scope.host
+        settings = self._root / ".claude" / self._scope.settings
+        return (
+            host,
+            host.with_name(f".{host.name}.punt-import.lock"),
+            settings,
+            settings.with_name(f".{settings.name}.punt-import.lock"),
+            *(
+                self._scope.file(self._root, name).path
+                for name in (
+                    "CLAUDE.md",
+                    ".vendored-manifest",
+                    "enabled",
+                    "disabled",
+                )
+            ),
+        )
