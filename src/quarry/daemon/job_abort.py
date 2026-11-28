@@ -9,9 +9,9 @@ from typing import TYPE_CHECKING, Self, final
 
 from quarry.daemon.abort_reason import Aborted, AbortReason
 from quarry.daemon.abort_record import AbortRecord
-from quarry.daemon.abort_tally import AbortTally
 from quarry.daemon.daemon_threads import DaemonThreads
 from quarry.daemon.spool_discard import SpoolDiscard
+from quarry.daemon.spool_end import SpoolEnd
 from quarry.redacted_failure import RedactedFailure
 from quarry.shutdown_policy import ShutdownPolicy
 
@@ -19,6 +19,7 @@ if TYPE_CHECKING:
     from collections.abc import Sequence
 
     from quarry.config import Settings
+    from quarry.daemon.abort_tally import AbortTally
     from quarry.daemon.queued_unit import QueuedUnit
 
 logger = logging.getLogger(__name__)
@@ -121,7 +122,7 @@ class JobAbort:
         outcome = await self.await_spool(spooling, item)
         self._record.record(item, outcome)
         if outcome is AbortReason.UNFINISHED:
-            spooling.add_done_callback(partial(self._record.late, item))
+            spooling.add_done_callback(SpoolEnd.on_done(item, self._record.late))
 
     def _respool_in_background(self, item: QueuedUnit) -> None:
         """Spool *item* again, on the loop in the background, once its store failed."""
@@ -154,10 +155,7 @@ class JobAbort:
                 continue  # a repeated cancel never abandons the record
         if not spooling.done() or spooling.cancelled():
             return AbortReason.UNFINISHED
-        if (failure := spooling.exception()) is not None:
-            item.log_failure("spooling", failure)
-            return AbortReason.NOT_WRITTEN
-        return spooling.result()
+        return SpoolEnd(item, spooling).for_waiter()
 
     async def _one_off_loop(self, item: QueuedUnit) -> None:
         """Spool one job on a daemon thread and record it on the loop when it ends.
@@ -172,16 +170,12 @@ class JobAbort:
         spooling = self._spool(item)
         try:
             await asyncio.wait({spooling})
-            failure = spooling.exception()  # a cancelled spool raises here
+            outcome = SpoolEnd(item, spooling).for_waiter()
         except asyncio.CancelledError:
             self._record.record(item, AbortReason.UNFINISHED)
-            spooling.add_done_callback(partial(self._record.late, item))
+            spooling.add_done_callback(SpoolEnd.on_done(item, self._record.late))
             raise
-        if failure is None:
-            self._record.record(item, spooling.result())
-        else:
-            item.log_failure("spooling", failure)
-            self._record.record(item, AbortReason.NOT_WRITTEN)
+        self._record.record(item, outcome)
 
     def _spool(self, item: QueuedUnit) -> asyncio.Future[Aborted]:
         """Start deciding *item*'s outcome on a daemon thread."""
