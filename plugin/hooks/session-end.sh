@@ -9,26 +9,43 @@ command -v quarry-hook >/dev/null 2>&1 || exit 0
 # Read stdin here, pass it to a detached job via argv (the harness may close
 # fd 0 on exit), and return at once so the ingest outlives the teardown window.
 #
-# The payload is read one byte at a time with a 1-second idle timeout, so it
-# is time-bounded, never EOF-bounded: the harness can leave its end of the pipe
-# open at teardown, and a plain `cat` would then block inside the cancellation
-# window. Bytes already read stay in INPUT when the timeout fires (macOS
-# /bin/bash 3.2 discards a timed-out read's partial input, so a single timed
-# read is not used). The read ends at once on EOF.
+# The payload is read one byte at a time, and the read is bounded twice: it ends
+# once SECONDS reaches 1, and after 1 second without a byte. SECONDS counts whole
+# seconds, so the first bound falls 0 to 1 s after the hook starts and the last
+# read adds at most 1 s: the hook is out of its read in under 2 s however the
+# writer behaves. A writer that trickles a byte every few hundred milliseconds
+# resets the idle bound each time, so only the first bound stops it. The read
+# ends at once on EOF, and a real payload (a few hundred bytes, written whole)
+# is read in well under the first bound. The harness can leave its end of the
+# pipe open at teardown, and a plain `cat` would then block inside the
+# cancellation window. Bytes already read stay in INPUT when the timeout fires
+# (macOS /bin/bash 3.2 discards a timed-out read's partial input, so a single
+# timed read is not used).
 #
 # The job leads its own session and process group, so it survives both SIGHUP
 # and a teardown kill of the hook's process group. setsid does that where
 # present; the macOS base install lacks it but ships perl, whose POSIX::setsid
 # is the same call. With neither, nohup survives SIGHUP only.
+#
+# The job's stderr is appended to session-end-hook.log in quarry's log
+# directory, with its exit status when it fails: quarry-hook can die before its
+# own logging starts (a broken install, an import error), and the transcript
+# would otherwise be lost with no trace. Where that file cannot be written the
+# stderr is discarded and the hook still succeeds.
 INPUT=""
-while IFS= read -r -d "" -n 1 -t 1 CHAR; do INPUT+="$CHAR"; done
+while (( SECONDS < 1 )) && IFS= read -r -d "" -n 1 -t 1 CHAR; do INPUT+="$CHAR"; done
+LOG_DIR="${QUARRY_LOG_DIR:-$HOME/.punt-labs/quarry/logs}"
+LOG="$LOG_DIR/session-end-hook.log"
+mkdir -p "$LOG_DIR" 2>/dev/null
+{ : >>"$LOG"; } 2>/dev/null || LOG=/dev/null
 JOB="printf '%s' \"\$1\" | quarry-hook session-end"
+JOB+=" || printf 'quarry-hook session-end exited %s\n' \"\$?\" >&2"
 if command -v setsid >/dev/null 2>&1; then
-  setsid bash -c "$JOB" _ "$INPUT" >/dev/null 2>&1 &
+  setsid bash -c "$JOB" _ "$INPUT" >/dev/null 2>>"$LOG" &
 elif command -v perl >/dev/null 2>&1; then
-  perl -MPOSIX -e 'POSIX::setsid(); exec @ARGV' bash -c "$JOB" _ "$INPUT" >/dev/null 2>&1 &
+  perl -MPOSIX -e 'POSIX::setsid(); exec @ARGV' bash -c "$JOB" _ "$INPUT" >/dev/null 2>>"$LOG" &
 else
-  nohup bash -c "$JOB" _ "$INPUT" >/dev/null 2>&1 &
+  nohup bash -c "$JOB" _ "$INPUT" >/dev/null 2>>"$LOG" &
 fi
 disown 2>/dev/null || true
 exit 0
