@@ -63,14 +63,12 @@ class SpoolEnd:
         return self._spooling.result()
 
     def for_stored(self, discard: SpoolDiscard) -> None:
-        """Remove what the spool wrote for a job that stored; log one that failed.
+        """Remove what the spool wrote for a job that stored; log one that did not end.
 
-        Nothing needs recovering, but nothing else reads a failed spool, so it
-        gets its one line.
+        Nothing needs recovering, but nothing else reads a failed or cancelled
+        spool, so each gets its one line.
         """
-        if not self._spooling.cancelled() and (failure := self._spooling.exception()):
-            self._item.log_failure("a late spool of", failure)
-        else:
+        if not self._log_unusable():
             discard.discard_late(self._spooling)
 
     def for_unfinished(self) -> Aborted | None:  # None: cancelled, still unfinished
@@ -79,15 +77,25 @@ class SpoolEnd:
         A cancelled spool leaves the job unfinished, because its thread may still
         write.
         """
-        if self._spooling.cancelled():
-            self._item.log_cancelled("a late spool of")
-            return None
-        if (failure := self._spooling.exception()) is not None:
-            self._item.log_failure("a late spool of", failure)
-            return AbortReason.NOT_WRITTEN
+        if self._log_unusable():
+            return None if self._spooling.cancelled() else AbortReason.NOT_WRITTEN
         logger.info(
             "abort: a %s job for %s finished spooling after the abort wait",
             type(self._item.job).__name__,
             self._item.job.collection,
         )
         return self._spooling.result()
+
+    def _log_unusable(self) -> bool:
+        """Log a late spool that was cancelled or failed; return whether it was.
+
+        A cancel does not stop the daemon thread: its record may still be written,
+        and replayed after a restart, storing the content twice.
+        """
+        if self._spooling.cancelled():
+            self._item.log_cancelled("a late spool (may still be written, replayed) of")
+        elif failure := self._spooling.exception():
+            self._item.log_failure("a late spool of", failure)
+        else:
+            return False
+        return True

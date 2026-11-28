@@ -68,7 +68,10 @@ async def test_a_cancelled_spool_leaves_an_unfinished_job_unfinished(
         outcome = SpoolEnd(_item(), spooling).for_unfinished()
 
     assert outcome is None
-    assert "a late spool of a _Unit job for notes (task t) was cancelled" in caplog.text
+    assert (
+        "a late spool (may still be written, replayed) of "
+        "a _Unit job for notes (task t) was cancelled" in caplog.text
+    )
 
 
 async def test_a_written_spool_is_the_unfinished_jobs_outcome(
@@ -144,3 +147,18 @@ async def test_a_cancelled_spool_raises_cancelled_for_the_waiter() -> None:
 
     with pytest.raises(asyncio.CancelledError):
         SpoolEnd(_item(), spooling).for_waiter()
+
+
+async def test_a_cancelled_spool_of_a_job_that_stored_is_logged_once(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    spooling = _future()
+    spooling.cancel()
+
+    with caplog.at_level(logging.WARNING, logger="quarry.daemon"):
+        SpoolEnd(_item(), spooling).for_stored(SpoolDiscard(DaemonThreads(1, "t")))
+
+    lines = [r for r in caplog.records if "was cancelled" in r.getMessage()]
+    assert len(lines) == 1
+    assert "a _Unit job for notes (task t)" in lines[0].getMessage()
+    assert "may still be written" in lines[0].getMessage()
