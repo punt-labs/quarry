@@ -33,7 +33,11 @@ across `transform`, `index`, and `connector`).
   never captured. The hook now reads the payload byte by byte, with at least one
   full second and at most three before it hands off. Errors from the background
   `quarry-hook` job are appended to `~/.punt-labs/quarry/logs/session-end-hook.log`
-  (created private) with a timestamped exit line, instead of being discarded.
+  with a timestamped exit line, instead of being discarded; a log directory or
+  file the hook creates is private to you. When that path cannot be used safely
+  (HOME is not absolute, the path is a symlink or not a regular file, or it
+  cannot be opened), the hook still hands off the payload, discards the job's
+  errors, and says so on its own stderr.
 - daemon: on CPython 3.14.0 a store or abort spool that failed after its waiter
   was cancelled (a daemon shutdown during a failing ingest) was reported twice,
   the second time unredacted. Both waits no longer use `asyncio.shield`, so each
