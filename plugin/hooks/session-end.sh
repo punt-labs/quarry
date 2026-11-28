@@ -9,12 +9,12 @@ command -v quarry-hook >/dev/null 2>&1 || exit 0
 # Read stdin here, pass it to a detached job via argv (the harness may close
 # fd 0 on exit), and return at once so the ingest outlives the teardown window.
 #
-# The payload read is time-bounded, never EOF-bounded: the harness can leave
-# its end of the pipe open at teardown, and a plain `cat` would then block
-# inside the cancellation window. read -t returns whatever arrived by the
-# deadline (and at once on EOF). macOS /bin/bash 3.2 discards the partial
-# input of a timed-out `read -t`, so the payload is read one byte at a time:
-# bytes already consumed stay in INPUT when the idle timeout fires.
+# The payload is read one byte at a time with a 1-second idle timeout, so it
+# is time-bounded, never EOF-bounded: the harness can leave its end of the pipe
+# open at teardown, and a plain `cat` would then block inside the cancellation
+# window. Bytes already read stay in INPUT when the timeout fires (macOS
+# /bin/bash 3.2 discards a timed-out read's partial input, so a single timed
+# read is not used). The read ends at once on EOF.
 #
 # The job leads its own session and process group, so it survives both SIGHUP
 # and a teardown kill of the hook's process group. setsid does that where
