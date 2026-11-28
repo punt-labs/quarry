@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import re
 from pathlib import Path
 from typing import ClassVar, Self, final
 
@@ -13,7 +12,7 @@ class QuarryMcpEntry:
 
     Every installer quarry has shipped registered the server by running
     ``quarry mcp``: directly, through ``uvx`` under either package name, or
-    through an ``sh -c`` script that tried ``mcp-proxy`` first. Matching is by
+    through one of two ``sh -c`` scripts that tried ``mcp-proxy`` first. Matching is by
     structure, so an absolute path to the binary still matches, but any
     deviation -- an extra argument, a set environment, a remote URL, an extra
     shell command -- marks the entry as the user's own, which is never deleted.
@@ -26,11 +25,22 @@ class QuarryMcpEntry:
         ["--from", package, "quarry", "mcp"]
         for package in ("quarry-mcp", "punt-quarry")
     )
-    # Every clause is `[^;]*`, so a script that chains anything beyond the one
-    # proxy attempt and the `quarry mcp` fallback cannot match.
-    _PROXY_SCRIPT: ClassVar[re.Pattern[str]] = re.compile(
-        r"if command -v mcp-proxy [^;]*; then exec mcp-proxy [^;]*;"
-        r" else exec quarry mcp; fi"
+    # The two scripts the retired mcp-proxy installers wrote, byte for byte.
+    # Matching them exactly, never by pattern, means a script edited to reach
+    # another host or run another command is the user's own.
+    _PROXY_SCRIPTS: ClassVar[frozenset[str]] = frozenset(
+        {
+            (
+                "if command -v mcp-proxy >/dev/null 2>&1; then "
+                "exec mcp-proxy ws://localhost:8420/mcp; else exec quarry mcp; fi"
+            ),
+            (
+                "if command -v mcp-proxy >/dev/null 2>&1 && "
+                '[ -f "${HOME}/.punt-labs/mcp-proxy/quarry.toml" ] && '
+                "grep -q '^\\[quarry\\]' \"${HOME}/.punt-labs/mcp-proxy/quarry.toml\"; "
+                "then exec mcp-proxy --config quarry; else exec quarry mcp; fi"
+            ),
+        }
     )
 
     _raw: object
@@ -76,4 +86,4 @@ class QuarryMcpEntry:
         """Return whether *args* run the ``mcp-proxy``-then-``quarry mcp`` script."""
         if len(args) != 2 or args[0] != "-c" or not isinstance(args[1], str):
             return False
-        return bool(cls._PROXY_SCRIPT.fullmatch(args[1]))
+        return args[1] in cls._PROXY_SCRIPTS

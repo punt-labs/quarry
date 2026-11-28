@@ -622,8 +622,7 @@ if [ "$SKIP_PLUGIN" = "0" ]; then
   # The plugin now owns the quarry MCP server (tool-enable-disable.md
   # §2.6/§2.8).  An older install, or a `quarry install` run above, may have
   # left stray quarry entries in ~/.claude.json (user-scope or per-project)
-  # that mask it, and project-scope plugin installs; prune them here so a fresh
-  # machine never carries them.  Opportunistic — a no-op unless the plugin is
+  # that mask it; prune them here so a fresh machine never carries them.  Opportunistic — a no-op unless the plugin is
   # registered at user scope and something stray is present.
   # Silent: the command's own "nothing to prune"/"removed" line would break the
   # installer's bullet formatting, and Step 11's `quarry doctor` already surfaces

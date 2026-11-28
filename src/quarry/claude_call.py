@@ -5,7 +5,6 @@ from __future__ import annotations
 import subprocess
 import time
 from dataclasses import dataclass
-from pathlib import Path
 from typing import ClassVar
 
 
@@ -26,14 +25,11 @@ class ClaudeCall:
         """Return a call whose total budget starts now."""
         return cls(claude_path, time.monotonic() + cls.TOTAL_TIMEOUT_S)
 
-    def run(
-        self, *argv: str, cwd: Path | None = None
-    ) -> subprocess.CompletedProcess[str]:
+    def run(self, *argv: str) -> subprocess.CompletedProcess[str]:
         """Run ``claude`` with *argv* before the deadline (the one S603 site).
 
-        *cwd* matters to a project-scope command, which Claude Code keys by
-        the directory it runs in. Output is decoded as UTF-8 with replacement,
-        so bytes that are not text cannot raise.
+        Output is decoded as UTF-8 with replacement, so bytes that are not text
+        cannot raise.
         """
         remaining = self.deadline - time.monotonic()
         if remaining <= 0:
@@ -47,5 +43,4 @@ class ClaudeCall:
             encoding="utf-8",
             errors="replace",
             timeout=timeout,
-            cwd=cwd,
         )

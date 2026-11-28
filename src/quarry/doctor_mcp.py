@@ -8,6 +8,7 @@ from typing import ClassVar, Self, final
 from quarry.claude_mcp_registration import ClaudeMcpRegistration
 from quarry.home_paths import QuarryHome
 from quarry.json_file import ConfigError, JsonFile
+from quarry.mcp_constants import PLUGIN_KEY
 from quarry.plugin_manifest import PluginManifest
 from quarry.plugin_registry_entries import PluginRegistryEntries
 from quarry.results import CheckResult
@@ -17,7 +18,7 @@ from quarry.results import CheckResult
 class ClaudeCodeMcp:
     """Claude Code's wiring of the quarry MCP server: write it, and check it."""
 
-    PLUGIN_KEY: ClassVar[str] = "quarry@punt-labs"
+    CONFIG_ERROR_PREFIX: ClassVar[str] = "config error: "
 
     __slots__ = ("_plugins_path",)
 
@@ -73,7 +74,7 @@ class ClaudeCodeMcp:
             return self._read_registry()
         except (OSError, ValueError) as exc:
             return self._failure(
-                f"config error: {JsonFile.why(exc, self._plugins_path)}"
+                f"{self.CONFIG_ERROR_PREFIX}{JsonFile.why(exc, self._plugins_path)}"
             )
 
     def _read_registry(self) -> CheckResult:
@@ -88,7 +89,7 @@ class ClaudeCodeMcp:
         """
         registry = self._plugins_path
         plugins = JsonFile.object_at(JsonFile.load(registry), "plugins", registry)
-        raw_entries = plugins.get(self.PLUGIN_KEY)
+        raw_entries = plugins.get(PLUGIN_KEY)
         if not raw_entries:
             return self._failure("not configured (run 'quarry install')")
         if not isinstance(raw_entries, list):

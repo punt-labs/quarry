@@ -18,10 +18,15 @@ across `transform`, `index`, and `connector`).
 
 - install: `quarry install`, `quarry doctor` and `quarry uninstall` now remove
   the per-project `mcpServers.quarry` entries that older installers wrote into
-  `~/.claude.json`, and the project-scope installs of the `quarry@punt-labs`
-  plugin (through `claude plugin uninstall --scope project`), so Claude Code no
-  longer lists quarry twice. A custom `quarry` entry is left in place and its
-  project is named in the report, which also gives counts and project paths.
+  `~/.claude.json`, so Claude Code no longer lists quarry twice. A custom
+  `quarry` entry is left in place and its project is named. Every plugin install
+  of `quarry@punt-labs` outside user scope (project or local) is reported with
+  its project path and the exact `claude plugin uninstall` command to run
+  there; quarry does not run it, because a project-scope install is recorded in
+  that project's own settings file. The rewrite of `~/.claude.json` is retried
+  if Claude Code changes the file meanwhile, refused when another user owns it,
+  and a failed write is reported with what was found. The doctor check warns
+  while anything is left for you to look at.
 
 ## [4.0.0] - 2026-11-27
 

@@ -1,4 +1,4 @@
-"""Tests for the outcome one quarry-leftover prune reports."""
+"""Tests for the outcome one prune of stray quarry state reports."""
 
 from __future__ import annotations
 
