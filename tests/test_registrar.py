@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 from quarry.registrar import Registrar
-from tests.conftest import FakeRegistryClient
+from tests.fake_registry_client import FakeRegistryClient
 
 
 def test_registers_new_directory() -> None:

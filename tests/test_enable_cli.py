@@ -24,7 +24,7 @@ from quarry.__main__ import app
 from quarry.client import TargetResolver
 from quarry.db_pointer import SELECTION
 from quarry.enabled_marker import EnabledMarker
-from tests.conftest import FakeRegistryClient
+from tests.fake_registry_client import FakeRegistryClient
 
 if TYPE_CHECKING:
     import pytest
