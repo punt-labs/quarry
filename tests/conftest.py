@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import shutil
 import subprocess
 import tempfile
@@ -183,6 +184,21 @@ def world(tmp_path: Path) -> Iterator[World]:
     with World(tmp_path) as w:
         WRITES.clear()
         yield w
+
+
+@pytest.fixture
+def forbid_asyncio_shield(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Make ``asyncio.shield`` fail: a CPython 3.14.0 shield reports a late failure.
+
+    A test that waits on a future a cancel must not stop uses this to prove the
+    code under test does not shield it, on any interpreter.
+    """
+
+    def refused(_arg: object) -> object:
+        msg = "asyncio.shield reports a late failure to the loop on CPython 3.14.0"
+        raise AssertionError(msg)
+
+    monkeypatch.setattr(asyncio, "shield", refused)
 
 
 @pytest.fixture()

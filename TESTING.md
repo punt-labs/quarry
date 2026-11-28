@@ -10,7 +10,7 @@ Run `make check` before opening a PR; `make check-full` also exercises a wheel.
 | --- | --- | --- | --- |
 | Pre-commit | `make test-changed` on the developer machine | <30 s for a typical change | Blocks commit when the hook is installed |
 | Pre-push | `make test-push` on the developer machine | <3 min | Blocks push when the hook is installed |
-| PR | [Test workflow][test-ci]: default pytest with coverage on Ubuntu; `make test-wheel` on Linux and Apple Silicon macOS | <10 min wall time | Required `test` gate |
+| PR | [Test workflow][test-ci]: default pytest with coverage on Ubuntu, on Python 3.13, 3.14 and the pinned 3.14.0 (its `asyncio.shield` reports a late failure to the loop, which later 3.14 releases dropped); `make test-wheel` on Linux and Apple Silicon macOS; `make test-session-end-hook` on `macos-latest` (the SessionEnd hook is bash that must work under macOS's `/bin/bash` 3.2, which the Ubuntu job's bash 5 cannot exercise) | <10 min wall time | Required `test` gate |
 | Merge to main | [Test workflow][test-ci] on the main SHA | <10 min wall time | Repeat PR gate; retain SHA-keyed coverage |
 | Nightly | [Nightly QA][nightly-ci] on upstream main, Ubuntu | 30 min check job; 5 min notification job | Advisory for PRs; red run and Biff alert on failure |
 | Release candidate | [Release workflow][release-ci] on Ubuntu: `QUARRY_SMOKE_LIVE=1 bash scripts/smoke-release.sh candidate VERSION WHEEL MCPB` | 5 min smoke timeout | Test the built wheel, bundle and HTTPS fetch before promotion; verify TestPyPI serves the tested wheel |

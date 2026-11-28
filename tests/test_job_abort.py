@@ -396,20 +396,10 @@ async def test_a_cancelled_queued_spool_is_unfinished_and_corrected_when_it_ends
     assert "spooled for recovery" in job.state.error
 
 
-def _forbid_shield(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Make ``asyncio.shield`` fail: a CPython 3.14.0 shield reports a late failure."""
-
-    def refused(_arg: object) -> object:
-        msg = "asyncio.shield reports a late failure to the loop on CPython 3.14.0"
-        raise AssertionError(msg)
-
-    monkeypatch.setattr(asyncio, "shield", refused)
-
-
+@pytest.mark.usefixtures("forbid_asyncio_shield")
 async def test_a_spool_that_fails_after_its_waiter_was_cancelled_is_not_reported(
-    tmp_path: Path, caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
-    _forbid_shield(monkeypatch)
     heard: list[str] = []
     asyncio.get_running_loop().set_exception_handler(
         lambda _loop, context: heard.append(str(context.get("message")))
