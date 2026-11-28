@@ -36,8 +36,9 @@ across `transform`, `index`, and `connector`).
   with a timestamped exit line, instead of being discarded; a log directory or
   file the hook creates is private to you. When that path cannot be used safely
   (HOME is not absolute, the path is a symlink or not a regular file, or it
-  cannot be opened), the hook still hands off the payload, discards the job's
-  errors, and says so on its own stderr.
+  cannot be opened), the hook still hands off the payload and discards the job's
+  errors; it then prints a notice to its own stderr, which reaches you only if
+  Claude Code has not already closed that stream.
 - daemon: on CPython 3.14.0 a store or abort spool that failed after its waiter
   was cancelled (a daemon shutdown during a failing ingest) was reported twice,
   the second time unredacted. Both waits no longer use `asyncio.shield`, so each
