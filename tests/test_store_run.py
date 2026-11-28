@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import gc
 import logging
 import threading
 from dataclasses import dataclass
@@ -116,6 +117,35 @@ async def test_a_cancelled_waiter_leaves_the_store_running() -> None:
     outcome = run.outcome()
     assert outcome is not None
     assert outcome.results == {"chunks": 2}
+
+
+async def test_a_late_failure_after_a_cancelled_waiter_is_not_reported() -> None:
+    release = threading.Event()
+    heard: list[str] = []
+    asyncio.get_running_loop().set_exception_handler(
+        lambda _loop, context: heard.append(str(context.get("message")))
+    )
+
+    def fails() -> dict[str, object]:
+        release.wait(5)
+        msg = "late failure"
+        raise RuntimeError(msg)
+
+    run = _start(_job(), fails)
+    waiting = asyncio.ensure_future(run.wait())
+    await asyncio.sleep(0.02)
+    waiting.cancel()
+    await asyncio.wait({waiting})
+
+    release.set()
+    while run.outcome() is None:
+        await asyncio.sleep(0.01)
+    run.detach()
+    await run.observed()
+    gc.collect()
+    await asyncio.sleep(0.02)
+
+    assert heard == []
 
 
 async def test_the_outcome_of_a_store_that_raised_is_a_failure_in_the_jobs_words() -> (
