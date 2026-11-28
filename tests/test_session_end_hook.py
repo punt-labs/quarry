@@ -454,3 +454,27 @@ class TestSessionEndWithStderrClosed:
         result = self._run_with_dead_stderr(tmp_path, env_home="relhome")
         assert result.returncode == 0
         assert _wait_for_file(out) == PAYLOAD.encode()
+
+
+def test_a_log_that_cannot_be_opened_does_not_cost_the_payload_in_posix_mode(
+    tmp_path: Path,
+) -> None:
+    # In POSIX mode a failed redirection on the special builtin `exec` exits the shell.
+    out = tmp_path / "payload.bin"
+    _mock_capture_hook(tmp_path, out)
+    log = tmp_path / LOG_REL
+    log.parent.mkdir(parents=True)
+    log.touch(mode=0o000)
+    env = _env(tmp_path, [tmp_path])
+    env["POSIXLY_CORRECT"] = "1"
+    result = subprocess.run(
+        [BASH, str(HOOK)],
+        input=PAYLOAD.encode(),
+        capture_output=True,
+        env=env,
+        timeout=30,
+        check=False,
+    )
+    assert result.returncode == 0
+    assert _wait_for_file(out) == PAYLOAD.encode()
+    assert CANNOT_WRITE.encode() in result.stderr

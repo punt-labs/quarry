@@ -50,19 +50,25 @@ exec 3>/dev/null
 if [[ "$HOME" == /* && ! -L "$LOG_PATH" && ( ! -e "$LOG_PATH" || -f "$LOG_PATH" ) ]]; then
   OLD_UMASK=$(umask)
   umask 077
-  mkdir -p "${LOG_PATH%/*}" 2>/dev/null && { exec 3>>"$LOG_PATH"; } 2>/dev/null
+  # `command` keeps a failed open from exiting the shell in POSIX mode.
+  mkdir -p "${LOG_PATH%/*}" 2>/dev/null && { command exec 3>>"$LOG_PATH"; } 2>/dev/null
   umask "$OLD_UMASK"
 fi
-[[ -f /dev/fd/3 ]] && LOG_OK=1 || LOG_OK=
+if [[ -f /dev/fd/3 ]]; then
+  LOG_OK=1
+else
+  command exec 3>/dev/null
+  LOG_OK=
+fi
 JOB="printf '%s' \"\$1\" | quarry-hook session-end"
 JOB+=" || { rc=\$?; printf '%s quarry-hook session-end exited %s\n'"
 JOB+=" \"\$(date -u +%Y-%m-%dT%H:%M:%SZ)\" \"\$rc\" >&2; }"
 if command -v setsid >/dev/null 2>&1; then
-  setsid bash -c "$JOB" _ "$INPUT" >/dev/null 2>&3 &
+  setsid bash -c "$JOB" _ "$INPUT" >/dev/null 2>&3 3>&- &
 elif command -v perl >/dev/null 2>&1; then
-  perl -MPOSIX -e 'POSIX::setsid(); exec @ARGV' bash -c "$JOB" _ "$INPUT" >/dev/null 2>&3 &
+  perl -MPOSIX -e 'POSIX::setsid(); exec @ARGV' bash -c "$JOB" _ "$INPUT" >/dev/null 2>&3 3>&- &
 else
-  nohup bash -c "$JOB" _ "$INPUT" >/dev/null 2>&3 &
+  nohup bash -c "$JOB" _ "$INPUT" >/dev/null 2>&3 3>&- &
 fi
 disown 2>/dev/null || true
 exec 3>&-
