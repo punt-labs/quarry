@@ -73,7 +73,7 @@ class RegistrationLifecycle:
                 for child in subsumed
                 if not await self._teardown_subsumed(child, parent=collection)
             ]
-            self._ctx.watch_loop.start_watching(collection, resolved)
+            await decision.start_watch(self._ctx, resolved)
             decision.finish(failed)
 
     async def run_purge(self, state: TaskState, collection: str) -> None:

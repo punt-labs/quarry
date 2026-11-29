@@ -442,6 +442,38 @@ def _lifecycle_fixture(tmp_path: Path) -> tuple[Settings, Path]:
     return settings, parent
 
 
+def test_registration_waits_for_activation_before_starting_watch(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    settings, parent = _lifecycle_fixture(tmp_path)
+    project = parent.with_name("fresh")
+    (project / ".git").mkdir(parents=True)
+    (project / ".git/HEAD").touch()
+    marker = project / ".punt-labs/quarry/enabled"
+    marker.parent.mkdir(parents=True)
+
+    async def _run() -> None:
+        ctx = DaemonContext(settings, embedder=FakeEmbeddingBackend(_DIM))
+        lifecycle = RegistrationLifecycle(ctx)
+        state = lifecycle.begin({"confirm_registry_only": True})
+        seen: list[bool] = []
+
+        def start_watch(_loop: object, _collection: str, _root: Path) -> None:
+            seen.append(marker.exists())
+
+        monkeypatch.setattr(type(ctx.watch_loop), "start_watching", start_watch)
+        task = asyncio.create_task(lifecycle.run_register(state, project, "fresh"))
+        async with asyncio.timeout(3):
+            while state.status not in ("completed", "failed"):
+                await asyncio.sleep(0.01)
+            assert state.status == "completed"
+            marker.touch()
+            await task
+        assert seen == [True]
+
+    asyncio.run(_run())
+
+
 def test_a_registration_refusal_is_returned_to_the_client_and_logged(
     tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
