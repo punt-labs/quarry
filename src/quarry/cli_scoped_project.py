@@ -140,7 +140,7 @@ class ProjectCli:
             msg = "--purge and --keep-data cannot be combined"
             raise ValueError(msg)
         result = disable_project(
-            self._directory(directory),
+            directory if purge else self._directory(directory),
             self._p.client(),
             keep_data=not purge,
             scope=scope,

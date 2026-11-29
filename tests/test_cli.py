@@ -21,6 +21,7 @@ import pytest
 from typer.testing import CliRunner
 
 from quarry.__main__ import app
+from quarry.api import RegistrationInfo, RegistrationList
 from quarry.client import (
     HttpError,
     QuarryClient,
@@ -418,6 +419,37 @@ class TestSyncRegisterDeregister:
     def test_sync_posts(self, transport: RecordingTransport) -> None:
         _run(["sync"])
         transport.body_for("POST", "/v1/sync")
+
+
+def test_implicit_purge_does_not_target_covering_opted_out_parent(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    child = tmp_path / "child"
+    marker = child / ".punt-labs/local/quarry/enabled"
+    marker.parent.mkdir(parents=True)
+    marker.touch()
+    opt_out = tmp_path / ".punt-labs/quarry/opt-out"
+    opt_out.parent.mkdir(parents=True)
+    opt_out.touch()
+    client = MagicMock()
+    client.list_registrations.return_value = RegistrationList(
+        total_registrations=1,
+        registrations=[
+            RegistrationInfo(
+                collection="parent",
+                directory=str(tmp_path),
+                registered_at="2026-01-01",
+            )
+        ],
+    )
+    monkeypatch.chdir(child)
+    with patch.object(TargetResolver, "connect", return_value=client):
+        result = runner.invoke(app, ["disable", "--purge"])
+    assert result.exit_code == 0, result.output
+    client.deregister.assert_not_called()
+    client.delete_collection.assert_not_called()
+    assert not marker.exists()
+    assert opt_out.exists()
 
 
 class TestStatus:
