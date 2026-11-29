@@ -160,7 +160,7 @@ def test_ensure_preserves_crlf_line_endings(tmp_path: Path) -> None:
 
 
 def test_ensure_excludes_file_lock_artifacts(tmp_path: Path) -> None:
-    """The FileLock lock-file glob is ensured -- the Bugbot-flagged bug.
+    """The FileLock lock-file glob is ensured.
 
     ``QuarryGitignore.ensure()`` itself takes a ``FileLock`` on ``.gitignore``,
     creating ``..gitignore.lock`` beside it; that artifact is created and

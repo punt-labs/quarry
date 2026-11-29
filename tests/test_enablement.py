@@ -74,7 +74,7 @@ def test_enable_gitignore_survives_disable(tmp_path: Path) -> None:
 
 
 def test_enable_excludes_the_claude_md_lock_file(tmp_path: Path) -> None:
-    """enable() must not leave .CLAUDE.md.punt-import.lock unignored (Bugbot MEDIUM).
+    """enable() must not leave .CLAUDE.md.punt-import.lock unignored.
 
     FileLock creates .CLAUDE.md.punt-import.lock and never removes it (see FileLock's
     docstring); without a matching .gitignore entry, every enable() leaves a

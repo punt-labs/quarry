@@ -1,4 +1,4 @@
-"""Regression tests for the pages-table review findings."""
+"""Integrity tests for the pages table: migration, sweep, show and delete."""
 
 from __future__ import annotations
 
@@ -43,7 +43,7 @@ def _page(doc: str, number: int, text: str) -> PageRecord:
 
 
 class TestMigrationNullLegacyText:
-    """Finding 1: a null legacy value must never overwrite a real page."""
+    """A null legacy value must never overwrite a real page."""
 
     def test_rerun_after_incomplete_keeps_new_documents_page_text(
         self, lance_db: LanceDB
@@ -67,7 +67,7 @@ class TestMigrationNullLegacyText:
 
 
 class TestMigrationConflicts:
-    """Finding 9: differing inline text for one page key must not be dropped."""
+    """Differing inline text for one page key must not be dropped."""
 
     def test_two_different_values_for_one_page_keep_the_column(
         self, lance_db: LanceDB
@@ -80,7 +80,7 @@ class TestMigrationConflicts:
 
 
 class TestMigrationBatching:
-    """Finding 7: one write per batch, and finished pages are not rewritten."""
+    """One write per batch, and finished pages are not rewritten."""
 
     def test_pages_are_written_in_batches_not_one_by_one(
         self, lance_db: LanceDB
@@ -115,7 +115,7 @@ class TestMigrationBatching:
 
 
 class TestOverBudgetLegacyPage:
-    """Finding 3: an over-budget legacy page stays readable through /v1/show."""
+    """An over-budget legacy page stays readable through /v1/show."""
 
     def test_show_serves_the_retained_inline_text(self, tmp_path: Path) -> None:
         settings = _mock_settings(tmp_path)
@@ -129,7 +129,7 @@ class TestOverBudgetLegacyPage:
 
 
 class TestSweepLocking:
-    """Finding 4: the sweep deletes through the pages lock."""
+    """The sweep deletes through the pages lock."""
 
     def test_the_sweep_deletes_through_the_page_store(self, lance_db: LanceDB) -> None:
         PageStore(lance_db).put([_page("d.txt", 1, "orphan")])
@@ -146,7 +146,7 @@ class TestSweepLocking:
 
 
 class TestSweepCompleteness:
-    """Findings 5 and 6: a bounded query must not hide live or orphan pages."""
+    """A bounded query must not hide live or orphan pages."""
 
     def test_a_live_page_beyond_the_chunk_query_limit_survives(
         self, lance_db: LanceDB
@@ -176,7 +176,7 @@ class TestSweepCompleteness:
 
 
 class TestOrphanPagesAreNotServed:
-    """Finding 8: a page with no live chunk is not retrievable."""
+    """A page with no live chunk is not retrievable."""
 
     def test_show_hides_a_page_whose_chunks_are_gone(self, tmp_path: Path) -> None:
         settings = _mock_settings(tmp_path)
@@ -191,7 +191,7 @@ class TestOrphanPagesAreNotServed:
 
 
 class TestDeleteDoesNotStrandChunks:
-    """Finding 2: a delete is serialized with a page-and-chunk add."""
+    """A delete is serialized with a page-and-chunk add."""
 
     def test_a_delete_between_put_and_chunk_add_cannot_drop_the_page(
         self, lance_db: LanceDB
@@ -232,7 +232,7 @@ class TestDeleteDoesNotStrandChunks:
 
 
 class TestMigrationFailureDoesNotStopStartup:
-    """Finding 10: a migration failure is logged and startup continues."""
+    """A migration failure is logged and startup continues."""
 
     @pytest.mark.parametrize(
         "exc", [OSError("disk"), RuntimeError("scan"), ValueError("x")]
@@ -283,7 +283,7 @@ class TestFailedMigrationLeavesPagesReadable:
 
 
 class TestShowResolvesTheCollectionFromTheLiveChunk:
-    """Round 2, finding 1: a live chunk may not authorize another collection's page."""
+    """A live chunk may not authorize another collection's page."""
 
     @pytest.mark.parametrize("orphan_collection", ["aaa-other", "zzz-other"])
     def test_an_orphan_in_another_collection_is_never_served(
@@ -324,7 +324,7 @@ class TestShowResolvesTheCollectionFromTheLiveChunk:
 
 
 class TestMigrationMemoryIsBounded:
-    """Round 2, finding 2: the seen-page state holds digests, not page text."""
+    """The seen-page state holds digests, not page text."""
 
     def test_the_seen_state_holds_no_page_text(self) -> None:
         from quarry.db.pages_migration import _SeenPages
@@ -347,7 +347,7 @@ class TestMigrationMemoryIsBounded:
 
 
 class TestVerifyReadsEachPageOnce:
-    """Round 2, finding 6: one stored-text read per distinct page, not per chunk."""
+    """One stored-text read per distinct page, not per chunk."""
 
     def test_a_page_shared_by_many_chunks_is_fetched_once(
         self, lance_db: LanceDB
@@ -397,7 +397,7 @@ def _held_by_caller() -> bool:
 
 
 class TestSweepKeepsTheWriteLockShort:
-    """Round 2, finding 8: the batch lookup is outside the lock, the recheck inside."""
+    """The batch lookup is outside the lock, the recheck inside."""
 
     def test_the_batch_lookup_runs_without_the_write_lock(
         self, lance_db: LanceDB

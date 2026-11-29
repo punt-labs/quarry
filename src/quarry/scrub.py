@@ -102,10 +102,10 @@ _PATH_RE = re.compile(r"(?<!\w)(?<!:/)(?:/Users|/home)/[^/\s]+")
 
 # RFC-shaped email. The lookbehind keeps the match from starting inside a longer
 # token; the trailing ``(?!\w)`` only rejects a match that would continue into
-# another word character, so a sentence-final ``jmf@pobox.com.`` still redacts
+# another word character, so a sentence-final ``user@example.com.`` still redacts
 # (the ``.`` is not ``\w``) — excluding ``.``/``-`` from the trailing set here
 # was a leak, since a period follows an address in the most common prose context.
-# Multi-label TLDs (``jmf@pobox.co.uk``) still match: the engine backtracks the
+# Multi-label TLDs (``user@example.co.uk``) still match: the engine backtracks the
 # greedy domain so ``\.[A-Za-z]{2,}`` lands on the final label. The
 # ``[REDACTED:email]`` marker has no ``@``, so a scrubbed address cannot re-match.
 # Accepted limit: the ASCII character classes do not match unicode/IDN addresses
@@ -193,11 +193,7 @@ class Scrubber:
 
         cfg = self._config
         if cfg.scrub_secrets:
-            text = self._scrub_block_secrets(text, counts)
-            text = "".join(
-                self._scrub_line_secrets(line, counts)
-                for line in text.splitlines(keepends=True)
-            )
+            text = self._scrub_secrets(text, counts)
 
         if cfg.scrub_pii:
             text = self._scrub_pii(text, counts)
@@ -207,11 +203,14 @@ class Scrubber:
 
         return text, dict(counts)
 
-    def _scrub_block_secrets(self, text: str, counts: Counter[str]) -> str:
-        """Apply whole-document redactions (PEM/GPG/env-secret)."""
+    def _scrub_secrets(self, text: str, counts: Counter[str]) -> str:
+        """Apply whole-document redactions (PEM/GPG/env-secret), then per-line ones."""
         for rule in self._block_rules:
             text = self._redact(rule, text, counts)
-        return text
+        return "".join(
+            self._scrub_line_secrets(line, counts)
+            for line in text.splitlines(keepends=True)
+        )
 
     def _scrub_line_secrets(self, line: str, counts: Counter[str]) -> str:
         """Apply per-line redactions, honoring rule order and context."""

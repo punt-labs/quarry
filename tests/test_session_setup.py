@@ -117,7 +117,7 @@ class TestPluginNameSlugValidation:
 
     An unsafe character (``*``, ``/``, ``.``, whitespace, newline, ``[``,
     etc.) marks an untrusted manifest.  ``open`` catches the ``ValueError``
-    and returns ``None`` — the fail-open path already exercised in round 2.
+    and returns ``None`` — the fail-open path.
     """
 
     @pytest.mark.parametrize(
