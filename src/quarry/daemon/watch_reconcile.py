@@ -25,9 +25,9 @@ from quarry.sync_registry import SyncRegistry
 
 if TYPE_CHECKING:
     from collections.abc import Callable
-    from pathlib import Path
 
     from quarry.daemon.context import DaemonContext
+    from quarry.daemon.watch_roots import WatchRoots
     from quarry.daemon.watch_roster import WatchRoster
     from quarry.daemon.watch_submit import WatchSubmitter
 
@@ -45,7 +45,7 @@ class ReconcilerDeps:
     ctx: DaemonContext
     roster: WatchRoster
     submitter: WatchSubmitter
-    begin: Callable[[str, str, Path], None]
+    begin: Callable[[RouteKey, WatchRoots], None]
     teardown: Callable[[RouteKey], None]
 
 
@@ -102,7 +102,7 @@ class WatchReconciler:
         watch or its chunks.  A partial cycle skips every removal; the next full
         reconcile self-heals.
         """
-        watched, current, registered, complete = self._sync_enumerated()
+        watched, current, registered, complete = await self._sync_enumerated()
         if not complete:
             return
         for gone in watched - current:
@@ -187,7 +187,7 @@ class WatchReconciler:
             conn.close()
         return (pending & chunk_cols) - registered - retained
 
-    def _sync_enumerated(
+    async def _sync_enumerated(
         self,
     ) -> tuple[set[RouteKey], set[RouteKey], set[RouteKey], bool]:
         """Return watched, watchable, registered, and complete after rescanning.
@@ -208,20 +208,19 @@ class WatchReconciler:
         # collection (which repeated identical optimize+FTS work N times).
         sweep = submitter.sweep()
         try:
+            plans = await WatchPaths.plan_roster(roster, logger)
+            if plans is None:
+                return set(), current, registered, False
             watched = set(roster.keys())
-            for name in roster.roster_names():
-                roster.ensure_database(name)
-                for collection, root in roster.registrations(name):
-                    key = RouteKey(name, collection)
-                    registered.add(key)
-                    resolved = WatchPaths.resolve(root, collection, logger)
-                    if resolved is None:
-                        continue
-                    current.add(key)
-                    if roster.roots(key) != resolved:
-                        self._deps.begin(name, collection, root)
-                    else:
-                        sweep.add(key, resolved.scan_request())
+            registered = set(plans)
+            for key, resolved in plans.items():
+                if resolved is None:
+                    continue
+                current.add(key)
+                if roster.roots(key) != resolved:
+                    self._deps.begin(key, resolved)
+                else:
+                    sweep.add(key, resolved.scan_request())
         except Exception as exc:
             # error may escape and kill the safety loop; fail closed and self-heal.
             # exc_info: a production enumeration failure needs the traceback.

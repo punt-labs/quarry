@@ -458,7 +458,7 @@ def test_registration_waits_for_activation_before_starting_watch(
         state = lifecycle.begin({"confirm_registry_only": True})
         seen: list[bool] = []
 
-        def start_watch(_loop: object, _collection: str, _root: Path) -> None:
+        async def start_watch(_loop: object, _collection: str, _root: Path) -> None:
             seen.append(marker.exists())
 
         monkeypatch.setattr(type(ctx.watch_loop), "start_watching", start_watch)

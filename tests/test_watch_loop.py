@@ -32,6 +32,7 @@ from quarry.daemon.route_key import RouteKey
 from quarry.daemon.tasks import TaskRegistry
 from quarry.daemon.watch_loop import WatchLoop
 from quarry.daemon.watch_reconcile import WatchReconciler
+from quarry.daemon.watch_roots import WatchRoots
 from quarry.daemon.watch_roster import WatchRoster
 from quarry.sync_registry import SyncRegistry
 
@@ -308,7 +309,20 @@ def test_checkout_watch_follows_effective_markers(tmp_path: Path) -> None:
 
 def test_enabled_children_are_watched_under_disabled_registration(
     tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    loop_thread = threading.get_ident()
+    discovery_threads: list[int] = []
+    discover = WatchRoots._enabled_descendants
+
+    def record_discovery(root: Path) -> tuple[Path, ...]:
+        discovery_threads.append(threading.get_ident())
+        return discover(root)
+
+    monkeypatch.setattr(
+        WatchRoots, "_enabled_descendants", staticmethod(record_discovery)
+    )
+
     async def _run() -> None:
         queue = _RecordingQueue()
         ctx, root = _build(tmp_path, queue=queue)
@@ -353,6 +367,7 @@ def test_enabled_children_are_watched_under_disabled_registration(
             await loop.stop()
 
     asyncio.run(_run())
+    assert discovery_threads and loop_thread not in discovery_threads
 
 
 def test_start_warns_when_the_safety_scan_backstop_is_disabled(
@@ -627,7 +642,8 @@ def test_register_then_deregister_starts_then_stops_watching(tmp_path: Path) -> 
 
         extra = tmp_path / "proj2"
         extra.mkdir()
-        loop.start_watching("col2", extra.resolve())
+        _register(ctx.settings, extra.resolve(), "col2")
+        await loop.start_watching("col2", extra.resolve())
         assert source.watch_count == 2  # the new tree is now watched
         assert len(queue.jobs(CollectionSyncJob)) == 2  # initial scan for col2
 
@@ -1182,9 +1198,9 @@ def test_begin_collection_cancels_a_stale_deferred_purge(tmp_path: Path) -> None
         loop = WatchLoop(ctx, source=source)
         await loop.start()
         assert loop._submitter is not None
-        extra = RouteKey("testdb", "extra")
+        extra = RouteKey("testdb", "col")
         _reconciler(loop).defer_purge(extra)
-        loop.start_watching("extra", root)  # re-registration makes it live
+        await loop.start_watching("col", root)  # re-registration makes it live
         assert extra not in _reconciler(loop)._pending_purges  # cancelled at once
         await loop.stop()
 
@@ -1204,9 +1220,9 @@ def test_register_status_completed_only_after_watch_installed(
     reg_holder: list[TaskState] = []
     original = WatchLoop.start_watching
 
-    def spy(self: WatchLoop, collection: str, resolved: Path) -> None:
+    async def spy(self: WatchLoop, collection: str, resolved: Path) -> None:
         status_at_watch.append(reg_holder[0].status)
-        original(self, collection, resolved)
+        await original(self, collection, resolved)
 
     monkeypatch.setattr(WatchLoop, "start_watching", spy)
 

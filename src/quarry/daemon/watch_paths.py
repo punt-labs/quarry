@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from typing import TYPE_CHECKING, final
 
@@ -11,8 +12,7 @@ from quarry.daemon.watch_roots import WatchRoots
 from quarry.scratch_paths import ScratchGuard
 
 if TYPE_CHECKING:
-    import asyncio
-    from collections.abc import Callable, Iterable
+    from collections.abc import Callable
     from pathlib import Path
 
     from quarry.daemon.debounce import DebouncedDispatcher, FlushBatch
@@ -47,24 +47,100 @@ class WatchPaths:
         return WatchRoots.plan(resolved, automatic=automatic)
 
     @staticmethod
-    def sweep(
+    async def plan_roster(
+        roster: WatchRoster, logger: logging.Logger, *, startup: bool = False
+    ) -> dict[RouteKey, WatchRoots | None] | None:
+        """Discard plans if registration membership changes during discovery."""
+        names = roster.roster_names()
+        snapshot: dict[str, list[tuple[str, Path]]] = {}
+        for name in names:
+            try:
+                roster.ensure_database(name)
+                snapshot[name] = roster.registrations(name)
+            except (OSError, ValueError) as exc:
+                if not startup:
+                    raise
+                logger.warning("watch: cannot start database %s: %s", name, exc)
+        plans = await asyncio.to_thread(WatchPaths._plan_snapshot, snapshot, logger)
+        if startup:
+            return plans
+        current = roster.roster_names()
+        return (
+            plans
+            if names == current
+            and snapshot == {name: roster.registrations(name) for name in current}
+            else None
+        )
+
+    @staticmethod
+    async def start(
+        roster: WatchRoster,
+        begin: Callable[[RouteKey, WatchRoots], None],
+        logger: logging.Logger,
+    ) -> None:
+        """Install the initial plans after filesystem discovery."""
+        for key, roots in (
+            await WatchPaths.plan_roster(roster, logger, startup=True) or {}
+        ).items():
+            if roots is not None:
+                begin(key, roots)
+
+    @staticmethod
+    async def plan_current(
+        roster: WatchRoster | None, key: RouteKey, root: Path, logger: logging.Logger
+    ) -> WatchRoots | None:
+        """Plan an initial watch only while its registration still exists."""
+        if roster is None:
+            return None
+        resolved = await asyncio.to_thread(
+            WatchPaths.resolve, root, key.collection, logger
+        )
+        return (
+            resolved
+            if (key.collection, root) in roster.registrations(key.database)
+            else None
+        )
+
+    @staticmethod
+    def _plan_snapshot(
+        snapshot: dict[str, list[tuple[str, Path]]],
+        logger: logging.Logger,
+        *,
+        automatic: bool = True,
+    ) -> dict[RouteKey, WatchRoots | None]:
+        return {
+            RouteKey(name, collection): WatchPaths.resolve(
+                root, collection, logger, automatic=automatic
+            )
+            for name, registrations in snapshot.items()
+            for collection, root in registrations
+        }
+
+    @staticmethod
+    async def sweep(
         submitter: WatchSubmitter,
+        roster: WatchRoster,
         database: str,
-        registrations: Iterable[tuple[str, Path]],
         *,
         automatic: bool,
     ) -> ScanSweep:
         """Queue scans under the requested activation policy."""
         sweep = ScanSweep(submitter)
-        for collection, root in registrations:
-            resolved = WatchPaths.resolve(
-                root, collection, _logger, automatic=automatic
-            )
-            if resolved is not None:
-                sweep.add(
-                    RouteKey(database, collection),
-                    resolved.scan_request(),
-                )
+        roster.ensure_database(database)
+        registrations = roster.registrations(database)
+        plans = await asyncio.to_thread(
+            WatchPaths._plan_snapshot,
+            {database: registrations},
+            _logger,
+            automatic=automatic,
+        )
+        current = dict(roster.registrations(database))
+        for key, resolved in plans.items():
+            if (
+                resolved is not None
+                and current.get(key.collection) == resolved.directory
+            ):
+                sweep.add(key, resolved.scan_request())
         return sweep
 
     @staticmethod

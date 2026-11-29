@@ -35,6 +35,7 @@ if TYPE_CHECKING:
     from quarry.daemon.fs_events import FsEvent, FsEventSource
     from quarry.daemon.scan_sweep import ScanSweep
     from quarry.daemon.task_state import TaskState
+    from quarry.daemon.watch_roots import WatchRoots
 
 logger = logging.getLogger(__name__)
 
@@ -144,8 +145,7 @@ class WatchLoop:
             )
         )
         self._started = True
-        for name in self._roster.roster_names():
-            self._start_database(name)
+        await WatchPaths.start(self._roster, self._begin_collection, logger)
         if settings.watch_safety_scan_s > 0:
             self._safety_task = self._loop.create_task(
                 self._reconciler.run_safety_loop()
@@ -188,11 +188,16 @@ class WatchLoop:
         self._source = self._roster = self._dispatcher = self._submitter = None
         await sequence.run()
 
-    def start_watching(self, collection: str, resolved_root: Path) -> None:
+    async def start_watching(self, collection: str, resolved_root: Path) -> None:
         """Begin watching *collection* in the active database + submit its scan."""
         if not self._started:
             return
-        self._begin_collection(self._ctx.database_name, collection, resolved_root)
+        key = RouteKey(self._ctx.database_name, collection)
+        resolved = await WatchPaths.plan_current(
+            self._roster, key, resolved_root, logger
+        )
+        if resolved is not None:
+            self._begin_collection(key, resolved)
 
     def stop_watching(self, collection: str) -> None:
         """Stop watching *collection* in the active database (before purge)."""
@@ -254,7 +259,9 @@ class WatchLoop:
         shed/failed or the poll deadline hit — no silent success.
         """
         with Terminal.for_task(umbrella).recording():
-            sweep = self._sweep_all_scans(automatic=umbrella.kind == "automatic-sync")
+            sweep = await self._sweep_all_scans(
+                automatic=umbrella.kind == "automatic-sync"
+            )
             children = sweep.finish() if sweep is not None else []
             scanned = sweep.collections if sweep is not None else 0
             summary = ScanSummary(children, scanned)
@@ -271,7 +278,7 @@ class WatchLoop:
         if self._submitter is not None:
             self._submitter.retry_database(self._ctx.database_name, delay_s)
 
-    def _sweep_all_scans(self, *, automatic: bool) -> ScanSweep | None:
+    async def _sweep_all_scans(self, *, automatic: bool) -> ScanSweep | None:
         """Scan every active-DB registration; ``None`` when ``start()`` never ran.
 
         Applies the temp/scratch guard explicitly: ``request_scan`` (an on-demand
@@ -286,36 +293,16 @@ class WatchLoop:
         roster, submitter = self._roster, self._submitter
         if roster is None or submitter is None:
             return None
-        name = self._ctx.database_name
-        roster.ensure_database(name)
-        return WatchPaths.sweep(
-            submitter, name, roster.registrations(name), automatic=automatic
+        return await WatchPaths.sweep(
+            submitter, roster, self._ctx.database_name, automatic=automatic
         )
 
     # -- internals ----------------------------------------------------------
 
-    def _start_database(self, name: str) -> None:
-        """Open *name*'s connection and begin watching each of its registrations."""
-        roster = self._roster
-        if roster is None:
-            return
-        try:
-            roster.ensure_database(name)
-            registrations = roster.registrations(name)
-        except (OSError, ValueError) as exc:
-            logger.warning("watch: cannot start database %s: %s", name, exc)
-            return
-        for collection, root in registrations:
-            self._begin_collection(name, collection, root)
-
-    def _begin_collection(self, database: str, collection: str, root: Path) -> None:
+    def _begin_collection(self, key: RouteKey, resolved: WatchRoots) -> None:
         """Schedule *collection*'s tree and submit its initial scan + finalize."""
         if self._roster is None or self._submitter is None:
             return
-        resolved = WatchPaths.resolve(root, collection, logger)
-        if resolved is None:
-            return
-        key = RouteKey(database, collection)
         # A re-registration makes the collection live again — cancel any stale
         # orphan-purge immediately so drain never wipes the fresh chunks.
         if self._reconciler is not None:

@@ -73,7 +73,7 @@ class RegistrationDecision:
                 self._still_registered, ctx.settings.registry_path
             ):
                 return
-        ctx.watch_loop.start_watching(self._registration.collection, root)
+        await ctx.watch_loop.start_watching(self._registration.collection, root)
 
     @staticmethod
     async def _wait_for_activation(root: Path) -> None:
