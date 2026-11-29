@@ -23,6 +23,7 @@ from quarry.api import (
     TaskAccepted,
 )
 from quarry.client import QuarryClient
+from quarry.client.task import TaskOutcome
 from quarry.config import Settings
 from quarry.db import Database
 from quarry.db.storage import get_db
@@ -274,6 +275,9 @@ class FakeRegistryClient:
             )
         )
         return TaskAccepted(task_id="t")
+
+    def await_task(self, task_id: str) -> TaskOutcome:
+        return TaskOutcome.completed(task_id, {})
 
     def deregister(self, req: DeregisterRequest) -> DeregisterAccepted:
         self._deregistered.append(req)

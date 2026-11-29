@@ -186,6 +186,12 @@ class EnabledMarker:
         """Return whether a regular-file marker exists (quarry is enabled here)."""
         return self._file.is_regular_file()
 
+    def validate(self) -> None:
+        """Refuse an existing non-regular marker before publishing activation."""
+        if self.path.exists(follow_symlinks=False) and not self.is_present():
+            msg = f"path is not a regular file: {self.path}"
+            raise ValueError(msg)
+
     def write(self) -> bool:
         """Create the marker at mode ``0644``; return whether it was created.
 

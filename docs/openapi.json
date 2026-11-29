@@ -1497,11 +1497,16 @@
           "content": {
             "application/json": {
               "schema": {
-                "description": "Body for tracking a directory for sync.\n\n``directory`` must resolve inside the daemon's home directory; the daemon\nrejects traversal and out-of-tree paths before registering.",
+                "description": "Track a directory under the daemon's home directory for sync.\n\nConfirming only the registry decision lets enable publish its local marker\nafter the registry commits without waiting for queued watch and purge work.",
                 "properties": {
                   "collection": {
                     "title": "Collection",
                     "type": "string"
+                  },
+                  "confirm_registry_only": {
+                    "default": false,
+                    "title": "Confirm Registry Only",
+                    "type": "boolean"
                   },
                   "directory": {
                     "title": "Directory",

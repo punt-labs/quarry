@@ -85,13 +85,23 @@ class ScopedEnablement:
                 gitignore_ensured=False,
             ), PermissionChange()
         excluded = False if project else paths.verify(*self._targets())
-        register()
         permissions = ProjectPermissions(self._root, self._scope)
+        grants = PermissionChange()
+
+        def prepare_commit() -> None:
+            nonlocal grants
+            grants = permissions.grant()
+            register()
+
         with FileLock.shared(self._root / self._scope.host):
             outcome = Enablement(
-                CheckoutActivationFiles(self._root, self._scope, refresh=refresh)
+                CheckoutActivationFiles(
+                    self._root,
+                    self._scope,
+                    refresh=refresh,
+                    before_marker=prepare_commit,
+                )
             ).enable()
-            grants = permissions.grant()
             if project and clear_opt_out:
                 opt_out.remove()
             if not project:

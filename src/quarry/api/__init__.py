@@ -25,7 +25,6 @@ from quarry.api.collections import (
 )
 from quarry.api.coverage import CoverageResponse
 from quarry.api.databases import DatabaseInfo, DatabaseList
-from quarry.api.deregister import DeregisterAccepted, DeregisterRequest
 from quarry.api.documents import DeleteDocumentRequest, DocumentInfo, DocumentList
 from quarry.api.errors import ErrorBody
 from quarry.api.ingestion import IngestRequest, LearnRequest, RememberRequest
@@ -38,8 +37,8 @@ from quarry.api.insights import (
 )
 from quarry.api.maintenance import BackfillRequest, OptimizeRequest
 from quarry.api.meta import HealthResponse, StatusResponse
+from quarry.api.reg_edits import DeregisterAccepted, DeregisterRequest, RegisterRequest
 from quarry.api.registrations import (
-    RegisterRequest,
     RegistrationInfo,
     RegistrationList,
     RetainedCollection,

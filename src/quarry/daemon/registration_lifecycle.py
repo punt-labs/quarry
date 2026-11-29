@@ -16,9 +16,10 @@ from starlette.concurrency import run_in_threadpool
 
 from quarry.daemon.purge_service import CollectionPurger
 from quarry.daemon.refusal_aware_terminal import RefusalAwareTerminal
-from quarry.sync_registry import DirectoryRegistration, SyncRegistry
+from quarry.daemon.registration_decision import RegistrationDecision
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping
     from pathlib import Path
 
     from quarry.daemon.context import DaemonContext
@@ -41,23 +42,23 @@ class RegistrationLifecycle:
         self._ctx = ctx
         return self
 
+    def begin(self, body: Mapping[str, object]) -> TaskState:
+        """Start a task for the registry decision or the full registration."""
+        return self._ctx.tasks.begin(RegistrationDecision.kind(body))
+
     async def run_register(
         self, state: TaskState, resolved: Path, collection: str
     ) -> None:
         """Execute register_directory in the background and update *state*."""
         with RefusalAwareTerminal.for_task(state).record():
             reg, subsumed = await run_in_threadpool(
-                self._register_sync,
+                RegistrationDecision.commit,
                 self._ctx.settings.registry_path,
                 resolved,
                 collection,
             )
-            results: dict[str, object] = {
-                "directory": reg.directory,
-                "collection": reg.collection,
-                "registered_at": reg.registered_at,
-                "subsumed": subsumed,
-            }
+            decision = RegistrationDecision(state, reg, subsumed)
+            decision.publish()
             # Tear down + purge each subsumed collection BEFORE installing the
             # parent watch.  directories.collection is UNIQUE, so re-registering a
             # collection under a wider directory puts the parent's OWN name in
@@ -72,15 +73,8 @@ class RegistrationLifecycle:
                 for child in subsumed
                 if not await self._teardown_subsumed(child, parent=collection)
             ]
-            if failed:
-                results["subsume_purge_failed"] = failed
             self._ctx.watch_loop.start_watching(collection, resolved)
-            # Set the terminal status LAST — only now is the register truly done:
-            # registered AND watched AND cleanup-attempted.  A client polling
-            # mid-flight must never see "completed" while the parent is unwatched,
-            # and a raise in teardown/start_watching must land as failed, not a
-            # stale completed.
-            state.complete(results)
+            decision.finish(failed)
 
     async def run_purge(self, state: TaskState, collection: str) -> None:
         """Purge a deregistered collection's chunks THROUGH the queue."""
@@ -134,19 +128,3 @@ class RegistrationLifecycle:
             self._ctx.watch_loop.defer_purge(collection)  # retry on next reconcile
             return False
         return True
-
-    @staticmethod
-    def _register_sync(
-        registry_path: Path, resolved: Path, collection: str
-    ) -> tuple[DirectoryRegistration, list[str]]:
-        """Open registry, register, close — all in the caller's thread.
-
-        SQLite connections are bound to the thread that created them, so the
-        open/use/close lifecycle must stay inside the worker thread.  Return the
-        registration and the collections it subsumed.
-        """
-        conn = SyncRegistry(registry_path)
-        try:
-            return conn.register_directory(resolved, collection)
-        finally:
-            conn.close()

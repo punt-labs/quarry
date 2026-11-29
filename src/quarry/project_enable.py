@@ -53,23 +53,33 @@ class ProjectEnablement:
             if project
             else EthosMemoryBootstrap()
         )
-        ethos = bootstrap.run() if project else None
+        ethos = bootstrap.run()
+        config_path = ""
 
         def register() -> None:
+            nonlocal config_path
+            if project:
+                config_path = ProjectConfig().write(directory)
             if resolution.created:
-                client.register(
+                accepted = client.register(
                     RegisterRequest(
-                        directory=str(directory), collection=resolution.collection
+                        directory=str(directory),
+                        collection=resolution.collection,
+                        confirm_registry_only=True,
                     )
                 )
+                outcome = client.await_task(accepted.task_id)
+                if not outcome.is_completed:
+                    msg = (
+                        outcome.error
+                        or f"could not confirm registration ({outcome.status})"
+                    )
+                    raise ValueError(msg)
 
         claudemd, permissions = scoped.enable(
             refresh=refresh, clear_opt_out=clear_opt_out, register=register
         )
-        if ethos is None:
-            ethos = bootstrap.run()
         activation = Activation.at(directory)
-        config_path = ProjectConfig().write(directory) if project else ""
         return EnableResult(
             directory=str(directory),
             collection=resolution.collection,

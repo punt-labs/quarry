@@ -7,17 +7,6 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 
-class RegisterRequest(BaseModel):
-    """Body for tracking a directory for sync.
-
-    ``directory`` must resolve inside the daemon's home directory; the daemon
-    rejects traversal and out-of-tree paths before registering.
-    """
-
-    directory: str
-    collection: str
-
-
 class RegistrationInfo(BaseModel):
     """One directory registration.
 

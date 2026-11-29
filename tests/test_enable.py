@@ -15,7 +15,9 @@ from unittest.mock import patch
 import pytest
 
 from quarry._stdlib import load_hook_config
+from quarry.api import RegisterRequest
 from quarry.claude_permissions import QUARRY_RULES
+from quarry.client import QuarryClient
 from quarry.disable_report import DisableReport
 from quarry.enable import DisableResult, EnableResult, disable_project, enable_project
 from quarry.enabled_marker import EnabledMarker
@@ -24,6 +26,7 @@ from quarry.gitignore import CAPTURES_GITIGNORE_ENTRY
 from quarry.marker_search import MarkerSearch
 from quarry.project_config import ProjectConfig
 from tests.conftest import FakeRegistryClient
+from tests.inproc_daemon import InProcessDaemon
 
 pytestmark = pytest.mark.usefixtures("confined_config_reads")
 
@@ -76,8 +79,41 @@ def test_rejected_registration_does_not_publish_activation(
     ):
         enable_project(tmp_path, client, scope=scope)
     assert not EnabledMarker(tmp_path, scope).is_present()
-    assert not (tmp_path / scope.host).exists()
-    assert not (tmp_path / ".claude" / scope.settings).exists()
+    assert (tmp_path / scope.host).exists()
+    assert (tmp_path / ".claude" / scope.settings).exists()
+
+
+def test_enable_does_not_publish_after_daemon_task_refusal(
+    tmp_path: Path, asgi_daemon: QuarryClient
+) -> None:
+    project = tmp_path / "project"
+    project.mkdir()
+    with pytest.raises(ValueError, match="collection name may only hold"):
+        enable_project(project, asgi_daemon, collection_override="invalid collection")
+    assert not EnabledMarker(project, Scope.LOCAL).is_present()
+    assert asgi_daemon.list_registrations().registrations == []
+
+
+def test_failed_local_setup_leaves_child_registration(tmp_path: Path) -> None:
+    project = tmp_path / "parent"
+    child = project / "child"
+    child.mkdir(parents=True)
+    guide = Scope.PROJECT.file(project, "CLAUDE.md").path
+    guide.parent.mkdir(parents=True)
+    guide.symlink_to(tmp_path / "unowned-guide")
+    daemon = InProcessDaemon(tmp_path / "data")
+    with daemon.client() as client:
+        assert client.await_task(
+            client.register(
+                RegisterRequest(directory=str(child), collection="child")
+            ).task_id
+        ).is_completed
+        with pytest.raises(ValueError, match="not a regular file"):
+            enable_project(project, client, scope=Scope.PROJECT)
+        assert [r.collection for r in client.list_registrations().registrations] == [
+            "child"
+        ]
+    assert not EnabledMarker(project).is_present()
 
 
 class TestT3EnableCoveredChild:
@@ -1023,10 +1059,11 @@ class TestEnableEnsuresCapturesGitignore:
         ):
             enable_project(project, client, scope=Scope.PROJECT)
 
-        # Enablement().enable() already ran and committed its protection
-        # before the config write raised.
+        # Protection lands before the config write, but a failed write cannot
+        # dispatch registration or publish activation.
         assert CAPTURES_GITIGNORE_ENTRY in (project / ".gitignore").read_text()
-        assert EnabledMarker(project).is_present()
+        assert not EnabledMarker(project).is_present()
+        assert client.registered == []
         config_path = project / ".punt-labs" / "quarry" / "config.md"
         assert not config_path.exists()
 

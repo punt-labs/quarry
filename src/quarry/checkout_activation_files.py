@@ -10,6 +10,7 @@ from quarry.enablement_state import EnabledMarker, Scope
 from quarry.gitignore import QuarryGitignore
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
     from pathlib import Path
 
 
@@ -17,8 +18,17 @@ if TYPE_CHECKING:
 class CheckoutActivationFiles:
     """Select the guide, import host, marker, and ignore policy for a scope."""
 
-    __slots__ = ("_gitignore", "_guide", "_host", "_line", "_marker", "_refresh")
+    __slots__ = (
+        "_before_marker",
+        "_gitignore",
+        "_guide",
+        "_host",
+        "_line",
+        "_marker",
+        "_refresh",
+    )
 
+    _before_marker: Callable[[], None] | None
     _gitignore: QuarryGitignore | None
     _guide: CheckoutGuide
     _host: ClaudeMdImport
@@ -27,7 +37,12 @@ class CheckoutActivationFiles:
     _refresh: bool
 
     def __new__(
-        cls, root: Path, scope: Scope = Scope.PROJECT, *, refresh: bool = False
+        cls,
+        root: Path,
+        scope: Scope = Scope.PROJECT,
+        *,
+        refresh: bool = False,
+        before_marker: Callable[[], None] | None = None,
     ) -> Self:
         """Bind operations to one checkout with a pinned or refreshed guide."""
         self = super().__new__(cls)
@@ -37,6 +52,7 @@ class CheckoutActivationFiles:
         self._line = scope.guide_import
         self._gitignore = QuarryGitignore(root) if scope is Scope.PROJECT else None
         self._refresh = refresh
+        self._before_marker = before_marker
         return self
 
     @property
@@ -66,6 +82,9 @@ class CheckoutActivationFiles:
 
     def write_marker(self) -> bool:
         """Commit this scope's activation."""
+        if self._before_marker is not None:
+            self._marker.validate()
+            self._before_marker()
         return self._marker.write()
 
     def remove_marker(self) -> bool:

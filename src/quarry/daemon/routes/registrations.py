@@ -96,8 +96,8 @@ class RegistrationRoutes(RouteGroup):
         if not resolved.is_dir():
             return JSONResponse({"error": self._not_a_dir(resolved)}, status_code=400)
 
-        state = self.ctx.tasks.begin("register")
         lifecycle = RegistrationLifecycle(self.ctx)
+        state = lifecycle.begin(body)
         return self.accept(state, lifecycle.run_register(state, resolved, collection))
 
     @staticmethod

@@ -19,6 +19,7 @@ if TYPE_CHECKING:
         RegistrationList,
         TaskAccepted,
     )
+    from quarry.client.task import TaskOutcome
     from quarry.skills_install import SkillOutcome
 
 _KEPT_CONFIG = {
@@ -48,6 +49,10 @@ class RegistryClient(Protocol):
 
     def register(self, req: RegisterRequest) -> TaskAccepted:
         """Queue a directory registration and return its accepted task identifier."""
+        ...
+
+    def await_task(self, task_id: str) -> TaskOutcome:
+        """Wait for the daemon to report a registration decision."""
         ...
 
     def deregister(self, req: DeregisterRequest) -> DeregisterAccepted:
