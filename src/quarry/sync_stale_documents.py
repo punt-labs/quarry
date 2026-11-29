@@ -43,12 +43,11 @@ class DeleteReconciler:
     ) -> list[str]:
         """Return the documents to delete this sync, order-stable and deduped.
 
-        When the registry tracks the collection's files, *registry_deletes* (its
-        delta) already prunes deleted files, so no per-document scan is needed.
-        Only a re-adopt (registry blank, chunks present) needs the LanceDB-vs-disk
-        reconcile to prune files deleted while disabled.
+        A filtered scan can leave retained documents untracked even after indexing
+        files elsewhere in the collection. Keep reconciling those scans against
+        the catalog so a formerly excluded deletion is found after reactivation.
         """
-        if registry_tracked:
+        if registry_tracked and permits is None:
             return list(dict.fromkeys(registry_deletes))
         return list(dict.fromkeys([*registry_deletes, *self._stale_documents(permits)]))
 

@@ -237,6 +237,42 @@ def test_automatic_scan_preserves_disabled_child(
     asyncio.run(_run())
 
 
+def test_reactivated_child_reconciles_untracked_deleted_document(
+    tmp_path: Path,
+) -> None:
+    async def _run() -> None:
+        db, settings, root = _fixture(tmp_path)
+        child = root / "child"
+        child.mkdir()
+        gone = child / "gone.md"
+        gone.write_text("indexed before disable")
+        (root / "sibling.md").write_text("still on disk")
+        scan = CollectionSyncJob(db, settings, "col", root, automatic=True)
+        await scan.run(_dummy_ctx(), TaskState(task_id="before", kind="sync"))
+        assert _docs(db) == {"child/gone.md", "sibling.md"}
+        with closing(SyncRegistry(settings.registry_path)) as conn:
+            conn.deregister_directory("col", keep_data=True)
+
+        marker = child / ".punt-labs/quarry/opt-out"
+        marker.parent.mkdir(parents=True)
+        marker.touch()
+        gone.unlink()
+        with closing(SyncRegistry(settings.registry_path)) as conn:
+            conn.register_directory(root, "col")
+        await scan.run(_dummy_ctx(), TaskState(task_id="disabled", kind="sync"))
+        assert _docs(db) == {"child/gone.md", "sibling.md"}
+        with closing(SyncRegistry(settings.registry_path)) as conn:
+            assert {r.document_name for r in conn.files.list_files("col")} == {
+                "sibling.md"
+            }
+
+        marker.unlink()
+        await scan.run(_dummy_ctx(), TaskState(task_id="reactivated", kind="sync"))
+        assert _docs(db) == {"sibling.md"}
+
+    asyncio.run(_run())
+
+
 def test_deregister_purge_after_queued_index_leaves_no_orphans(tmp_path: Path) -> None:
     """A deregister purge cleans up even a racing queued index job (DES-045 blocker).
 
