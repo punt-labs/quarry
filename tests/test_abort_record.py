@@ -17,6 +17,7 @@ from quarry.daemon.job_spool import SpoolRecord
 from quarry.daemon.queued_unit import QueuedUnit
 from quarry.daemon.settlement import Settlement
 from quarry.daemon.spool_discard import SpoolDiscard
+from quarry.daemon.spool_end import SpoolEnd
 from quarry.daemon.store_run import StoreRun
 from tests.job_states import JobStates
 
@@ -212,7 +213,7 @@ def test_an_unchanged_store_and_an_untaken_job_change_nothing() -> None:
     assert respooled == []
 
 
-async def test_a_late_spool_for_a_job_that_stored_is_removed_not_counted(
+async def test_a_spool_end_for_a_job_that_stored_is_removed_not_counted(
     tmp_path: Path,
 ) -> None:
     record, tally, _ = _record()
@@ -226,7 +227,7 @@ async def test_a_late_spool_for_a_job_that_stored_is_removed_not_counted(
     JobLifecycle(unit.state).observe_store(Settlement.done({"chunks": 1}))
     record.store_ended(unit, JobLifecycle.Observed.COMPLETED)
 
-    record.late(unit, spooling)
+    record.late(SpoolEnd(unit, spooling))
     for _ in range(100):
         if not written.exists():
             break
@@ -236,7 +237,27 @@ async def test_a_late_spool_for_a_job_that_stored_is_removed_not_counted(
     assert tally.term_of(unit) is AbortTerm.KEPT
 
 
-async def test_a_late_spool_that_raised_settles_the_job_as_not_written() -> None:
+async def test_a_failed_spool_end_of_a_job_that_stored_is_logged_once_redacted(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    record, tally, _ = _record()
+    unit = _unit("queued")
+    record.take([unit])
+    record.record(unit, AbortReason.UNFINISHED)
+    spooling: asyncio.Future[Aborted] = asyncio.get_running_loop().create_future()
+    spooling.set_exception(OSError("secret disk detail"))
+    JobLifecycle(unit.state).observe_store(Settlement.done({"chunks": 1}))
+    record.store_ended(unit, JobLifecycle.Observed.COMPLETED)
+
+    with caplog.at_level(logging.ERROR, logger="quarry.daemon"):
+        record.late(SpoolEnd(unit, spooling))
+
+    assert caplog.text.count("a late spool of a _Durable job for c") == 1
+    assert "secret disk detail" not in caplog.text
+    assert tally.term_of(unit) is AbortTerm.KEPT
+
+
+async def test_a_spool_end_that_raised_settles_the_job_as_not_written() -> None:
     record, tally, _ = _record()
     unit = _unit("queued")
     record.take([unit])
@@ -244,13 +265,13 @@ async def test_a_late_spool_that_raised_settles_the_job_as_not_written() -> None
     spooling: asyncio.Future[Aborted] = asyncio.get_running_loop().create_future()
     spooling.set_exception(OSError("disk"))
 
-    record.late(unit, spooling)
+    record.late(SpoolEnd(unit, spooling))
 
     assert tally.term_of(unit) is AbortTerm.NOT_WRITTEN
     assert "spool write failed" in unit.state.error
 
 
-async def test_a_late_spool_that_was_cancelled_leaves_the_job_unfinished() -> None:
+async def test_a_spool_end_that_was_cancelled_leaves_the_job_unfinished() -> None:
     record, tally, _ = _record()
     unit = _unit("queued")
     record.take([unit])
@@ -258,7 +279,7 @@ async def test_a_late_spool_that_was_cancelled_leaves_the_job_unfinished() -> No
     spooling: asyncio.Future[Aborted] = asyncio.get_running_loop().create_future()
     spooling.cancel()
 
-    record.late(unit, spooling)
+    record.late(SpoolEnd(unit, spooling))
 
     assert tally.term_of(unit) is AbortTerm.UNFINISHED
 
@@ -273,6 +294,6 @@ async def test_a_late_outcome_for_a_job_that_is_not_unfinished_changes_nothing()
     spooling: asyncio.Future[Aborted] = asyncio.get_running_loop().create_future()
     spooling.set_result(Aborted("lost", AbortTerm.NOT_WRITTEN))
 
-    record.late(unit, spooling)
+    record.late(SpoolEnd(unit, spooling))
 
     assert tally.term_of(unit) is AbortTerm.SPOOLED

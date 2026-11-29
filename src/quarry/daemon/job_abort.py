@@ -9,9 +9,9 @@ from typing import TYPE_CHECKING, Self, final
 
 from quarry.daemon.abort_reason import Aborted, AbortReason
 from quarry.daemon.abort_record import AbortRecord
-from quarry.daemon.abort_tally import AbortTally
 from quarry.daemon.daemon_threads import DaemonThreads
 from quarry.daemon.spool_discard import SpoolDiscard
+from quarry.daemon.spool_end import SpoolEnd
 from quarry.redacted_failure import RedactedFailure
 from quarry.shutdown_policy import ShutdownPolicy
 
@@ -19,6 +19,7 @@ if TYPE_CHECKING:
     from collections.abc import Sequence
 
     from quarry.config import Settings
+    from quarry.daemon.abort_tally import AbortTally
     from quarry.daemon.queued_unit import QueuedUnit
 
 logger = logging.getLogger(__name__)
@@ -121,7 +122,7 @@ class JobAbort:
         outcome = await self.await_spool(spooling, item)
         self._record.record(item, outcome)
         if outcome is AbortReason.UNFINISHED:
-            spooling.add_done_callback(partial(self._record.late, item))
+            spooling.add_done_callback(SpoolEnd.on_done(item, self._record.late))
 
     def _respool_in_background(self, item: QueuedUnit) -> None:
         """Spool *item* again, on the loop in the background, once its store failed."""
@@ -154,32 +155,26 @@ class JobAbort:
                 continue  # a repeated cancel never abandons the record
         if not spooling.done() or spooling.cancelled():
             return AbortReason.UNFINISHED
-        if (failure := spooling.exception()) is not None:
-            item.log_failure("spooling", failure)
-            return AbortReason.NOT_WRITTEN
-        return spooling.result()
+        return SpoolEnd(item, spooling).for_waiter()
 
     async def _one_off_loop(self, item: QueuedUnit) -> None:
         """Spool one job on a daemon thread and record it on the loop when it ends.
 
         A cancel of the wait records the job *unfinished* and leaves the spool
-        thread's future, which the wait only shields, to correct it when it ends.
+        thread's future, which the wait does not cancel, to correct it when it ends.
+        The wait is ``asyncio.wait``, not ``asyncio.shield``: CPython 3.14.0's
+        shield reports a failure of the inner future to the loop's exception
+        handler when its waiter was cancelled first, unredacted and on top of what
+        :meth:`AbortRecord.late` logs.
         """
         spooling = self._spool(item)
         try:
-            outcome = await asyncio.shield(spooling)
+            await asyncio.wait({spooling})
+            outcome = SpoolEnd(item, spooling).for_waiter()
         except asyncio.CancelledError:
             self._record.record(item, AbortReason.UNFINISHED)
-            spooling.add_done_callback(partial(self._record.late, item))
+            spooling.add_done_callback(SpoolEnd.on_done(item, self._record.late))
             raise
-        except Exception as exc:
-            logger.error(
-                "abort: spooling a %s job for %s failed",
-                type(item.job).__name__,
-                item.job.collection,
-                exc_info=RedactedFailure.of(exc),
-            )
-            outcome = AbortReason.NOT_WRITTEN
         self._record.record(item, outcome)
 
     def _spool(self, item: QueuedUnit) -> asyncio.Future[Aborted]:

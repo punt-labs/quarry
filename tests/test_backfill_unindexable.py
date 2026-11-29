@@ -6,6 +6,7 @@ import errno
 import json
 import logging
 import os
+import re
 import stat
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -288,17 +289,54 @@ def test_an_oversized_file_is_ignored_unread(
     assert str(store) in caplog.text
 
 
-def test_a_file_that_recurses_too_deeply_starts_empty_and_names_the_class(
+@pytest.mark.parametrize(
+    "error",
+    [RecursionError("too deep"), json.JSONDecodeError("Expecting value", "[", 1)],
+    ids=["RecursionError", "JSONDecodeError"],
+)
+def test_a_state_file_the_decoder_rejects_starts_empty_and_names_the_class(
+    tmp_path: Path,
+    caplog: pytest.LogCaptureFixture,
+    monkeypatch: pytest.MonkeyPatch,
+    error: Exception,
+) -> None:
+    store = tmp_path / "state.json"
+    store.write_text("[]")
+
+    def rejects(_text: str) -> object:
+        raise error
+
+    monkeypatch.setattr("quarry.backfill_unindexable_file.json.loads", rejects)
+
+    with caplog.at_level(logging.WARNING, logger="quarry.backfill_unindexable_file"):
+        known = UnindexableTranscripts(store)
+
+    assert f"({type(error).__name__})" in caplog.text
+    assert str(store) in caplog.text
+    assert known.save() == ""
+    # The patch replaced json.loads on the shared json module; restore it so
+    # reading the saved file back uses the real decoder.
+    monkeypatch.undo()
+    assert _state_of(store) == {}
+
+
+def test_a_file_nested_far_too_deeply_starts_empty_whichever_error_the_decoder_raises(
     tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
+    # Where the decoder gives up depends on the interpreter and platform: 3.13
+    # counts frames against the recursion limit and raises RecursionError; 3.14
+    # bounds depth by the real C stack, so with a small stack (macOS) it raises
+    # RecursionError and with a large one (Linux) it reaches the end of the text
+    # and raises JSONDecodeError.  Either way the file is not state.
     store = tmp_path / "state.json"
     store.write_text("[" * 100_000)
 
     with caplog.at_level(logging.WARNING, logger="quarry.backfill_unindexable_file"):
-        UnindexableTranscripts(store)
+        UnindexableTranscripts(store).save()
 
-    assert "RecursionError" in caplog.text
+    assert re.search(r"unreadable \((RecursionError|JSONDecodeError)\)", caplog.text)
     assert str(store) in caplog.text
+    assert _state_of(store) == {}
 
 
 def test_a_path_with_a_nul_never_makes_the_cache_raise(tmp_path: Path) -> None:

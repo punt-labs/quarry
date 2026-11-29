@@ -114,8 +114,12 @@ class StoreRun:
         """Return how the store ended, or raise what it raised.
 
         A cancel of the waiter does not cancel the store: it ends the wait only.
+        ``asyncio.wait`` gives that without ``asyncio.shield``, which in CPython
+        3.14.0 reports a failure of the store to the loop's exception handler
+        when the waiter was cancelled first, on top of what :meth:`detach` logs.
         """
-        return await asyncio.shield(self._task)
+        await asyncio.wait({self._task})
+        return self._task.result()
 
     def outcome(self) -> Settlement | None:  # None: the thread still runs
         """Return how the store ended, or ``None`` while its thread still runs."""
@@ -148,34 +152,31 @@ class StoreRun:
         return self._label
 
     def _observe(self, task: asyncio.Future[Settlement]) -> None:
-        """Done callback, on the loop: settle the job from its detached store."""
+        """Done callback, on the loop: settle the job from its detached store.
+
+        A store the loop's close cancelled never ended as far as anyone can tell;
+        it is named, because a thread may still be inserting.
+        """
         try:
-            settlement = self._read(task)
-            if settlement is None:
-                return
-            observed = JobLifecycle(self._state).observe_store(settlement)
-            for listener in self._listeners:
-                listener(observed)
+            if task.cancelled():
+                logger.warning(
+                    "%s: store still running at shutdown; its spool record "
+                    "(if any) may duplicate stored content",
+                    self._label,
+                )
+            else:
+                observed = JobLifecycle(self._state).observe_store(self._read(task))
+                for listener in self._listeners:
+                    listener(observed)
         finally:
             self._observed.set()
 
-    def _read(
-        self, task: asyncio.Future[Settlement]
-    ) -> Settlement | None:  # None: the store never ended
-        """Return how *task*'s store ended, logging it if it failed or never ended.
+    def _read(self, task: asyncio.Future[Settlement]) -> Settlement:
+        """Return how *task*'s finished store ended, logging it if it failed.
 
-        A store the loop's close cancelled never ended as far as anyone can tell;
-        it is named, because a thread may still be inserting.  A refusal is an
-        expected answer, logged without a traceback; anything else is a fault,
-        logged by class and frames.
+        A refusal is an expected answer, logged without a traceback; anything
+        else is a fault, logged by class and frames.
         """
-        if task.cancelled():
-            logger.warning(
-                "%s: store still running at shutdown; its spool record "
-                "(if any) may duplicate stored content",
-                self._label,
-            )
-            return None
         failure = task.exception()
         if failure is None:
             return task.result()

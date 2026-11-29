@@ -15,4 +15,7 @@ from __future__ import annotations
 from tests.hermetic_env import ENV, pytest_unconfigure
 from tools.test_quarantine import pytest_collection_modifyitems
 
+# Loaded after the import above, so the HOME redirect is already in place.
+pytest_plugins = ("tests.support_fixtures",)
+
 __all__ = ["ENV", "pytest_collection_modifyitems", "pytest_unconfigure"]

@@ -30,7 +30,7 @@ test-subprocess-fast: ## Check real hook startup, JSON and diagnostics without a
 test-push: test ## Run the local push gate
 	$(MAKE) test-subprocess-fast
 
-.PHONY: test-nightly test-unit test-embedding test-subprocess test-e2e test-retrieval-eval test-quarantine test-live test-agent
+.PHONY: test-nightly test-unit test-embedding test-subprocess test-session-end-hook test-e2e test-retrieval-eval test-quarantine test-live test-agent
 
 test-nightly test-embedding test-subprocess test-retrieval-eval test-agent test-slow: export HF_HOME ?= $(if $(XDG_CACHE_HOME),$(XDG_CACHE_HOME),$(HOME)/.cache)/huggingface
 test-nightly test-embedding test-subprocess test-retrieval-eval test-agent test-slow: export HF_HUB_OFFLINE = 1
@@ -49,6 +49,9 @@ test-embedding: ## Run against the pinned ONNX model
 
 test-subprocess: ## Run all real hook and daemon subprocess tests
 	uv run --extra dev pytest -m 'hook_integration and not quarantine'
+
+test-session-end-hook: ## Run the SessionEnd hook tests (under /bin/bash, 3.2 on macOS)
+	uv run --extra dev pytest tests/test_session_end_hook.py
 
 test-e2e: test-wheel ## Run the real CLI round-trip against an installed wheel
 

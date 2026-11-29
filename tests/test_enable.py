@@ -2,7 +2,7 @@
 
 enable/disable drive the daemon's registry through a client port
 (``RegistryClient``); these tests supply the in-memory ``FakeRegistryClient``
-(from conftest) so no real ``SyncRegistry`` or daemon is involved.
+(from tests.fake_registry_client) so no real ``SyncRegistry`` or daemon is involved.
 """
 
 from __future__ import annotations
@@ -23,7 +23,7 @@ from quarry.gitignore import CAPTURES_GITIGNORE_ENTRY
 from quarry.guidance import REPO_IMPORT_LINE
 from quarry.marker_search import MarkerSearch
 from quarry.project_config import ProjectConfig
-from tests.conftest import FakeRegistryClient
+from tests.fake_registry_client import FakeRegistryClient
 
 pytestmark = pytest.mark.usefixtures("confined_config_reads")
 
