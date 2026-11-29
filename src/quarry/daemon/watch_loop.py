@@ -254,7 +254,7 @@ class WatchLoop:
         shed/failed or the poll deadline hit — no silent success.
         """
         with Terminal.for_task(umbrella).recording():
-            sweep = self._sweep_all_scans()
+            sweep = self._sweep_all_scans(automatic=umbrella.kind == "automatic-sync")
             children = sweep.finish() if sweep is not None else []
             scanned = sweep.collections if sweep is not None else 0
             summary = ScanSummary(children, scanned)
@@ -271,7 +271,7 @@ class WatchLoop:
         if self._submitter is not None:
             self._submitter.retry_database(self._ctx.database_name, delay_s)
 
-    def _sweep_all_scans(self) -> ScanSweep | None:
+    def _sweep_all_scans(self, *, automatic: bool) -> ScanSweep | None:
         """Scan every active-DB registration; ``None`` when ``start()`` never ran.
 
         Applies the temp/scratch guard explicitly: ``request_scan`` (an on-demand
@@ -288,8 +288,8 @@ class WatchLoop:
             return None
         name = self._ctx.database_name
         roster.ensure_database(name)
-        return WatchPaths.explicit_sweep(
-            submitter, name, roster.registrations(name), logger
+        return WatchPaths.sweep(
+            submitter, name, roster.registrations(name), automatic=automatic
         )
 
     # -- internals ----------------------------------------------------------

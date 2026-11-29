@@ -2,12 +2,11 @@
 
 from __future__ import annotations
 
-import importlib
 import logging
 import os
 from typing import final
 
-from quarry._cli_entry import CliEntry
+from quarry.background_scan import BackgroundScan
 from quarry.cli_diagnostics import CliDiagnostics
 from quarry.redacted_failure import RedactedFailure
 
@@ -25,8 +24,7 @@ class SyncWorker:
         pid = os.getpid()
         logger.info("Background sync dispatcher started (pid=%d)", pid)
         try:
-            app = importlib.import_module("quarry.__main__").app
-            CliEntry.run(lambda: app(["sync"]))
+            BackgroundScan.dispatch()
         except SystemExit as exc:
             if exc.code not in (0, None):
                 logger.error(

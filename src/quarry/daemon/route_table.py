@@ -10,6 +10,7 @@ handlers, and the ``api`` models that document each) lives apart from the *how*
 from __future__ import annotations
 
 from dataclasses import dataclass
+from functools import partial
 from typing import TYPE_CHECKING, Any, Self, final
 
 from starlette.responses import JSONResponse, PlainTextResponse
@@ -150,6 +151,10 @@ class RouteTable:
         db = DatabaseRoutes(ctx)
         reg = RegistrationRoutes(ctx)
         maint = MaintenanceRoutes(ctx)
+        sync = SyncRoutes(ctx)
+        queued = partial(
+            RouteSpec, methods=("POST",), response_model=TaskAccepted, status_code=202
+        )
         return (
             RouteSpec(
                 "/health", meta.health, ("GET",), HealthResponse, versioned=False
@@ -175,30 +180,9 @@ class RouteTable:
             RouteSpec(
                 "/collections", cols.delete, ("DELETE",), TaskAccepted, status_code=202
             ),
-            RouteSpec(
-                "/remember",
-                ingestion.remember,
-                ("POST",),
-                TaskAccepted,
-                request_model=RememberRequest,
-                status_code=202,
-            ),
-            RouteSpec(
-                "/ingest",
-                ingestion.ingest,
-                ("POST",),
-                TaskAccepted,
-                request_model=IngestRequest,
-                status_code=202,
-            ),
-            RouteSpec(
-                "/learn",
-                ingestion.learn,
-                ("POST",),
-                TaskAccepted,
-                request_model=LearnRequest,
-                status_code=202,
-            ),
+            queued("/remember", ingestion.remember, request_model=RememberRequest),
+            queued("/ingest", ingestion.ingest, request_model=IngestRequest),
+            queued("/learn", ingestion.learn, request_model=LearnRequest),
             RouteSpec(
                 "/capture",
                 captures.capture,
@@ -207,9 +191,8 @@ class RouteTable:
                 request_model=CaptureIngestRequest,
                 status_code=202,
             ),
-            RouteSpec(
-                "/sync", SyncRoutes(ctx).sync, ("POST",), TaskAccepted, status_code=202
-            ),
+            queued("/sync", sync.sync),
+            queued("/sync/automatic", sync.sync),
             RouteSpec(
                 "/captures/push",
                 captures.push,

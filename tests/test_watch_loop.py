@@ -648,6 +648,36 @@ def test_stop_tears_down_the_source(tmp_path: Path) -> None:
     asyncio.run(_run())
 
 
+def test_automatic_request_does_not_scan_dormant_checkout(tmp_path: Path) -> None:
+    async def _run() -> None:
+        queue = _RecordingQueue()
+        ctx, active = _build(tmp_path, queue=queue)
+        dormant = tmp_path / "dormant"
+        (dormant / ".git").mkdir(parents=True)
+        (dormant / ".git/HEAD").touch()
+        _register(ctx.settings, dormant, "dormant")
+        loop = WatchLoop(ctx, source=_FakeSource())
+        await loop.start()
+        queue.submitted.clear()
+        await loop.request_scan(ctx.tasks.begin("automatic-sync"))
+        scans = queue.jobs(CollectionSyncJob)
+        assert len(scans) == 1
+        assert isinstance(scans[0], CollectionSyncJob)
+        assert scans[0].resolved_root == active
+        assert scans[0].automatic
+
+        queue.submitted.clear()
+        await loop.request_scan(ctx.tasks.begin("sync"))
+        assert {
+            scan.resolved_root
+            for scan in queue.jobs(CollectionSyncJob)
+            if isinstance(scan, CollectionSyncJob)
+        } == {active, dormant}
+        await loop.stop()
+
+    asyncio.run(_run())
+
+
 def test_request_scan_fails_umbrella_when_a_child_is_shed(tmp_path: Path) -> None:
     """An explicit sync whose child scans are shed (503) fails the umbrella task.
 

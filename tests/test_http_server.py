@@ -3209,7 +3209,7 @@ class TestSync:
         assert resp.status_code == 202
 
     def test_rejects_oversized_body(self, client: TestClient) -> None:
-        from quarry.daemon.routes.sync import MAX_SYNC_BODY_BYTES
+        from quarry.daemon.routes.scan_request import MAX_SYNC_BODY_BYTES
 
         too_big = MAX_SYNC_BODY_BYTES + 1
         resp = client.post(
@@ -3222,6 +3222,13 @@ class TestSync:
         )
         assert resp.status_code == 413
         assert "too large" in resp.json()["error"].lower()
+
+    def test_automatic_sync_queues_activation_aware_task(
+        self, client: TestClient
+    ) -> None:
+        resp = client.post("/v1/sync/automatic", json={})
+        assert resp.status_code == 202
+        assert resp.json()["task_id"].startswith("automatic-sync-")
 
     def test_concurrent_sync_enqueues_not_409(self, tmp_path: Path) -> None:
         """A second sync while one runs now enqueues (202), never 409 (DES-045).

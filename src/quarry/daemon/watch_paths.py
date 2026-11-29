@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from typing import TYPE_CHECKING, final
 
 from quarry.daemon.route_key import RouteKey
@@ -11,7 +12,6 @@ from quarry.scratch_paths import ScratchGuard
 
 if TYPE_CHECKING:
     import asyncio
-    import logging
     from collections.abc import Callable, Iterable
     from pathlib import Path
 
@@ -19,6 +19,8 @@ if TYPE_CHECKING:
     from quarry.daemon.fs_events import FsEvent
     from quarry.daemon.watch_roster import WatchRoster
     from quarry.daemon.watch_submit import WatchSubmitter
+
+_logger = logging.getLogger(__name__)
 
 
 @final
@@ -45,16 +47,19 @@ class WatchPaths:
         return resolved if not automatic or Activation.permits_watch(resolved) else None
 
     @staticmethod
-    def explicit_sweep(
+    def sweep(
         submitter: WatchSubmitter,
         database: str,
         registrations: Iterable[tuple[str, Path]],
-        logger: logging.Logger,
+        *,
+        automatic: bool,
     ) -> ScanSweep:
-        """Queue on-demand scans without filtering on checkout activation."""
-        sweep = ScanSweep(submitter, automatic=False)
+        """Queue scans under the requested activation policy."""
+        sweep = ScanSweep(submitter, automatic=automatic)
         for collection, root in registrations:
-            resolved = WatchPaths.resolve(root, collection, logger, automatic=False)
+            resolved = WatchPaths.resolve(
+                root, collection, _logger, automatic=automatic
+            )
             if resolved is not None:
                 sweep.add(RouteKey(database, collection), resolved)
         return sweep
