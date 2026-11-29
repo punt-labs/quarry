@@ -532,7 +532,7 @@ class TestIsIndexable:
 class TestIsWatchableDir:
     """The single-directory check the live create-event handler applies.
 
-    Ancestor-aware (round-2 fix): a directory reached via watchdog's
+    Ancestor-aware: a directory reached via watchdog's
     un-prunable backfill walk can be several levels below a pruned ancestor,
     so every case here is checked BOTH as a direct child (the original,
     single-level shape) and as a nested descendant two levels deep.

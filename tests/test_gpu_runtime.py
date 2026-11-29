@@ -843,7 +843,7 @@ class TestGpuRuntimeEnsure:
     def test_pre_swap_probe_oserror_no_cuda_runtime_is_noop(self) -> None:
         """Pre-swap probe OSError + no resolvable CUDA → CUDA_UNSUPPORTED, no-op.
 
-        The dangerous case the Bugbot HIGH flagged: a pre-swap probe that could
+        The dangerous case: a pre-swap probe that could
         NOT run (OSError → ``False``) routing to ``_swap`` on a host with no
         loadable ``libcudart``. ``_detect_cuda_majors`` returns the empty set,
         ``_select_gpu_spec`` returns ``None``, and ``_swap`` returns
