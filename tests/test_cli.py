@@ -452,6 +452,35 @@ def test_implicit_purge_does_not_target_covering_opted_out_parent(
     assert opt_out.exists()
 
 
+def test_implicit_purge_targets_enabled_checkout_from_subdirectory(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    child = tmp_path / "child"
+    child.mkdir()
+    marker = tmp_path / ".punt-labs/local/quarry/enabled"
+    marker.parent.mkdir(parents=True)
+    marker.touch()
+    client = MagicMock()
+    client.list_registrations.return_value = RegistrationList(
+        total_registrations=1,
+        registrations=[
+            RegistrationInfo(
+                collection="parent",
+                directory=str(tmp_path),
+                registered_at="2026-01-01",
+            )
+        ],
+    )
+    monkeypatch.chdir(child)
+    with patch.object(TargetResolver, "connect", return_value=client):
+        result = runner.invoke(app, ["disable", "--purge"])
+    assert result.exit_code == 0, result.output
+    client.deregister.assert_called_once()
+    assert client.deregister.call_args.args[0].collection == "parent"
+    assert not client.deregister.call_args.args[0].keep_data
+    assert not marker.exists()
+
+
 class TestStatus:
     @pytest.mark.parametrize(
         "options", [["--json"], [], ["--quiet"]], ids=["json", "text", "quiet"]

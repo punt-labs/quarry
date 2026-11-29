@@ -64,6 +64,13 @@ class ProjectCli:
             Activation.governing(Path.cwd()).root if directory == Path() else directory
         )
 
+    @staticmethod
+    def _purge_directory(directory: Path) -> Path:
+        if directory != Path():
+            return directory
+        state = Activation.governing(Path.cwd())
+        return state.root if state.enabled else directory
+
     def _enable(
         self,
         directory: Annotated[
@@ -140,7 +147,7 @@ class ProjectCli:
             msg = "--purge and --keep-data cannot be combined"
             raise ValueError(msg)
         result = disable_project(
-            directory if purge else self._directory(directory),
+            (self._purge_directory if purge else self._directory)(directory),
             self._p.client(),
             keep_data=not purge,
             scope=scope,
