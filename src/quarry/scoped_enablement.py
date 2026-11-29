@@ -14,6 +14,7 @@ from quarry.file_lock import FileLock
 from quarry.personal_paths import PersonalPaths
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
     from pathlib import Path
 
 
@@ -54,7 +55,11 @@ class ScopedEnablement:
             raise ValueError(msg)
 
     def enable(
-        self, *, refresh: bool, clear_opt_out: bool
+        self,
+        *,
+        refresh: bool,
+        clear_opt_out: bool,
+        register: Callable[[], None],
     ) -> tuple[EnablementResult, PermissionChange]:
         """Enable the intended scope, or lift the local override of a shared marker."""
         self.validate_enable(refresh=refresh, clear_opt_out=clear_opt_out)
@@ -66,7 +71,8 @@ class ScopedEnablement:
         if not project and shared:
             if disabled.path.exists(follow_symlinks=False):
                 paths.verify(disabled.path)
-                disabled.remove()
+            register()
+            disabled.remove()
             return EnablementResult(
                 guide_deposited=False,
                 enabled_marker_written=False,
@@ -74,6 +80,7 @@ class ScopedEnablement:
                 gitignore_ensured=False,
             ), PermissionChange()
         excluded = False if project else paths.verify(*self._targets())
+        register()
         permissions = ProjectPermissions(self._root, self._scope)
         with FileLock.shared(self._root / self._scope.host):
             outcome = Enablement(

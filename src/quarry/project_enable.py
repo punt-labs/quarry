@@ -1,4 +1,4 @@
-"""Enable a checkout and register it after committing the activation marker."""
+"""Register a checkout before committing its activation marker."""
 
 from __future__ import annotations
 
@@ -21,7 +21,7 @@ if TYPE_CHECKING:
 
 @final
 class ProjectEnablement:
-    """Validate, activate and register a checkout in that order."""
+    """Validate and register a checkout before publishing its activation."""
 
     __slots__ = ()
 
@@ -54,18 +54,21 @@ class ProjectEnablement:
             else EthosMemoryBootstrap()
         )
         ethos = bootstrap.run() if project else None
+
+        def register() -> None:
+            if resolution.created:
+                client.register(
+                    RegisterRequest(
+                        directory=str(directory), collection=resolution.collection
+                    )
+                )
+
         claudemd, permissions = scoped.enable(
-            refresh=refresh, clear_opt_out=clear_opt_out
+            refresh=refresh, clear_opt_out=clear_opt_out, register=register
         )
         if ethos is None:
             ethos = bootstrap.run()
         activation = Activation.at(directory)
-        if resolution.created:
-            client.register(
-                RegisterRequest(
-                    directory=str(directory), collection=resolution.collection
-                )
-            )
         config_path = ProjectConfig().write(directory) if project else ""
         return EnableResult(
             directory=str(directory),

@@ -63,6 +63,23 @@ class TestT2EnableIdempotent:
         assert client.registered == []
 
 
+@pytest.mark.parametrize("scope", list(Scope))
+def test_rejected_registration_does_not_publish_activation(
+    tmp_path: Path, scope: Scope
+) -> None:
+    client = FakeRegistryClient()
+    with (
+        patch.object(
+            FakeRegistryClient, "register", side_effect=ValueError("rejected")
+        ),
+        pytest.raises(ValueError, match="rejected"),
+    ):
+        enable_project(tmp_path, client, scope=scope)
+    assert not EnabledMarker(tmp_path, scope).is_present()
+    assert not (tmp_path / scope.host).exists()
+    assert not (tmp_path / ".claude" / scope.settings).exists()
+
+
 class TestT3EnableCoveredChild:
     """A directory under a registered parent reuses the parent's collection."""
 
