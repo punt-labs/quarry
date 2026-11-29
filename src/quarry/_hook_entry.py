@@ -19,7 +19,7 @@ import sys
 from collections.abc import Callable
 
 from quarry._cli_entry import CliEntry
-from quarry.hook_dispatch import run_hook
+from quarry.hook_dispatch import HookDispatch
 
 
 def main() -> None:
@@ -41,49 +41,49 @@ def main() -> None:
 def _session_setup() -> None:
     from quarry._stdlib import handle_session_setup  # noqa: PLC0415
 
-    run_hook(handle_session_setup, requires_activation=False)
+    HookDispatch.run(handle_session_setup, requires_activation=False)
 
 
 def _session_start() -> None:
     from quarry.hooks import handle_session_start  # noqa: PLC0415
 
-    run_hook(handle_session_start)
+    HookDispatch.run(handle_session_start)
 
 
 def _post_web_fetch() -> None:
     from quarry.hooks import handle_post_web_fetch  # noqa: PLC0415
 
-    run_hook(handle_post_web_fetch)
+    HookDispatch.run(handle_post_web_fetch)
 
 
 def _pre_compact() -> None:
     from quarry.hooks import handle_pre_compact  # noqa: PLC0415
 
-    run_hook(handle_pre_compact)
+    HookDispatch.run(handle_pre_compact)
 
 
 def _session_end() -> None:
     from quarry.hooks_agent import HookAgent  # noqa: PLC0415
 
-    run_hook(HookAgent.session_end)
+    HookDispatch.run(HookAgent.session_end)
 
 
 def _post_web_search() -> None:
     from quarry.hooks_agent import HookAgent  # noqa: PLC0415
 
-    run_hook(HookAgent.post_web_search)
+    HookDispatch.run(HookAgent.post_web_search)
 
 
 def _post_read() -> None:
     from quarry.hooks_agent import HookAgent  # noqa: PLC0415
 
-    run_hook(HookAgent.post_read)
+    HookDispatch.run(HookAgent.post_read)
 
 
 def _subagent_stop() -> None:
     from quarry.hooks_agent import HookAgent  # noqa: PLC0415
 
-    run_hook(HookAgent.subagent_stop)
+    HookDispatch.run(HookAgent.subagent_stop)
 
 
 _HANDLERS: dict[str, Callable[[], None]] = {

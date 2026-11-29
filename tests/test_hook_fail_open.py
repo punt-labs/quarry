@@ -1,8 +1,8 @@
 """Every hook entry point fails open: an exception never reaches Claude Code.
 
-A hook that raised would interrupt the session.  Each entry point of
-``quarry-hook`` runs its handler through :func:`quarry.hook_dispatch.run_hook`, which
-logs the failure and writes an empty response.  The test makes each handler raise
+A hook that raised would interrupt the session. Each ``quarry-hook`` entry point
+runs its handler through :meth:`quarry.hook_dispatch.HookDispatch.run`, which
+logs failures and writes an empty response. The test makes each handler raise
 and asserts the entry point still answers ``{}`` and does not raise.
 """
 

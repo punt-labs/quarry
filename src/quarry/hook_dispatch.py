@@ -51,6 +51,3 @@ class HookDispatch:
     def _enabled(payload: dict[str, object]) -> bool:
         cwd = HookPayload.as_dir(payload.get("cwd"))
         return not cwd or Activation.governing(Path(cwd)).enabled
-
-
-run_hook = HookDispatch.run
