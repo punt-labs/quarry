@@ -87,6 +87,22 @@ def test_shared_override_opt_out_and_refresh(tmp_path: Path) -> None:
     assert Activation.at(tmp_path).enabled
 
 
+def test_opt_out_blocks_subdirectory_but_not_nested_checkout(tmp_path: Path) -> None:
+    _git(tmp_path, "init", "-q")
+    child = tmp_path / "child"
+    child.mkdir()
+    client = FakeRegistryClient()
+    enable_project(child, client)
+    disable_project(tmp_path, client, scope=Scope.PROJECT, opt_out=True)
+    assert Activation.governing(child).reason == "project opt-out"
+    with pytest.raises(ValueError, match="opted out"):
+        enable_project(child, client)
+    with pytest.raises(ValueError, match="opted out"):
+        enable_project(child, client, scope=Scope.PROJECT, clear_opt_out=True)
+    _git(child, "init", "-q")
+    assert Activation.governing(child).enabled
+
+
 @pytest.mark.parametrize("target", ["CLAUDE.local.md", ".claude/settings.local.json"])
 def test_personal_enable_refuses_tracked_target(tmp_path: Path, target: str) -> None:
     fake_registry_client = FakeRegistryClient()

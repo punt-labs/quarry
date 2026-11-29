@@ -58,15 +58,31 @@ class Activation:
     def governing(cls, directory: Path) -> Activation:
         """Find the closest decision inside the current checkout."""
         directory = directory.resolve()
+        opt_out = cls.opt_out(directory)
+        if opt_out is not None:
+            return cls(enabled=False, reason="project opt-out", path=opt_out)
         for root in (directory, *directory.parents):
             result = cls.at(root)
             if result.reason != "no enabled marker" or (root / ".git").exists():
                 return result
         return cls.at(directory)
 
+    @staticmethod
+    def opt_out(directory: Path) -> Path | None:
+        """An opt-out applies throughout the checkout, not across nested Git roots."""
+        for root in (directory, *directory.parents):
+            marker = Scope.PROJECT.file(root, "opt-out")
+            if marker.is_regular_file():
+                return marker.path
+            if (root / ".git").exists():
+                break
+        return None
+
     @classmethod
     def enabled_roots(cls, trail: tuple[Path, ...]) -> Iterator[Path]:
         """Yield enabled roots up to the first override or checkout boundary."""
+        if trail and cls.opt_out(trail[0]) is not None:
+            return
         for directory in trail:
             state = cls.at(directory)
             if state.enabled:

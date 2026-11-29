@@ -9,7 +9,7 @@ from quarry.checkout_activation_files import CheckoutActivationFiles
 from quarry.claude_permissions import PermissionChange, ProjectPermissions
 from quarry.enablement import Enablement
 from quarry.enablement_result import DisablementResult, EnablementResult
-from quarry.enablement_state import Scope
+from quarry.enablement_state import Activation, Scope
 from quarry.file_lock import FileLock
 from quarry.personal_paths import PersonalPaths
 
@@ -37,20 +37,25 @@ class ScopedEnablement:
     def validate_enable(self, *, refresh: bool, clear_opt_out: bool) -> None:
         """Validate options and path policy before contacting the registry."""
         project = self._scope is Scope.PROJECT
-        opt_out = Scope.PROJECT.file(self._root, "opt-out")
         if clear_opt_out and not project:
             msg = "--clear-opt-out requires --scope project"
             raise ValueError(msg)
-        if opt_out.path.exists(follow_symlinks=False) and not clear_opt_out:
-            msg = (
-                f"Quarry is opted out by {opt_out.path}; "
-                "use --scope project --clear-opt-out"
-            )
-            raise ValueError(msg)
-        shared = self._shared_enabled()
-        if not project and shared and refresh:
+        self._validate_opt_out(clear_opt_out=clear_opt_out)
+        if not project and self._shared_enabled() and refresh:
             msg = (
                 "Refresh the shared guide with quarry enable --scope project --refresh"
+            )
+            raise ValueError(msg)
+
+    def _validate_opt_out(self, *, clear_opt_out: bool) -> None:
+        own_opt_out = Scope.PROJECT.file(self._root, "opt-out").path
+        opt_out = Activation.opt_out(self._root)
+        if opt_out is None and own_opt_out.exists(follow_symlinks=False):
+            opt_out = own_opt_out
+        if opt_out is not None and (not clear_opt_out or opt_out != own_opt_out):
+            msg = (
+                f"Quarry is opted out by {opt_out}; "
+                "use --scope project --clear-opt-out at its root"
             )
             raise ValueError(msg)
 
