@@ -57,6 +57,25 @@ def test_off_checkout_still_runs_session_setup(
     deploy_commands.assert_called_once_with({"cwd": str(tmp_path)})
 
 
+@pytest.mark.parametrize("event", sorted(set(_TARGETS) - {"session-setup"}))
+def test_off_checkout_answers_an_empty_object_without_running_the_handler(
+    event: str,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """An off checkout does nothing, yet still answers Claude Code with JSON."""
+    (tmp_path / ".git").mkdir()
+    monkeypatch.setattr(sys, "stdin", io.StringIO(f'{{"cwd": "{tmp_path}"}}'))
+    with (
+        patch("quarry.hook_dispatch.LoggingConfig.hook"),
+        patch(_TARGETS[event], return_value={"ran": True}) as handler,
+    ):
+        _hook_entry._HANDLERS[event]()  # pyright: ignore[reportPrivateUsage]
+    handler.assert_not_called()
+    assert capsys.readouterr().out.strip() == "{}"
+
+
 @pytest.mark.parametrize("event", sorted(_TARGETS))
 def test_a_raising_handler_answers_an_empty_object_and_does_not_raise(
     event: str,

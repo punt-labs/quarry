@@ -24,6 +24,9 @@ across `transform`, `index`, and `connector`).
 
 ### Fixed
 
+- hooks: a hook in a checkout where Quarry is off now answers `{}` instead of
+  writing nothing, so every `quarry-hook` invocation prints one JSON object.
+  The hook-integration tests now run their payloads in an enabled checkout.
 - install: `quarry install`, `quarry doctor` and `quarry uninstall` now remove
   the per-project `mcpServers.quarry` entries that older installers wrote into
   `~/.claude.json`, so Claude Code no longer lists quarry twice. A custom
