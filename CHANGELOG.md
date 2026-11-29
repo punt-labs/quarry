@@ -14,6 +14,8 @@ across `transform`, `index`, and `connector`).
 
 ## [Unreleased]
 
+## [4.0.1] - 2026-11-29
+
 ### Changed
 
 - tool: Bare `quarry enable` and `quarry disable` now default to personal

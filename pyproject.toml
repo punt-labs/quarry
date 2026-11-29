@@ -1,6 +1,6 @@
 [project]
 name = "punt-quarry"
-version = "4.0.0"
+version = "4.0.1"
 description = "Extract searchable knowledge from any document. Expose it to LLMs via MCP."
 readme = "README.md"
 requires-python = ">=3.13"
