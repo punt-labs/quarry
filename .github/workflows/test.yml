@@ -11,7 +11,18 @@ permissions:
 
 jobs:
   pytest:
+    strategy:
+      fail-fast: false
+      matrix:
+        # 3.14.0 is pinned beside the latest 3.14: its asyncio.shield reports a
+        # failure to the loop's exception handler (PL-1792), which later 3.14
+        # patch releases dropped, and the daemon runs on 3.14.0 in the field.
+        # setup-python has no 3.14.0 build, so uv installs that row's interpreter.
+        python-version: ["3.13", "3.14", "3.14.0"]
     runs-on: ubuntu-latest
+    env:
+      # uv would otherwise pick any interpreter that satisfies requires-python.
+      UV_PYTHON: ${{ matrix.python-version }}
     # The pytest step alone takes 9 minutes on a healthy runner (run
     # 42922109313), so a 10-minute cap left one minute for checkout, uv sync,
     # and the shellcheck apt install. On 2026-11-11 a slow apt mirror ate
@@ -25,20 +36,28 @@ jobs:
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
           enable-cache: true
+      # setup-python's manifest has no 3.14.0 build for the runner image, so the
+      # pinned row is provisioned by uv, whose builds include it; every row gets
+      # its interpreter from uv below.
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        if: matrix.python-version != '3.14.0'
         with:
-          python-version: "3.13"
+          python-version: ${{ matrix.python-version }}
+      - name: Install the interpreter uv will use
+        run: uv python install ${{ matrix.python-version }}
       - name: Install shellcheck
         run: sudo apt-get update -qq && sudo apt-get install -y -qq shellcheck
       - run: uv sync --frozen --extra dev
+      - name: Show the interpreter the tests run on
+        run: uv run python -VV
       - run: make coverage-ci
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: coverage-${{ github.sha }}
+          name: coverage-${{ github.sha }}-py${{ matrix.python-version }}
           path: coverage.xml
           if-no-files-found: error
       - uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && matrix.python-version == '3.13'
         with:
           files: coverage.xml
           fail_ci_if_not_token: false
@@ -61,17 +80,36 @@ jobs:
           python-version: "3.13"
       - run: make test-wheel
 
+  # The SessionEnd hook is bash that must work under macOS's bash 3.2, which the
+  # ubuntu pytest job (bash 5) cannot exercise; the tests run /bin/bash.
+  session-end-hook:
+    runs-on: macos-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+      - name: Show the bash the hook runs under
+        run: /bin/bash --version
+      - run: uv sync --frozen --extra dev
+      - run: make test-session-end-hook
+
   # Keep the required ruleset context and fail on any non-success dependency.
   test:
-    needs: [pytest, test-wheel]
+    needs: [pytest, test-wheel, session-end-hook]
     if: ${{ always() }}
     runs-on: ubuntu-latest
     timeout-minutes: 1
     steps:
-      - name: Require pytest and the installed-wheel matrix
+      - name: Require pytest, the installed-wheel matrix and the macOS hook tests
         env:
           PYTEST_RESULT: ${{ needs.pytest.result }}
           WHEEL_RESULT: ${{ needs.test-wheel.result }}
+          HOOK_RESULT: ${{ needs.session-end-hook.result }}
         run: |
-          printf 'pytest: %s\nwheel: %s\n' "$PYTEST_RESULT" "$WHEEL_RESULT"
-          [[ "$PYTEST_RESULT" == success && "$WHEEL_RESULT" == success ]]
+          printf 'pytest: %s\nwheel: %s\nhook: %s\n' "$PYTEST_RESULT" "$WHEEL_RESULT" "$HOOK_RESULT"
+          [[ "$PYTEST_RESULT" == success && "$WHEEL_RESULT" == success && "$HOOK_RESULT" == success ]]

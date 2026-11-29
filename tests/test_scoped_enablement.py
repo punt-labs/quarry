@@ -12,7 +12,7 @@ from quarry.enable import disable_project, enable_project
 from quarry.enable_report import EnableReport
 from quarry.enablement_state import Activation, Scope
 from quarry.mcp_server import mcp
-from tests.conftest import FakeRegistryClient
+from tests.fake_registry_client import FakeRegistryClient
 
 
 def _git(root: Path, *args: str) -> str:

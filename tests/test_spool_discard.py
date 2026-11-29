@@ -84,24 +84,6 @@ async def test_a_late_spool_that_wrote_a_record_has_it_removed(
     await _until_gone(record)
 
 
-async def test_a_late_spool_that_failed_or_was_cancelled_removes_nothing(
-    tmp_path: Path,
-) -> None:
-    record = tmp_path / "remember-4.json"
-    record.write_text("{}")
-    failed: asyncio.Future[Aborted] = asyncio.get_running_loop().create_future()
-    failed.set_exception(OSError("disk"))
-    cancelled: asyncio.Future[Aborted] = asyncio.get_running_loop().create_future()
-    cancelled.cancel()
-
-    discard = _discard()
-    discard.discard_late(failed)
-    discard.discard_late(cancelled)
-    await asyncio.sleep(0.05)
-
-    assert record.exists()
-
-
 async def test_a_removal_is_pending_until_it_ends_and_drain_waits_for_it(
     tmp_path: Path,
 ) -> None:

@@ -55,12 +55,8 @@ class SpoolDiscard:
         removal.add_done_callback(self._ended)
 
     def discard_late(self, spooling: asyncio.Future[Aborted]) -> None:
-        """Remove the record a late spool wrote, once it has."""
-        if (
-            not spooling.cancelled()
-            and spooling.exception() is None
-            and (path := spooling.result().path) is not None
-        ):
+        """Remove the record a late spool wrote, once it has; the spool succeeded."""
+        if (path := spooling.result().path) is not None:
             self.discard(path)
 
     async def drain(self, timeout: float) -> tuple[Path, ...]:

@@ -35,6 +35,25 @@ across `transform`, `index`, and `connector`).
   if Claude Code changes the file meanwhile, refused when another user owns it,
   and a failed write is reported with what was found. The doctor check warns
   while anything is left for you to look at.
+- captures: on macOS the SessionEnd hook no longer loses the session payload
+  when Claude Code leaves its end of the pipe open at teardown. The system
+  `/bin/bash` 3.2 discarded a timed read's partial input, so the transcript was
+  never captured. The hook now reads the payload byte by byte, with at least one
+  full second and at most three before it hands off. Errors from the background
+  `quarry-hook` job are appended to `~/.punt-labs/quarry/logs/session-end-hook.log`
+  with a timestamped exit line, instead of being discarded; a log directory or
+  file the hook creates is private to you. When that path cannot be used safely
+  (HOME is not absolute, the path is a symlink or not a regular file, or it
+  cannot be opened), the hook still hands off the payload and discards the job's
+  errors; it then prints a notice to its own stderr, which reaches you only if
+  Claude Code has not already closed that stream.
+- daemon: on CPython 3.14.0 a store or abort spool that failed after its waiter
+  was cancelled (a daemon shutdown during a failing ingest) was reported twice,
+  the second time unredacted. Both waits no longer use `asyncio.shield`, so each
+  failure is logged once, redacted. A late spool that was cancelled or failed
+  after its job stored is now logged instead of dropped silently. CI runs the
+  test suite on Python 3.13, 3.14 and 3.14.0, and the SessionEnd hook tests on
+  macOS.
 
 ## [4.0.0] - 2026-11-27
 

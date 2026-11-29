@@ -37,7 +37,7 @@ from quarry.hooks import (
 from quarry.refusal import RegistrationRefusedError
 from quarry.send_outcome import SendOutcome
 from quarry.sync_registry import SyncRegistry
-from tests.conftest import FakeRegistryClient
+from tests.fake_registry_client import FakeRegistryClient
 
 
 def _opt_in(project: Path) -> Path:

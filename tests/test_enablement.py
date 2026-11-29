@@ -26,7 +26,7 @@ from quarry.gitignore import CAPTURES_GITIGNORE_ENTRY, QuarryGitignore
 from quarry.guidance import REPO_IMPORT_LINE
 from quarry.home_paths import HomeUnresolvedError
 from quarry.skills_install import SkillsInstaller
-from tests.conftest import FakeRegistryClient
+from tests.fake_registry_client import FakeRegistryClient
 
 
 def test_enable_writes_guide_marker_and_import(tmp_path: Path) -> None:

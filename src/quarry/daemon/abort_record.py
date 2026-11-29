@@ -11,13 +11,13 @@ from quarry.daemon.abort_tally import AbortTerm
 from quarry.daemon.job_lifecycle import JobLifecycle
 
 if TYPE_CHECKING:
-    import asyncio
     from collections.abc import Callable, Sequence
     from pathlib import Path
 
     from quarry.daemon.abort_tally import AbortTally
     from quarry.daemon.queued_unit import QueuedUnit
     from quarry.daemon.spool_discard import SpoolDiscard
+    from quarry.daemon.spool_end import SpoolEnd
 
 logger = logging.getLogger(__name__)
 
@@ -103,7 +103,7 @@ class AbortRecord:
         elif term is AbortTerm.KEPT:
             self._drop(aborted.path)
 
-    def late(self, item: QueuedUnit, spooling: asyncio.Future[Aborted]) -> None:
+    def late(self, late: SpoolEnd) -> None:
         """Done callback: a spool the abort stopped waiting for has ended.
 
         A write that succeeded corrects the job's reason and its term together,
@@ -111,25 +111,11 @@ class AbortRecord:
         as not written; one that was cancelled is logged, and the job stays
         unfinished (its thread may still write).
         """
-        term = self._tally.term_of(item)
+        term = self._tally.term_of(late.item)
         if term is AbortTerm.KEPT:  # the job stored while the spool ran
-            self._discard.discard_late(spooling)
-        elif term is not AbortTerm.UNFINISHED:
-            return
-        elif spooling.cancelled():
-            item.log_cancelled("a late spool of")
-        elif (failure := spooling.exception()) is not None:
-            item.log_failure("a late spool of", failure)
-            outcome = AbortReason.NOT_WRITTEN
-            self._settle(item, outcome, f"{outcome.reason} (after the wait)")
-        else:
-            outcome = spooling.result()
-            self._settle(item, outcome, f"{outcome.reason} (after the wait)")
-            logger.info(
-                "abort: a %s job for %s finished spooling after the abort wait",
-                type(item.job).__name__,
-                item.job.collection,
-            )
+            late.for_stored(self._discard)
+        elif term is AbortTerm.UNFINISHED and (outcome := late.for_unfinished()):
+            self._settle(late.item, outcome, f"{outcome.reason} (after the wait)")
 
     def store_ended(self, item: QueuedUnit, observed: JobLifecycle.Observed) -> None:
         """Observer's listener: a store ended after the worker was cancelled.
