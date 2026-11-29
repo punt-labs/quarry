@@ -43,6 +43,20 @@ def test_the_table_covers_every_entry_point() -> None:
     assert set(_TARGETS) == set(_hook_entry._HANDLERS)  # pyright: ignore[reportPrivateUsage]
 
 
+def test_off_checkout_still_runs_session_setup(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (tmp_path / ".git").mkdir()
+    monkeypatch.setattr(sys, "stdin", io.StringIO(f'{{"cwd": "{tmp_path}"}}'))
+    monkeypatch.setattr(sys, "argv", ["quarry-hook", "session-setup"])
+    with (
+        patch("quarry.hook_dispatch.LoggingConfig.hook"),
+        patch(_TARGETS["session-setup"], return_value={}) as deploy_commands,
+    ):
+        _hook_entry.main()
+    deploy_commands.assert_called_once_with({"cwd": str(tmp_path)})
+
+
 @pytest.mark.parametrize("event", sorted(_TARGETS))
 def test_a_raising_handler_answers_an_empty_object_and_does_not_raise(
     event: str,

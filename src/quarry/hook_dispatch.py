@@ -6,7 +6,7 @@ import json
 import logging
 import sys
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, final
 
 from quarry._hook_trace import HookPayload, HookTrace, MalformedHookPayloadError
 from quarry._stdlib import read_hook_stdin
@@ -20,28 +20,37 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 
-def run_hook(handler: Callable[[dict[str, object]], dict[str, object]]) -> None:
-    """Read stdin JSON, call *handler*, write stdout JSON.  Fail-open.
+@final
+class HookDispatch:
+    """Read and dispatch a hook payload without interrupting the session."""
 
-    Hook diagnostics use the shared durable file, never the JSON stdout stream.
-    """
-    try:
-        payload = HookPayload.parse(read_hook_stdin())
-        if not _hook_enabled(payload):
-            return
-        LoggingConfig.hook()
-        reply = json.dumps(handler(payload))
-    except (MalformedHookPayloadError, UnicodeDecodeError):
-        HookTrace.reject()
-        reply = "{}"
-    except Exception as exc:
-        if isinstance(exc, HomeUnresolvedError):
-            raise  # one clean line from the entry point, never a traceback
-        logger.error("Hook dispatch failed (fail-open, %s)", type(exc).__name__)
-        reply = "{}"
-    sys.stdout.write(reply + "\n")
+    @staticmethod
+    def run(
+        handler: Callable[[dict[str, object]], dict[str, object]],
+        *,
+        requires_activation: bool = True,
+    ) -> None:
+        """Read stdin JSON, call the handler, then write stdout JSON. Fail-open."""
+        try:
+            payload = HookPayload.parse(read_hook_stdin())
+            if requires_activation and not HookDispatch._enabled(payload):
+                return
+            LoggingConfig.hook()
+            reply = json.dumps(handler(payload))
+        except (MalformedHookPayloadError, UnicodeDecodeError):
+            HookTrace.reject()
+            reply = "{}"
+        except Exception as exc:
+            if isinstance(exc, HomeUnresolvedError):
+                raise  # one clean line from the entry point, never a traceback
+            logger.error("Hook dispatch failed (fail-open, %s)", type(exc).__name__)
+            reply = "{}"
+        sys.stdout.write(reply + "\n")
+
+    @staticmethod
+    def _enabled(payload: dict[str, object]) -> bool:
+        cwd = HookPayload.as_dir(payload.get("cwd"))
+        return not cwd or Activation.governing(Path(cwd)).enabled
 
 
-def _hook_enabled(payload: dict[str, object]) -> bool:
-    cwd = HookPayload.as_dir(payload.get("cwd"))
-    return not cwd or Activation.governing(Path(cwd)).enabled
+run_hook = HookDispatch.run

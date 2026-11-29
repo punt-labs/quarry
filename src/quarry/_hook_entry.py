@@ -41,7 +41,7 @@ def main() -> None:
 def _session_setup() -> None:
     from quarry._stdlib import handle_session_setup  # noqa: PLC0415
 
-    run_hook(handle_session_setup)
+    run_hook(handle_session_setup, requires_activation=False)
 
 
 def _session_start() -> None:
