@@ -6673,7 +6673,7 @@
     "encapsulation_ratio": 1.0,
     "avg_params": 2.0,
     "max_complexity": 7.0,
-    "avg_complexity": 3.33,
+    "avg_complexity": 3.67,
     "module_size": 43.0,
     "classes_per_module": 1.0,
     "class_to_func_ratio": 1.0,
