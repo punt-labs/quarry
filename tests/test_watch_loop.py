@@ -1560,6 +1560,35 @@ def test_request_scan_skips_a_registered_temp_root(tmp_path: Path) -> None:
     asyncio.run(_run())
 
 
+def test_request_scan_follows_a_registered_root_replaced_by_a_symlink(
+    tmp_path: Path,
+) -> None:
+    async def _run() -> None:
+        queue = _RecordingQueue()
+        ctx, root = _build(tmp_path, queue=queue)
+        loop = WatchLoop(ctx, source=_FakeSource())
+        await loop.start()
+        try:
+            queue.submitted.clear()
+            moved = root.with_name("moved")
+            root.rename(moved)
+            root.symlink_to(moved, target_is_directory=True)
+
+            umbrella = ctx.tasks.begin("sync")
+            await loop.request_scan(umbrella)
+            assert umbrella.status == "completed"
+            scans = queue.jobs(CollectionSyncJob)
+            assert len(scans) == 1
+            scan = scans[0]
+            assert isinstance(scan, CollectionSyncJob)
+            assert scan.resolved_root == moved.resolve()
+            assert not scan.automatic
+        finally:
+            await loop.stop()
+
+    asyncio.run(_run())
+
+
 def test_request_scan_skips_an_unresolvable_root(tmp_path: Path) -> None:
     """A registration whose resolve() raises (ELOOP) is skipped, not fatal.
 

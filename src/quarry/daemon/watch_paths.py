@@ -135,11 +135,10 @@ class WatchPaths:
             automatic=automatic,
         )
         current = dict(roster.registrations(database))
-        for key, resolved in plans.items():
-            if (
-                resolved is not None
-                and current.get(key.collection) == resolved.directory
-            ):
+        for collection, root in registrations:
+            key = RouteKey(database, collection)
+            resolved = plans[key]
+            if resolved is not None and current.get(collection) == root:
                 sweep.add(key, resolved.scan_request())
         return sweep
 
