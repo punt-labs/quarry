@@ -619,6 +619,16 @@ def _files(root: Path) -> set[str]:
     }
 
 
+def test_local_purge_refuses_before_disabling_shared_checkout(tmp_path: Path) -> None:
+    client = FakeRegistryClient()
+    enable_project(tmp_path, client, scope=Scope.PROJECT)
+    with pytest.raises(ValueError, match="cannot purge a shared registration"):
+        disable_project(tmp_path, client, keep_data=False)
+    assert EnabledMarker(tmp_path).is_present()
+    assert not Scope.LOCAL.file(tmp_path, "disabled").is_regular_file()
+    assert not client.deregistered and not client.deleted
+
+
 class TestDisableNeverEnabledLeavesNoTrace:
     """A disable with nothing to remove must not create the CLAUDE.md lock file."""
 

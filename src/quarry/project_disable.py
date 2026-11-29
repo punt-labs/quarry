@@ -99,14 +99,15 @@ class _DisableOrchestrator:
 
     def run(self, scope: Scope, *, opt_out: bool) -> DisableResult:
         """Drive the ordered steps and assemble the result."""
-        claudemd, permissions = ScopedEnablement(self._directory, scope).disable(
-            opt_out=opt_out
-        )
-        activation = Activation.at(self._directory)
         shared_guide = (
             scope is Scope.LOCAL
             and Scope.PROJECT.file(self._directory, "enabled").is_regular_file()
         )
+        self._validate_purge(shared=shared_guide)
+        claudemd, permissions = ScopedEnablement(self._directory, scope).disable(
+            opt_out=opt_out
+        )
+        activation = Activation.at(self._directory)
         markers = (
             MarkerSearch(self._directory, self._parent).markers()
             if self._parent
@@ -136,6 +137,13 @@ class _DisableOrchestrator:
             scope=scope,
             registration_kept=registration_kept,
         )
+
+    def _validate_purge(self, *, shared: bool) -> None:
+        if shared and not self._keep_data and self._covering is not None:
+            msg = (
+                "Local disable cannot purge a shared registration; use --scope project"
+            )
+            raise ValueError(msg)
 
     def _deregister_covering(self) -> int:
         """Deregister the covering collection via the daemon; return removed row count.
