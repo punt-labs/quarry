@@ -30,23 +30,21 @@ class HookDispatch:
         *,
         requires_activation: bool = True,
     ) -> None:
-        """Read stdin JSON, call the handler, then write stdout JSON. Fail-open.
-
-        Every path writes one JSON object: an off checkout, a rejected payload
-        and a failed handler all answer ``{}``.
-        """
-        reply = "{}"
+        """Read stdin JSON, call the handler, then write stdout JSON. Fail-open."""
         try:
             payload = HookPayload.parse(read_hook_stdin())
-            if not requires_activation or HookDispatch._enabled(payload):
-                LoggingConfig.hook()
-                reply = json.dumps(handler(payload))
+            if requires_activation and not HookDispatch._enabled(payload):
+                return
+            LoggingConfig.hook()
+            reply = json.dumps(handler(payload))
         except (MalformedHookPayloadError, UnicodeDecodeError):
             HookTrace.reject()
+            reply = "{}"
         except Exception as exc:
             if isinstance(exc, HomeUnresolvedError):
                 raise  # one clean line from the entry point, never a traceback
             logger.error("Hook dispatch failed (fail-open, %s)", type(exc).__name__)
+            reply = "{}"
         sys.stdout.write(reply + "\n")
 
     @staticmethod
