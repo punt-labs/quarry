@@ -44,7 +44,7 @@ class SyncCli:
 
     def _status(self) -> None:
         """Show database status: documents, chunks, storage, model info."""
-        status = CheckoutStatus(self._p.client().status().model_dump())
+        status = CheckoutStatus(self._p.client().status())
         self._p.emit(status.json_data(), status.render())
         _logger.info("CLI operation status succeeded")
 

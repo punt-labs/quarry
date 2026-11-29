@@ -310,7 +310,7 @@ class McpTools:
             Input refusals, daemon errors, and unexpected failures return
             Error: ... text. Connection failures include recovery guidance.
         """
-        return CheckoutStatus(self._connect().status().model_dump()).render()
+        return CheckoutStatus(self._connect().status()).render()
 
     @ToolGuard.wrap
     def insights(self) -> str:

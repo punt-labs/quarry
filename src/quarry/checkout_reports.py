@@ -9,8 +9,7 @@ from quarry.enablement_state import Activation
 from quarry.reports import InsightsReport, StatusReport
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
-    from typing import Any
+    from quarry.api.meta import StatusResponse
 
 __all__ = ["CheckoutStatus", "InsightsReport"]
 
@@ -21,20 +20,20 @@ class CheckoutStatus:
 
     __slots__ = ("_data", "_enablement")
 
-    _data: Mapping[str, Any]
+    _data: StatusResponse
     _enablement: str
 
-    def __new__(cls, data: Mapping[str, Any]) -> Self:
+    def __new__(cls, data: StatusResponse) -> Self:
         """Read the current effective marker once for both output formats."""
         self = super().__new__(cls)
         self._data = data
         self._enablement = Activation.governing(Path.cwd()).describe()
         return self
 
-    def json_data(self) -> dict[str, Any]:
+    def json_data(self) -> dict[str, object]:
         """Add the same effective-state message to the structured response."""
-        return {**self._data, "enablement": self._enablement}
+        return {**self._data.model_dump(), "enablement": self._enablement}
 
     def render(self) -> str:
         """Render the database and checkout status together."""
-        return f"{StatusReport(self._data).render()}\n{self._enablement}"
+        return f"{StatusReport(self._data.model_dump()).render()}\n{self._enablement}"
