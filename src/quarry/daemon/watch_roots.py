@@ -5,7 +5,7 @@ from __future__ import annotations
 import os
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Self, final
 
 from quarry.daemon.scan_sweep import ScanSweep
 from quarry.enablement_state import Activation
@@ -59,12 +59,26 @@ class WatchRoots:
         return ScanSweep.Request(self.directory, self.automatic)
 
 
-@dataclass(frozen=True, slots=True)
+@final
 class ScheduledWatch:
     """The observer handles backing one registration's watch roots."""
 
-    roots: WatchRoots
-    handles: tuple[object | None, ...]
+    __slots__ = ("_handles", "_roots")
+
+    _roots: WatchRoots
+    _handles: tuple[object | None, ...]
+
+    def __new__(cls, roots: WatchRoots, handles: tuple[object | None, ...]) -> Self:
+        """Own the handles for one registration."""
+        self = super().__new__(cls)
+        self._roots = roots
+        self._handles = handles
+        return self
+
+    @property
+    def roots(self) -> WatchRoots:
+        """Return the trees this watch represents."""
+        return self._roots
 
     @classmethod
     def schedule(
@@ -80,9 +94,9 @@ class ScheduledWatch:
 
     def unschedule(self, source: FsEventSource) -> None:
         """Release the registration's observer handles."""
-        for handle in self.handles:
+        for handle in self._handles:
             source.unschedule(handle)
 
     def alive(self, source: FsEventSource) -> bool:
         """Report whether every tree is observed rather than scan-only."""
-        return all(map(source.is_alive, self.handles))
+        return all(map(source.is_alive, self._handles))
