@@ -43,23 +43,22 @@ from __future__ import annotations
 
 import logging
 import platform
-from pathlib import Path
-from typing import TYPE_CHECKING, Self, cast, final
+from typing import TYPE_CHECKING, Self, final
 
-from watchdog.events import FileMovedEvent, FileSystemEvent, FileSystemEventHandler
 from watchdog.observers import Observer
 from watchdog.observers.polling import PollingObserver
 from watchdog.utils import UnsupportedLibcError
 
-from quarry.daemon.fs_events import FsEvent
-from quarry.ingestion.pipeline import SUPPORTED_EXTENSIONS
+from quarry.daemon.watch_subscriptions import WatchSubscriptions
 from quarry.sync_discovery import FileDiscovery
 
 if TYPE_CHECKING:
     from collections.abc import Callable
+    from pathlib import Path
 
-    from watchdog.observers.api import BaseObserver, ObservedWatch
+    from watchdog.observers.api import BaseObserver
 
+    from quarry.daemon.fs_events import FsEvent
     from quarry.daemon.inotify_prune_chain import (
         PrunedInotifyObserver as _PrunedInotifyObserverType,
     )
@@ -99,53 +98,6 @@ else:
 
 
 @final
-class _WatchdogHandler(FileSystemEventHandler):
-    """Translate watchdog events into :class:`FsEvent` and forward them.
-
-    A rename arrives as a ``FileMovedEvent``; it is delivered as a deletion of
-    the source path and a modify of the destination path so the debouncer routes
-    each half correctly.  Directory events are ignored — the loop indexes files,
-    and directory-level pruning (Linux) or the post-debounce filter (elsewhere)
-    already decides what is watched at all.
-    """
-
-    __slots__ = ("_on_event",)
-
-    _on_event: Callable[[FsEvent], None]
-
-    def __new__(cls, on_event: Callable[[FsEvent], None]) -> Self:
-        self = super().__new__(cls)
-        self._on_event = on_event
-        return self
-
-    def on_any_event(self, event: FileSystemEvent) -> None:
-        """Forward one file event; never propagate into the observer thread."""
-        if event.is_directory:
-            return
-        try:
-            if isinstance(event, FileMovedEvent):
-                self._emit(event.src_path, deleted=True)
-                self._emit(event.dest_path, deleted=False)
-            elif event.event_type == "deleted":
-                self._emit(event.src_path, deleted=True)
-            elif event.event_type in {"created", "modified"}:
-                self._emit(event.src_path, deleted=False)
-        except Exception:
-            logger.exception("watch: event handler failed for %r", event)
-
-    def _emit(self, raw_path: str | bytes, *, deleted: bool) -> None:
-        """Forward a supported-suffix path as an :class:`FsEvent` (cheap pre-filter).
-
-        Filtering by suffix here, on the observer thread, keeps unsupported-file
-        churn out of the debouncer; the authoritative resolve/ignore filter runs
-        post-debounce in the submitter.
-        """
-        path = Path(raw_path.decode() if isinstance(raw_path, bytes) else raw_path)
-        if path.suffix.lower() in SUPPORTED_EXTENSIONS:
-            self._on_event(FsEvent(path, deleted=deleted))
-
-
-@final
 class WatchdogSource:
     """One watchdog observer thread behind the :class:`FsEventSource` Protocol.
 
@@ -154,9 +106,10 @@ class WatchdogSource:
     watcher is unavailable).
     """
 
-    __slots__ = ("_observer",)
+    __slots__ = ("_observer", "_subscriptions")
 
     _observer: BaseObserver
+    _subscriptions: WatchSubscriptions
 
     def __new__(
         cls, *, use_polling: bool = False, poll_interval_s: float = 2.0
@@ -177,6 +130,7 @@ class WatchdogSource:
         )
         observer.start()
         self._observer = observer
+        self._subscriptions = WatchSubscriptions(observer)
         return self
 
     @staticmethod
@@ -237,17 +191,14 @@ class WatchdogSource:
             logger.info("watch: refusing scratch/unresolvable root %s", root)
             return None
         try:
-            return self._observer.schedule(
-                _WatchdogHandler(on_event), str(root), recursive=True
-            )
+            return self._subscriptions.schedule(root, on_event)
         except OSError as exc:
             logger.warning("watch: cannot watch %s (%s); relying on scans", root, exc)
             return None
 
     def unschedule(self, handle: object | None) -> None:
         """Stop watching the tree associated with *handle* (a no-op if ``None``)."""
-        if handle is not None:
-            self._observer.unschedule(cast("ObservedWatch", handle))
+        self._subscriptions.unschedule(handle)
 
     def is_alive(self, handle: object | None) -> bool:
         """Whether *handle*'s background emitter thread is still running.
@@ -280,13 +231,7 @@ class WatchdogSource:
         create a real set-changed-during-iteration race; do not do that
         without adding locking here first.
         """
-        if handle is None:
-            return False
-        watch = cast("ObservedWatch", handle)
-        return any(
-            emitter.watch == watch and emitter.is_alive()
-            for emitter in self._observer.emitters
-        )
+        return self._subscriptions.is_alive(handle)
 
     def stop(self) -> None:
         """Stop the observer and join its thread under a bounded timeout."""
