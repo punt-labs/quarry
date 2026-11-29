@@ -22,10 +22,11 @@ from quarry.mcp_guard import ToolGuard
 class CheckoutMcpServer(MCPServer[None]):
     """Do not dispatch data tools in a dormant checkout."""
 
+    # The SDK's Context request type varies by transport; forward it unchanged.
     async def call_tool(
         self,
         name: str,
-        arguments: dict[str, Any],
+        arguments: dict[str, object],
         context: Context[None, Any] | None = None,
     ) -> CallToolResult | InputRequiredResult:
         """Keep management tools available while background enablement is off."""
