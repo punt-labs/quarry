@@ -16,9 +16,9 @@ across `transform`, `index`, and `connector`).
 
 ### Changed
 
-- tool: Bare `quarry enable` and `quarry disable` now default to personal
-  scope. Team scripts must pass `--scope project` to change shared activation,
-  guidance, and grants. Effective markers control
+- **Breaking (PL-1764):** tool: Bare `quarry enable` and `quarry disable` now
+  default to personal scope. Team scripts must pass `--scope project` to change
+  shared activation, guidance, and grants. Effective markers control
   background activity; disable keeps indexed data and capture settings.
   `quarry init` seeds capture configuration without enabling Quarry.
 
