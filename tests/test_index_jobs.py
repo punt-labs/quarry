@@ -238,6 +238,32 @@ def test_automatic_scan_preserves_disabled_child(
     asyncio.run(_run())
 
 
+def test_automatic_scan_preserves_disabled_child_symlink(tmp_path: Path) -> None:
+    async def _run() -> None:
+        db, settings, root = _fixture(tmp_path)
+        child = root / "child"
+        child.mkdir()
+        target = root / "target.md"
+        target.write_text("linked across a disabled boundary later")
+        (child / "link.md").symlink_to(target)
+        scan = CollectionSyncJob(db, settings, "col", root, automatic=True)
+        await scan.run(_dummy_ctx(), TaskState(task_id="before", kind="sync"))
+        assert _docs(db) == {"child/link.md", "target.md"}
+
+        disabled = child / ".punt-labs/local/quarry/disabled"
+        disabled.parent.mkdir(parents=True)
+        disabled.touch()
+        target.unlink()
+        await scan.run(_dummy_ctx(), TaskState(task_id="disabled", kind="sync"))
+        assert _docs(db) == {"child/link.md"}
+
+        disabled.unlink()
+        await scan.run(_dummy_ctx(), TaskState(task_id="reactivated", kind="sync"))
+        assert _docs(db) == set()
+
+    asyncio.run(_run())
+
+
 def test_scan_indexes_only_enabled_child_under_disabled_parent(tmp_path: Path) -> None:
     async def _run() -> None:
         db, settings, root = _fixture(tmp_path)

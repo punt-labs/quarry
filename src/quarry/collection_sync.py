@@ -123,6 +123,6 @@ def _planned_deletions(
 ) -> list[str]:
     if not plan.deletions_safe:
         return []
-    return DeleteReconciler(ctx.db, ctx.collection).to_delete(
+    return DeleteReconciler(ctx.db, ctx.collection, root=ctx.resolved).to_delete(
         plan.to_delete, registry_tracked=plan.registry_tracked, permits=permits
     )

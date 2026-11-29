@@ -22,16 +22,18 @@ class DeleteReconciler:
     PY-OO-7 pattern): the registry-delta path and the LanceDB-vs-disk path.
     """
 
-    __slots__ = ("_collection", "_db")
+    __slots__ = ("_collection", "_db", "_root")
 
     _db: LanceDB
     _collection: str
+    _root: Path | None
 
-    def __new__(cls, db: LanceDB, collection: str) -> Self:
+    def __new__(cls, db: LanceDB, collection: str, *, root: Path | None = None) -> Self:
         """Bind document-deletion decisions to a database and collection."""
         self = super().__new__(cls)
         self._db = db
         self._collection = collection
+        self._root = root
         return self
 
     def to_delete(
@@ -60,11 +62,10 @@ class DeleteReconciler:
         reconciles the ACTUAL stored documents against disk; in steady state it
         matches the registry-derived set, so it only ever prunes genuine orphans.
 
-        Gate on the stored absolute ``document_path``, NOT ``resolved /
-        document_name``: ``document_name`` is only resolved-relative for
-        sync-ingested docs — the pipeline default and captures store the basename,
-        so reconstructing the path would mislocate a nested doc and prune it while
-        live. Prune ONLY on definite absence (``FileNotFoundError`` /
+        Check absence at the stored absolute ``document_path``, not at the reconstructed
+        path: non-sync documents may only store the basename. For activation filtering,
+        also check the lexical sync path, which can own a symlink whose stored target
+        is elsewhere. Prune ONLY on definite absence (``FileNotFoundError`` /
         ``NotADirectoryError``); anything unprovable is KEPT (fail-safe) and
         retried next sync — one document's error never aborts the scan.
 
@@ -77,14 +78,27 @@ class DeleteReconciler:
         stale: list[str] = []
         for doc in ChunkCatalog(self._db).list_documents(self._collection):
             path = str(doc["document_path"])
+            name = str(doc["document_name"])
             if not Path(path).is_absolute() or (
-                permits is not None and not permits(Path(path))
+                permits is not None
+                and not self._permits(Path(path), Path(name), permits)
             ):
                 continue
             try:
                 os.lstat(path)  # succeeds → present
             except (FileNotFoundError, NotADirectoryError):
-                stale.append(str(doc["document_name"]))  # definite absence → prune
+                stale.append(name)  # definite absence → prune
             except OSError:  # unreadable / IO error → cannot prove absence → keep
                 continue
         return stale
+
+    def _permits(
+        self, stored_path: Path, name: Path, permits: Callable[[Path], bool]
+    ) -> bool:
+        """Check the stored target and the sync document's lexical owner."""
+        return permits(stored_path) and (
+            self._root is None
+            or name.is_absolute()
+            or ".." in name.parts
+            or permits(self._root / name)
+        )
