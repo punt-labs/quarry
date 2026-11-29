@@ -65,11 +65,11 @@ class ProjectCli:
         )
 
     @staticmethod
-    def _purge_directory(directory: Path) -> Path:
-        if directory != Path():
+    def _disable_directory(directory: Path | None, *, purge: bool) -> Path:
+        if directory is not None:
             return directory
         state = Activation.governing(Path.cwd())
-        return state.root if state.enabled else directory
+        return state.root if state.enabled or not purge else Path()
 
     def _enable(
         self,
@@ -115,8 +115,9 @@ class ProjectCli:
     def _disable(
         self,
         directory: Annotated[
-            Path, typer.Argument(help="Project directory to disable (default: cwd)")
-        ] = Path(),
+            Path | None,
+            typer.Argument(help="Project directory to disable (default: cwd)"),
+        ] = None,
         *,
         keep_data: Annotated[
             bool, typer.Option("--keep-data", help="Keep indexed data (the default)")
@@ -147,7 +148,7 @@ class ProjectCli:
             msg = "--purge and --keep-data cannot be combined"
             raise ValueError(msg)
         result = disable_project(
-            (self._purge_directory if purge else self._directory)(directory),
+            self._disable_directory(directory, purge=purge),
             self._p.client(),
             keep_data=not purge,
             scope=scope,

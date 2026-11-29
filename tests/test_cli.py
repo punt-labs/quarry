@@ -452,8 +452,9 @@ def test_implicit_purge_does_not_target_covering_opted_out_parent(
     assert opt_out.exists()
 
 
-def test_implicit_purge_targets_enabled_checkout_from_subdirectory(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize("directory", [[], ["."]], ids=["implicit", "explicit-dot"])
+def test_purge_targets_enabled_checkout_only_when_directory_is_implicit(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, directory: list[str]
 ) -> None:
     child = tmp_path / "child"
     child.mkdir()
@@ -473,8 +474,13 @@ def test_implicit_purge_targets_enabled_checkout_from_subdirectory(
     )
     monkeypatch.chdir(child)
     with patch.object(TargetResolver, "connect", return_value=client):
-        result = runner.invoke(app, ["disable", "--purge"])
+        result = runner.invoke(app, ["disable", "--purge", *directory])
     assert result.exit_code == 0, result.output
+    if directory:
+        client.deregister.assert_not_called()
+        client.delete_collection.assert_not_called()
+        assert marker.exists()
+        return
     client.deregister.assert_called_once()
     assert client.deregister.call_args.args[0].collection == "parent"
     assert not client.deregister.call_args.args[0].keep_data
