@@ -69,7 +69,7 @@ class Activation:
 
     @staticmethod
     def opt_out(directory: Path) -> Path | None:
-        """An opt-out applies throughout the checkout, not across nested Git roots."""
+        """Find an opt-out in the owning checkout without crossing a Git root."""
         for root in (directory, *directory.parents):
             marker = Scope.PROJECT.file(root, "opt-out")
             if marker.is_regular_file():
