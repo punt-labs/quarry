@@ -341,7 +341,7 @@ def confined_config_reads(
         assert inside, f"config read outside the test sandbox: {directory}"
         return real(directory)
 
-    monkeypatch.setattr("quarry.governing_marker.load_hook_config", guarded)
+    monkeypatch.setattr("quarry.session_marker_policy.load_hook_config", guarded)
     return seen
 
 

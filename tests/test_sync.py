@@ -22,11 +22,12 @@ from quarry.db.storage import get_db
 from quarry.ingestion.pipeline import plan_file_chunks
 from quarry.ingestion.progressive import FlushCheckpoint, ProgressiveIndexer
 from quarry.models import PageContent, PageType
-from quarry.sync import SyncContext, _delete_documents, _refresh_files, sync_collection
+from quarry.sync import SyncContext, sync_collection
 from quarry.sync_discovery import FileDiscovery
 from quarry.sync_file_store import FileRecord
 from quarry.sync_ingest import CollectionIngestor
 from quarry.sync_messages import FileMeta
+from quarry.sync_mutations import SyncMutations
 from quarry.sync_planner import SyncPlanner
 from quarry.sync_registry import SyncRegistry
 from quarry.sync_resume import HASH_UNKNOWN, ResumePolicy
@@ -2145,7 +2146,7 @@ class TestPerFileFailuresFailClosed:
         conn = SyncRegistry(tmp_path / "registry.db")
         lines: list[str] = []
         with caplog.at_level(logging.WARNING, logger="quarry.sync"):
-            refreshed, failed, errors = _refresh_files(
+            refreshed, failed, errors = SyncMutations.refresh_files(
                 [(tmp_path / "gone.txt", "hash")], self._ctx(tmp_path, conn, lines)
             )
         conn.close()
@@ -2167,7 +2168,7 @@ class TestPerFileFailuresFailClosed:
             patch.object(ChunkStore, "delete_document", boom),
             caplog.at_level(logging.ERROR, logger="quarry.sync"),
         ):
-            deleted, failed, errors = _delete_documents(
+            deleted, failed, errors = SyncMutations.delete_documents(
                 ["doc.md"], self._ctx(tmp_path, conn, lines)
             )
         conn.close()

@@ -101,7 +101,7 @@ class WatchSubmitter:
             # threshold every debounce window; an immediate finalize each time
             # would storm optimize+FTS and defeat the CPU envelope. Coalesce it
             # per database exactly like the delta path below.
-            self.submit_scan_job(batch.key, root)
+            self.submit_scan_job(batch.key, ScanSweep.Request(root, automatic=True))
             self._request_finalize(batch.key, db, settings)
             return
         outcome = self._deltas.submit(batch, db, settings, root)
@@ -129,14 +129,14 @@ class WatchSubmitter:
         several collections must use the sweep instead.
         """
         sweep = self.sweep()
-        sweep.add(key, root)
+        sweep.add(key, ScanSweep.Request(root, automatic=True))
         return sweep.finish()
 
-    def submit_scan_job(self, key: RouteKey, root: Path) -> TaskState:
+    def submit_scan_job(self, key: RouteKey, request: ScanSweep.Request) -> TaskState:
         """Submit the bulk re-scan/index job for *key*; return its task state."""
         db = self._roster.database_of(key.database)
         settings = self._roster.settings_of(key.database)
-        scan = CollectionSyncJob(db, settings, key.collection, root)
+        scan = CollectionSyncJob(db, settings, key.collection, *request)
         return self._submit_tracked(key, scan, "sync")
 
     def submit_finalize_job(self, key: RouteKey) -> TaskState:

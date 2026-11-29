@@ -15,17 +15,22 @@ from unittest.mock import patch
 import pytest
 
 from quarry._stdlib import load_hook_config
+from quarry.api import RegisterRequest
 from quarry.claude_permissions import QUARRY_RULES
+from quarry.client import QuarryClient
 from quarry.disable_report import DisableReport
 from quarry.enable import DisableResult, EnableResult, disable_project, enable_project
 from quarry.enabled_marker import EnabledMarker
+from quarry.enablement_state import Scope
 from quarry.gitignore import CAPTURES_GITIGNORE_ENTRY
-from quarry.guidance import REPO_IMPORT_LINE
 from quarry.marker_search import MarkerSearch
 from quarry.project_config import ProjectConfig
 from tests.fake_registry_client import FakeRegistryClient
+from tests.inproc_daemon import InProcessDaemon
 
 pytestmark = pytest.mark.usefixtures("confined_config_reads")
+
+LOCAL_IMPORT_LINE = "@.punt-labs/local/quarry/CLAUDE.md"
 
 _NO_ETHOS = "quarry.home_paths.QuarryHome.ethos_identities"
 
@@ -61,6 +66,56 @@ class TestT2EnableIdempotent:
         assert client.registered == []
 
 
+@pytest.mark.parametrize("scope", list(Scope))
+def test_rejected_registration_does_not_publish_activation(
+    tmp_path: Path, scope: Scope
+) -> None:
+    client = FakeRegistryClient()
+    with (
+        patch.object(
+            FakeRegistryClient, "register", side_effect=ValueError("rejected")
+        ),
+        pytest.raises(ValueError, match="rejected"),
+    ):
+        enable_project(tmp_path, client, scope=scope)
+    assert not EnabledMarker(tmp_path, scope).is_present()
+    assert (tmp_path / scope.host).exists()
+    assert (tmp_path / ".claude" / scope.settings).exists()
+
+
+def test_enable_does_not_publish_after_daemon_task_refusal(
+    tmp_path: Path, asgi_daemon: QuarryClient
+) -> None:
+    project = tmp_path / "project"
+    project.mkdir()
+    with pytest.raises(ValueError, match="collection name may only hold"):
+        enable_project(project, asgi_daemon, collection_override="invalid collection")
+    assert not EnabledMarker(project, Scope.LOCAL).is_present()
+    assert asgi_daemon.list_registrations().registrations == []
+
+
+def test_failed_local_setup_leaves_child_registration(tmp_path: Path) -> None:
+    project = tmp_path / "parent"
+    child = project / "child"
+    child.mkdir(parents=True)
+    guide = Scope.PROJECT.file(project, "CLAUDE.md").path
+    guide.parent.mkdir(parents=True)
+    guide.symlink_to(tmp_path / "unowned-guide")
+    daemon = InProcessDaemon(tmp_path / "data")
+    with daemon.client() as client:
+        assert client.await_task(
+            client.register(
+                RegisterRequest(directory=str(child), collection="child")
+            ).task_id
+        ).is_completed
+        with pytest.raises(ValueError, match="not a regular file"):
+            enable_project(project, client, scope=Scope.PROJECT)
+        assert [r.collection for r in client.list_registrations().registrations] == [
+            "child"
+        ]
+    assert not EnabledMarker(project).is_present()
+
+
 class TestT3EnableCoveredChild:
     """A directory under a registered parent reuses the parent's collection."""
 
@@ -91,9 +146,9 @@ class TestT3EnableCoveredChild:
             result = enable_project(child, client)
 
         config = child / ".punt-labs" / "quarry" / "config.md"
-        assert config.is_file()
-        assert result.config_path == str(config)
-        assert EnabledMarker(child).is_present()
+        assert not config.exists()
+        assert result.config_path == ""
+        assert EnabledMarker(child, Scope.LOCAL).is_present()
 
     def test_second_run_changes_nothing(self, tmp_path: Path) -> None:
         _, child, client = self._covered(tmp_path)
@@ -117,16 +172,16 @@ class TestT3EnableCoveredChild:
         conn.register_directory(parent, "project")
         conn.close()
 
-        before = SyncDiagnostics.enable_status(registry_path, str(child))
+        before = SyncDiagnostics.enable_status(str(child))
         with patch(_NO_ETHOS, return_value=tmp_path / "no-ethos"):
             enable_project(child, client)
-        after = SyncDiagnostics.enable_status(registry_path, str(child))
+        after = SyncDiagnostics.enable_status(str(child))
 
         assert before.passed is False
-        assert "run 'quarry enable'" in before.message
+        assert "no enabled marker" in before.message
         assert after.passed is True
         assert "quarry enable" not in after.message
-        assert str(parent) in after.message
+        assert str(child / ".punt-labs/local/quarry/enabled") in after.message
 
 
 def _tree_snapshot(root: Path) -> dict[str, bytes]:
@@ -257,7 +312,7 @@ class TestT5EnableCreatesConfig:
         client = FakeRegistryClient()
 
         with patch(_NO_ETHOS, return_value=tmp_path / "no-ethos"):
-            result = enable_project(project, client)
+            result = enable_project(project, client, scope=Scope.PROJECT)
 
         config_path = project / ".punt-labs" / "quarry" / "config.md"
         assert config_path.exists()
@@ -287,6 +342,25 @@ class TestEnableRefreshesVendoredEthosTree:
 
     _V1_BLOCK = "\nsession_context: |\n  ## Memory\n  \n  old guide\n"
 
+    def test_local_enable_bootstraps_only_global_identities(
+        self, unpinned_root: Path
+    ) -> None:
+        global_identities = unpinned_root / "global-identities"
+        global_identities.mkdir()
+        (global_identities / "claude.yaml").write_text("agent: claude\n")
+        vendored = unpinned_root / ".punt-labs/ethos/identities/claude.ext"
+        vendored.mkdir(parents=True)
+        original = f"memory_collection: memory-claude\n{self._V1_BLOCK}"
+        (vendored / "quarry.yaml").write_text(original)
+
+        with patch(_NO_ETHOS, return_value=global_identities):
+            result = enable_project(unpinned_root, FakeRegistryClient())
+
+        assert result.ethos.created == ["claude"]
+        assert result.ethos.vendored_updated == []
+        assert (global_identities / "claude.ext/quarry.yaml").is_file()
+        assert (vendored / "quarry.yaml").read_text() == original
+
     def test_reports_refreshed_vendored_identities(self, unpinned_root: Path) -> None:
         identities = unpinned_root / ".punt-labs" / "ethos" / "identities"
         for handle in ("claude", "rmh"):
@@ -299,7 +373,7 @@ class TestEnableRefreshesVendoredEthosTree:
         client = FakeRegistryClient()
 
         with patch(_NO_ETHOS, return_value=unpinned_root / "no-ethos"):
-            result = enable_project(unpinned_root, client)
+            result = enable_project(unpinned_root, client, scope=Scope.PROJECT)
 
         assert result.ethos.vendored_updated == ["claude", "rmh"]
         assert (
@@ -309,7 +383,7 @@ class TestEnableRefreshesVendoredEthosTree:
         assert not (identities / "kpz.ext").exists()
 
         with patch(_NO_ETHOS, return_value=unpinned_root / "no-ethos"):
-            again = enable_project(unpinned_root, client)
+            again = enable_project(unpinned_root, client, scope=Scope.PROJECT)
         assert again.ethos.vendored_updated == []
 
 
@@ -320,7 +394,7 @@ class TestT8EnableSkipsEthosWhenMissing:
         client = FakeRegistryClient()
 
         with patch(_NO_ETHOS, return_value=tmp_path / "nonexistent-identities"):
-            result = enable_project(project, client)
+            result = enable_project(project, client, scope=Scope.PROJECT)
 
         assert result.ethos.skipped is True
 
@@ -353,24 +427,25 @@ class TestT10DisableRemovesRegistration:
         assert client.collections == []
 
 
-class TestT11DisableRemovesConfig:
-    def test_removes_config_file(self, tmp_path: Path) -> None:
+class TestT11DisableKeepsConfig:
+    def test_keeps_config_file(self, tmp_path: Path) -> None:
         project = tmp_path / "myproject"
         project.mkdir()
         client = FakeRegistryClient()
 
         with patch(_NO_ETHOS, return_value=tmp_path / "no-ethos"):
+            ProjectConfig().write(project)
             enable_project(project, client)
             config_path = project / ".punt-labs" / "quarry" / "config.md"
             assert config_path.exists()
 
             result = disable_project(project, client)
 
-        assert result.config_removed is True
-        assert not config_path.exists()
+        assert result.config_removed is False
+        assert config_path.read_text() == ProjectConfig().text
 
     @pytest.mark.skipif(os.geteuid() == 0, reason="root ignores directory modes")
-    def test_unremovable_config_fails_the_disable_before_any_other_step(
+    def test_read_only_config_directory_does_not_block_local_disable(
         self, tmp_path: Path
     ) -> None:
         project = tmp_path / "myproject"
@@ -378,44 +453,38 @@ class TestT11DisableRemovesConfig:
         client = FakeRegistryClient()
 
         with patch(_NO_ETHOS, return_value=tmp_path / "no-ethos"):
+            ProjectConfig().write(project)
             enable_project(project, client)
             quarry_dir = project / ".punt-labs" / "quarry"
             quarry_dir.chmod(0o555)
             try:
-                with pytest.raises(PermissionError, match=r"config\.md"):
-                    disable_project(project, client)
+                disable_project(project, client)
             finally:
                 quarry_dir.chmod(0o755)
 
         assert (quarry_dir / "config.md").exists()
-        assert EnabledMarker(project).is_present()
-        assert client.deregistered == []
+        assert not EnabledMarker(project, Scope.LOCAL).is_present()
+        assert [r.collection for r in client.deregistered] == ["myproject"]
 
-    def test_symlinked_ancestor_config_removal_does_not_strand_import(
+    def test_symlinked_config_directory_does_not_strand_import(
         self, tmp_path: Path
     ) -> None:
-        """A symlinked-ancestor config-remove must not abort disable and strand.
-
-        The config-remove refusal is caught so disable continues to prune the
-        @-import a prior deregister already acted on — and never unlinks the
-        config.md outside the repo via the symlink.
-        """
+        """Local disable prunes its import without touching a linked config."""
         project = tmp_path / "myproject"
         project.mkdir()
-        (project / "CLAUDE.md").write_text(f"# rules\n{REPO_IMPORT_LINE}\n")
+        (project / "CLAUDE.local.md").write_text(f"# rules\n{LOCAL_IMPORT_LINE}\n")
         external = tmp_path / "external"
         (external / "quarry").mkdir(parents=True)
         planted = external / "quarry" / "config.md"
         planted.write_text("external config\n")
-        (project / ".punt-labs").symlink_to(external)
+        (project / ".punt-labs").mkdir()
+        (project / ".punt-labs/quarry").symlink_to(external / "quarry")
         client = FakeRegistryClient([("myproject", project)])
 
         with patch(_NO_ETHOS, return_value=tmp_path / "no-ethos"):
             result = disable_project(project, client)
 
-        # The import was pruned (not stranded), the external config survives,
-        # and the refused config-remove is reported as not-removed.
-        assert REPO_IMPORT_LINE not in (project / "CLAUDE.md").read_text()
+        assert LOCAL_IMPORT_LINE not in (project / "CLAUDE.local.md").read_text()
         assert result.config_removed is False
         assert planted.read_text() == "external config\n"
 
@@ -481,15 +550,16 @@ class TestDisableIdempotentRetrySafe:
         project.mkdir()
         with patch(_NO_ETHOS, return_value=tmp_path / "no-ethos"):
             enable_project(project, FakeRegistryClient())
-        config_path = project / ".punt-labs" / "quarry" / "config.md"
-        assert config_path.exists()
+        config_path = Path(ProjectConfig().write(project))
+        assert EnabledMarker(project, Scope.LOCAL).is_present()
 
         # Fresh client with NO registrations models the already-deregistered state.
         result = disable_project(project, FakeRegistryClient())
 
         assert result.collection == ""
-        assert result.config_removed is True
-        assert not config_path.exists()
+        assert result.config_removed is False
+        assert result.enabled_marker_removed is True
+        assert config_path.exists()
 
     def test_rejected_captures_purge_warns_but_disable_succeeds(
         self, tmp_path: Path, caplog: pytest.LogCaptureFixture
@@ -504,19 +574,20 @@ class TestDisableIdempotentRetrySafe:
         project.mkdir()
         with patch(_NO_ETHOS, return_value=tmp_path / "no-ethos"):
             enable_project(project, FakeRegistryClient())
-        config_path = project / ".punt-labs" / "quarry" / "config.md"
+        config_path = Path(ProjectConfig().write(project))
 
         failing = FakeRegistryClient(
             [("myproject", project)],
             delete_error=QuarryError("captures purge rejected"),
         )
         with caplog.at_level("WARNING", logger="quarry.enable"):
-            result = disable_project(project, failing)
+            result = disable_project(project, failing, keep_data=False)
 
         # Disable succeeded: registration dropped, local files cleaned.
         assert result.collection == "myproject"
         assert failing.deregistered[0].collection == "myproject"
-        assert not config_path.exists()
+        assert config_path.exists()
+        assert not EnabledMarker(project, Scope.LOCAL).is_present()
         # The rejected purge was caught (not recorded) and surfaced as a warning.
         assert failing.deleted == []
         assert "captures purge for myproject-captures was rejected" in caplog.text
@@ -530,8 +601,8 @@ class TestT15DisableCoveredChild:
         parent.mkdir()
         child = parent / "src"
         child.mkdir()
-        (child / "CLAUDE.md").write_text("# rules\n")
-        settings = child / ".claude" / "settings.json"
+        (child / "CLAUDE.local.md").write_text("# rules\n")
+        settings = child / ".claude" / "settings.local.json"
         settings.parent.mkdir()
         settings.write_text(json.dumps({"permissions": {"allow": ["Bash(make:*)"]}}))
         client = FakeRegistryClient([("project", parent)])
@@ -541,12 +612,12 @@ class TestT15DisableCoveredChild:
             result = disable_project(child, client)
 
         assert not (child / ".punt-labs" / "quarry" / "config.md").exists()
-        assert not EnabledMarker(child).is_present()
-        assert REPO_IMPORT_LINE not in (child / "CLAUDE.md").read_text()
+        assert not EnabledMarker(child, Scope.LOCAL).is_present()
+        assert LOCAL_IMPORT_LINE not in (child / "CLAUDE.local.md").read_text()
         assert json.loads(settings.read_text()) == {
             "permissions": {"allow": ["Bash(make:*)"], "ask": []}
         }
-        assert result.config_removed is True
+        assert result.config_removed is False
         assert result.enabled_marker_removed is True
         assert result.covered_by == str(parent)
         assert result.collection == ""
@@ -584,6 +655,16 @@ def _files(root: Path) -> set[str]:
     }
 
 
+def test_local_purge_refuses_before_disabling_shared_checkout(tmp_path: Path) -> None:
+    client = FakeRegistryClient()
+    enable_project(tmp_path, client, scope=Scope.PROJECT)
+    with pytest.raises(ValueError, match="cannot purge a shared registration"):
+        disable_project(tmp_path, client, keep_data=False)
+    assert EnabledMarker(tmp_path).is_present()
+    assert not Scope.LOCAL.file(tmp_path, "disabled").is_regular_file()
+    assert not client.deregistered and not client.deleted
+
+
 class TestDisableNeverEnabledLeavesNoTrace:
     """A disable with nothing to remove must not create the CLAUDE.md lock file."""
 
@@ -615,8 +696,8 @@ class TestDisableNeverEnabledLeavesNoTrace:
     ) -> None:
         project = tmp_path / "myproject"
         project.mkdir()
-        claude = project / "CLAUDE.md"
-        claude.write_text(f"# rules\n{REPO_IMPORT_LINE}\n")
+        claude = project / "CLAUDE.local.md"
+        claude.write_text(f"# rules\n{LOCAL_IMPORT_LINE}\n")
 
         result = disable_project(project, FakeRegistryClient())
 
@@ -634,6 +715,7 @@ class TestDisableCoveredChildKeepsCaptureOptOuts:
         child = parent / "app"
         child.mkdir()
         _own_checkout(child)
+        ProjectConfig().write(child)
         client = FakeRegistryClient([("project", parent)])
         with patch(_NO_ETHOS, return_value=tmp_path / "no-ethos"):
             enable_project(child, client)
@@ -656,24 +738,24 @@ class TestDisableCoveredChildKeepsCaptureOptOuts:
         text = "\n".join(DisableReport(result, keep_data=False).lines())
         assert "Config file kept" in text
 
-    def test_untouched_template_config_is_removed(self, tmp_path: Path) -> None:
+    def test_untouched_template_config_is_kept(self, tmp_path: Path) -> None:
         child, client = self._enabled_child(tmp_path)
 
         result = disable_project(child, client)
 
-        assert not (child / ".punt-labs" / "quarry" / "config.md").exists()
-        assert result.config_removed is True
-        assert result.config_kept is False
+        assert (
+            child / ".punt-labs/quarry/config.md"
+        ).read_text() == ProjectConfig().text
+        assert result.config_removed is False
+        assert result.config_kept is True
 
-    def test_uncovered_directory_always_removes_its_config(
-        self, tmp_path: Path
-    ) -> None:
+    def test_uncovered_directory_keeps_its_config(self, tmp_path: Path) -> None:
         project = tmp_path / "myproject"
         project.mkdir()
         client = FakeRegistryClient()
         with patch(_NO_ETHOS, return_value=tmp_path / "no-ethos"):
             enable_project(project, client)
-        config = project / ".punt-labs" / "quarry" / "config.md"
+        config = Path(ProjectConfig().write(project))
         assert config.read_text() == ProjectConfig().text
         config.write_text(
             config.read_text().replace("web_fetch: true", "web_fetch: false")
@@ -681,8 +763,8 @@ class TestDisableCoveredChildKeepsCaptureOptOuts:
 
         result = disable_project(project, client)
 
-        assert not config.exists()
-        assert result.config_removed is True
+        assert not load_hook_config(str(project)).web_fetch
+        assert result.config_removed is False
 
 
 class TestDisableCoveredChildReport:
@@ -726,7 +808,7 @@ class TestDisableCoveredChildReport:
         lines = DisableReport(result, keep_data=False).lines()
         text = "\n".join(lines)
 
-        assert "Config file removed" in text
+        assert "Config file removed" not in text
         assert "Removed enabled marker" in text
         assert "Disabled" not in text
         assert lines[-1].endswith("(add --keep-data to keep the data)")
@@ -816,10 +898,7 @@ class TestT19DisableResolvesRelativePath:
         assert result.directory == str(project)
 
 
-class TestT20CheckEnableStatusConfigMissing:
-    # enable-status is computed from the sync registry (the cwd's registered
-    # collection) plus local config.md presence.  A registered cwd with no
-    # config.md fails; with config.md it passes.
+class TestT20CheckEnableStatus:
     @staticmethod
     def _register(registry_path: Path, project: Path) -> None:
         from quarry.sync_registry import SyncRegistry
@@ -839,13 +918,13 @@ class TestT20CheckEnableStatusConfigMissing:
         registry_path = tmp_path / "registry.db"
         self._register(registry_path, project)
 
-        result = SyncDiagnostics.enable_status(registry_path, str(project))
+        result = SyncDiagnostics.enable_status(str(project))
 
         assert result.passed is False
-        assert "config.md missing" in result.message
+        assert "no enabled marker" in result.message
         assert result.required is False
 
-    def test_config_present_returns_passed(
+    def test_config_present_does_not_enable_quarry(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         from quarry.doctor_sync import SyncDiagnostics
@@ -862,28 +941,29 @@ class TestT20CheckEnableStatusConfigMissing:
             "---\nauto_capture:\n  session_sync: true\n---\n"
         )
 
-        result = SyncDiagnostics.enable_status(registry_path, str(project))
+        result = SyncDiagnostics.enable_status(str(project))
 
-        assert result.passed is True
-        assert "config.md missing" not in result.message
+        assert result.passed is False
+        assert "no enabled marker" in result.message
 
-    def test_covered_directory_names_the_covering_registration(
-        self, tmp_path: Path
-    ) -> None:
+    def test_child_directory_names_the_governing_marker(self, tmp_path: Path) -> None:
         from quarry.doctor_sync import SyncDiagnostics
 
         parent = tmp_path / "myproject"
         child = parent / "src"
         (child / ".punt-labs" / "quarry").mkdir(parents=True)
         (child / ".punt-labs" / "quarry" / "config.md").write_text("---\n---\n")
+        marker = parent / ".punt-labs/quarry/enabled"
+        marker.parent.mkdir(parents=True)
+        marker.touch()
         registry_path = tmp_path / "registry.db"
         self._register(registry_path, parent)
 
-        result = SyncDiagnostics.enable_status(registry_path, str(child))
+        result = SyncDiagnostics.enable_status(str(child))
 
         assert result.passed is True
-        assert f"registration: {parent}" in result.message
-        assert "collection: myproject" in result.message
+        assert "project enabled" in result.message
+        assert str(marker) in result.message
 
 
 class TestEnableRegistersImportAndMarker:
@@ -900,10 +980,10 @@ class TestEnableRegistersImportAndMarker:
         assert result.import_registered is True
         assert result.enabled_marker_written is True
         assert result.guide_deposited is True
-        assert EnabledMarker(project).is_present()
-        claudemd = project / "CLAUDE.md"
-        assert claudemd.read_text().rstrip("\n").endswith(REPO_IMPORT_LINE)
-        guide = project / ".punt-labs" / "quarry" / "CLAUDE.md"
+        assert EnabledMarker(project, Scope.LOCAL).is_present()
+        claudemd = project / "CLAUDE.local.md"
+        assert claudemd.read_text().rstrip("\n").endswith(LOCAL_IMPORT_LINE)
+        guide = project / ".punt-labs/local/quarry/CLAUDE.md"
         assert "Local semantic search is available via quarry." in guide.read_text()
 
 
@@ -914,7 +994,7 @@ class TestEnableEnsuresCapturesGitignore:
         client = FakeRegistryClient()
 
         with patch(_NO_ETHOS, return_value=tmp_path / "no-ethos"):
-            result = enable_project(project, client)
+            result = enable_project(project, client, scope=Scope.PROJECT)
 
         assert result.gitignore_ensured is True
         gitignore = project / ".gitignore"
@@ -927,8 +1007,8 @@ class TestEnableEnsuresCapturesGitignore:
         client = FakeRegistryClient()
 
         with patch(_NO_ETHOS, return_value=tmp_path / "no-ethos"):
-            result1 = enable_project(project, client)
-            result2 = enable_project(project, client)
+            result1 = enable_project(project, client, scope=Scope.PROJECT)
+            result2 = enable_project(project, client, scope=Scope.PROJECT)
 
         assert result1.gitignore_ensured is True
         assert result2.gitignore_ensured is False
@@ -942,7 +1022,7 @@ class TestEnableEnsuresCapturesGitignore:
         client = FakeRegistryClient()
 
         with patch(_NO_ETHOS, return_value=tmp_path / "no-ethos"):
-            enable_project(project, client)
+            enable_project(project, client, scope=Scope.PROJECT)
 
         content = (project / ".gitignore").read_text()
         assert "node_modules/" in content
@@ -977,12 +1057,13 @@ class TestEnableEnsuresCapturesGitignore:
             patch(_NO_ETHOS, return_value=tmp_path / "no-ethos"),
             pytest.raises(OSError, match="config write failed"),
         ):
-            enable_project(project, client)
+            enable_project(project, client, scope=Scope.PROJECT)
 
-        # Enablement().enable() already ran and committed its protection
-        # before the config write raised.
+        # Protection lands before the config write, but a failed write cannot
+        # dispatch registration or publish activation.
         assert CAPTURES_GITIGNORE_ENTRY in (project / ".gitignore").read_text()
-        assert EnabledMarker(project).is_present()
+        assert not EnabledMarker(project).is_present()
+        assert client.registered == []
         config_path = project / ".punt-labs" / "quarry" / "config.md"
         assert not config_path.exists()
 
@@ -999,15 +1080,15 @@ class TestEnableImportIdempotent:
 
         assert result1.import_registered is True
         assert result2.import_registered is False
-        content = (project / "CLAUDE.md").read_text()
-        assert content.count(REPO_IMPORT_LINE) == 1
+        content = (project / "CLAUDE.local.md").read_text()
+        assert content.count(LOCAL_IMPORT_LINE) == 1
 
 
 class TestEnableAppendsToExistingClaudemd:
     def test_existing_content_preserved(self, tmp_path: Path) -> None:
         project = tmp_path / "myproject"
         project.mkdir()
-        claudemd = project / "CLAUDE.md"
+        claudemd = project / "CLAUDE.local.md"
         claudemd.write_text("# My Project\n\nExisting content.\n")
         client = FakeRegistryClient()
 
@@ -1017,7 +1098,7 @@ class TestEnableAppendsToExistingClaudemd:
         assert result.import_registered is True
         content = claudemd.read_text()
         assert content.startswith("# My Project\n\nExisting content.\n")
-        assert content.rstrip("\n").endswith(REPO_IMPORT_LINE)
+        assert content.rstrip("\n").endswith(LOCAL_IMPORT_LINE)
 
 
 class TestDisableRemovesImportAndMarker:
@@ -1032,18 +1113,18 @@ class TestDisableRemovesImportAndMarker:
 
         assert result.import_pruned is True
         assert result.enabled_marker_removed is True
-        assert not EnabledMarker(project).is_present()
-        content = (project / "CLAUDE.md").read_text()
-        assert REPO_IMPORT_LINE not in content
+        assert not EnabledMarker(project, Scope.LOCAL).is_present()
+        content = (project / "CLAUDE.local.md").read_text()
+        assert LOCAL_IMPORT_LINE not in content
         # §2.9: the vendored guide is left dormant, not erased.
-        assert (project / ".punt-labs" / "quarry" / "CLAUDE.md").exists()
+        assert (project / ".punt-labs/local/quarry/CLAUDE.md").exists()
 
 
 class TestDisablePreservesOtherClaudemdContent:
     def test_other_content_survives(self, tmp_path: Path) -> None:
         project = tmp_path / "myproject"
         project.mkdir()
-        claudemd = project / "CLAUDE.md"
+        claudemd = project / "CLAUDE.local.md"
         claudemd.write_text("# My Project\n\nKeep this.\n")
         client = FakeRegistryClient()
 
@@ -1055,7 +1136,7 @@ class TestDisablePreservesOtherClaudemdContent:
         content = claudemd.read_text()
         assert "# My Project" in content
         assert "Keep this." in content
-        assert REPO_IMPORT_LINE not in content
+        assert LOCAL_IMPORT_LINE not in content
 
 
 class TestEnableGrantsProjectPermissions:
@@ -1064,7 +1145,7 @@ class TestEnableGrantsProjectPermissions:
     def test_enable_grants_then_disable_revokes(self, tmp_path: Path) -> None:
         project = tmp_path / "myproject"
         project.mkdir()
-        settings = project / ".claude" / "settings.json"
+        settings = project / ".claude" / "settings.local.json"
         settings.parent.mkdir()
         settings.write_text(json.dumps({"permissions": {"allow": ["Bash(make:*)"]}}))
         client = FakeRegistryClient()
@@ -1086,7 +1167,7 @@ class TestEnableGrantsProjectPermissions:
         project = tmp_path / "myproject"
         project.mkdir()
         (project / ".claude").mkdir()
-        (project / ".claude" / "settings.json").write_text("{broken")
+        (project / ".claude" / "settings.local.json").write_text("{broken")
 
         with patch(_NO_ETHOS, return_value=tmp_path / "no-ethos"):
             result = enable_project(project, FakeRegistryClient())
@@ -1117,8 +1198,8 @@ class TestDisableCoveredChildCapturedByIntermediateMarker:
         assert f"through the marker at {team}" in text
         assert f"`quarry disable {team}`" in text
         assert f"`quarry disable {parent}`" not in text
-        assert not EnabledMarker(svc).is_present()
-        assert EnabledMarker(team).is_present()
+        assert not EnabledMarker(svc, Scope.LOCAL).is_present()
+        assert EnabledMarker(team, Scope.LOCAL).is_present()
 
 
 class TestDisableCoveredChildCapturedByTwoMarkers:
@@ -1143,7 +1224,7 @@ class TestDisableCoveredChildCapturedByTwoMarkers:
         assert f"still active through the markers at {mid}, {parent}" in text
         assert "until all of them are disabled" in text
 
-        disable_project(mid, client)
+        disable_project(mid, client, scope=Scope.PROJECT)
         assert MarkerSearch(leaf, str(parent)).found_at() == parent
 
 
@@ -1159,7 +1240,7 @@ class TestDisableCoveredChildConfigReport:
         client = FakeRegistryClient([("project", parent)])
         with patch(_NO_ETHOS, return_value=tmp_path / "no-ethos"):
             enable_project(child, client)
-            config = child / ".punt-labs" / "quarry" / "config.md"
+            config = Path(ProjectConfig().write(child))
             if isinstance(write, bytes):
                 config.write_bytes(write)
             elif isinstance(write, str):
@@ -1168,7 +1249,7 @@ class TestDisableCoveredChildConfigReport:
             result = disable_project(child, client)
         return DisableReport(result, keep_data=False).lines()
 
-    def test_untouched_config_written_by_an_older_template_is_removed(
+    def test_untouched_config_written_by_an_older_template_is_kept(
         self, tmp_path: Path
     ) -> None:
         old = (
@@ -1181,8 +1262,7 @@ class TestDisableCoveredChildConfigReport:
         lines = self._disable_with_config(tmp_path, old.encode())
 
         assert lines[0] == f"Removed quarry's own settings from {tmp_path}/project/src"
-        assert "  Config file removed" in lines
-        assert not any("kept" in line for line in lines)
+        assert any("Config file kept" in line for line in lines)
 
     def test_unreadable_config_is_kept_and_said_to_be_unapplied(
         self, tmp_path: Path

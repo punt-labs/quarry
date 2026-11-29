@@ -24,17 +24,18 @@ from quarry.daemon.fs_watchdog import WatchdogSource
 from quarry.daemon.route_key import RouteKey
 from quarry.daemon.scan_summary import ScanSummary
 from quarry.daemon.terminal import Terminal
+from quarry.daemon.watch_paths import WatchPaths
 from quarry.daemon.watch_reconcile import ReconcilerDeps, WatchReconciler
 from quarry.daemon.watch_roster import WatchRoster
 from quarry.daemon.watch_stop import WatchStop
 from quarry.daemon.watch_submit import WatchSubmitter
-from quarry.scratch_paths import ScratchGuard
 
 if TYPE_CHECKING:
     from quarry.daemon.context import DaemonContext
     from quarry.daemon.fs_events import FsEvent, FsEventSource
     from quarry.daemon.scan_sweep import ScanSweep
     from quarry.daemon.task_state import TaskState
+    from quarry.daemon.watch_roots import WatchRoots
 
 logger = logging.getLogger(__name__)
 
@@ -53,7 +54,6 @@ class WatchLoop:
     __slots__ = (
         "_ctx",
         "_dispatcher",
-        "_guard",
         "_loop",
         "_reconciler",
         "_roster",
@@ -72,7 +72,6 @@ class WatchLoop:
     _loop: asyncio.AbstractEventLoop | None
     _safety_task: asyncio.Task[None] | None
     _started: bool
-    _guard: ScratchGuard
 
     def __new__(
         cls, ctx: DaemonContext, *, source: FsEventSource | None = None
@@ -80,7 +79,6 @@ class WatchLoop:
         """Prepare inert watch state; allocate timers and observers only at start."""
         self = super().__new__(cls)
         self._ctx = ctx
-        self._guard = ScratchGuard()
         # A test injects a synthetic source; production builds a watchdog observer
         # lazily in start() so importing the loop never starts a thread.
         self._source = source
@@ -129,7 +127,12 @@ class WatchLoop:
             debounce_s=settings.watch_debounce_s,
             max_delay_s=settings.watch_max_delay_s,
             bulk_threshold=settings.watch_bulk_threshold,
-            sink=self._submitter.on_batch,
+            sink=partial(
+                WatchPaths.dispatch,
+                self._roster,
+                self._submitter.on_batch,
+                self._teardown,
+            ),
         )
         self._submitter.bind(self._dispatcher)
         self._reconciler = WatchReconciler(
@@ -142,8 +145,7 @@ class WatchLoop:
             )
         )
         self._started = True
-        for name in self._roster.roster_names():
-            self._start_database(name)
+        await WatchPaths.start(self._roster, self._begin_collection, logger)
         if settings.watch_safety_scan_s > 0:
             self._safety_task = self._loop.create_task(
                 self._reconciler.run_safety_loop()
@@ -186,11 +188,16 @@ class WatchLoop:
         self._source = self._roster = self._dispatcher = self._submitter = None
         await sequence.run()
 
-    def start_watching(self, collection: str, resolved_root: Path) -> None:
+    async def start_watching(self, collection: str, resolved_root: Path) -> None:
         """Begin watching *collection* in the active database + submit its scan."""
         if not self._started:
             return
-        self._begin_collection(self._ctx.database_name, collection, resolved_root)
+        key = RouteKey(self._ctx.database_name, collection)
+        resolved = await WatchPaths.plan_current(
+            self._roster, key, resolved_root, logger
+        )
+        if resolved is not None:
+            self._begin_collection(key, resolved)
 
     def stop_watching(self, collection: str) -> None:
         """Stop watching *collection* in the active database (before purge)."""
@@ -252,7 +259,9 @@ class WatchLoop:
         shed/failed or the poll deadline hit — no silent success.
         """
         with Terminal.for_task(umbrella).recording():
-            sweep = self._sweep_all_scans()
+            sweep = await self._sweep_all_scans(
+                automatic=umbrella.kind == "automatic-sync"
+            )
             children = sweep.finish() if sweep is not None else []
             scanned = sweep.collections if sweep is not None else 0
             summary = ScanSummary(children, scanned)
@@ -269,7 +278,7 @@ class WatchLoop:
         if self._submitter is not None:
             self._submitter.retry_database(self._ctx.database_name, delay_s)
 
-    def _sweep_all_scans(self) -> ScanSweep | None:
+    async def _sweep_all_scans(self, *, automatic: bool) -> ScanSweep | None:
         """Scan every active-DB registration; ``None`` when ``start()`` never ran.
 
         Applies the temp/scratch guard explicitly: ``request_scan`` (an on-demand
@@ -284,67 +293,22 @@ class WatchLoop:
         roster, submitter = self._roster, self._submitter
         if roster is None or submitter is None:
             return None
-        name = self._ctx.database_name
-        roster.ensure_database(name)
-        sweep = submitter.sweep()
-        for collection, root in roster.registrations(name):
-            if (resolved := self._resolve_watchable(root, collection)) is not None:
-                sweep.add(RouteKey(name, collection), resolved)
-        return sweep
+        return await WatchPaths.sweep(
+            submitter, roster, self._ctx.database_name, automatic=automatic
+        )
 
     # -- internals ----------------------------------------------------------
 
-    def _start_database(self, name: str) -> None:
-        """Open *name*'s connection and begin watching each of its registrations."""
-        roster = self._roster
-        if roster is None:
-            return
-        try:
-            roster.ensure_database(name)
-            registrations = roster.registrations(name)
-        except (OSError, ValueError) as exc:
-            logger.warning("watch: cannot start database %s: %s", name, exc)
-            return
-        for collection, root in registrations:
-            self._begin_collection(name, collection, root)
-
-    def _resolve_watchable(self, root: Path, collection: str) -> Path | None:
-        """Resolve *root* for watching, or return ``None`` to skip it (fail closed).
-
-        ``None`` is a control sentinel meaning "do not watch this root": either
-        the resolved path is a temp/scratch tree (``/private/tmp`` was in the
-        operator's registry; watching it OCR-storms the OS temp dir), OR
-        ``resolve()`` raised (ELOOP symlink cycle, permission) — a root the
-        daemon cannot resolve is not one it should walk.  Both fail closed so a
-        single bad registration skips-and-continues, never aborting an on-demand
-        sync or the roster start (an exception boundary).
-        """
-        try:
-            resolved = root.resolve()
-        except (OSError, RuntimeError, ValueError) as exc:
-            logger.warning(
-                "watch: skipping unresolvable root %s (%s): %s", root, collection, exc
-            )
-            return None
-        if self._guard.refuses_root(resolved):
-            logger.info("watch: skipping temp/scratch root")
-            return None
-        return resolved
-
-    def _begin_collection(self, database: str, collection: str, root: Path) -> None:
+    def _begin_collection(self, key: RouteKey, resolved: WatchRoots) -> None:
         """Schedule *collection*'s tree and submit its initial scan + finalize."""
         if self._roster is None or self._submitter is None:
             return
-        resolved = self._resolve_watchable(root, collection)
-        if resolved is None:
-            return
-        key = RouteKey(database, collection)
         # A re-registration makes the collection live again — cancel any stale
         # orphan-purge immediately so drain never wipes the fresh chunks.
         if self._reconciler is not None:
             self._reconciler.discard_pending_purge(key)
         self._roster.watch(key, resolved, partial(self._on_fs_event, key))
-        self._submitter.submit_scan(key, resolved)
+        self._submitter.submit_scan(key, resolved.directory)
 
     def _on_fs_event(self, key: RouteKey, event: FsEvent) -> None:
         """Observer-thread callback: filter, then marshal onto the event loop.
@@ -357,26 +321,9 @@ class WatchLoop:
         loop, dispatcher, roster = self._loop, self._dispatcher, self._roster
         if loop is None or dispatcher is None or roster is None:
             return
-        root = roster.resolved_root(key)
-        # Observer thread stays cheap: only a lexical dot-segment reject here (no
-        # resolve, no .gitignore reads), so a hot writer never backs up the
-        # observer queue.  The authoritative filter — suffix (at the source),
-        # symlink-escape, and ignore rules — runs post-debounce in the submitter.
-        if root is None or self._has_hidden_segment(root, event.path):
-            return
-        try:
-            loop.call_soon_threadsafe(dispatcher.feed, key, event)
-        except RuntimeError as exc:
-            logger.debug("watch: dropped event after loop close: %s", exc)
-
-    @staticmethod
-    def _has_hidden_segment(root: Path, path: Path) -> bool:
-        """Return whether *path* has a dot-segment inside *root* (a cheap reject)."""
-        try:
-            relative = path.relative_to(root)
-        except ValueError:
-            return True
-        return any(part.startswith(".") for part in relative.parts)
+        WatchPaths.marshal(
+            loop, dispatcher, roster.resolved_root(key), key, event, logger
+        )
 
     async def _await_children(self, summary: ScanSummary) -> bool:
         """Poll children to a terminal status; return True if the deadline hit.

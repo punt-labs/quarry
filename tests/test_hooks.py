@@ -2411,7 +2411,7 @@ class TestSessionStartCoveredChildMarker(_ReachableDaemonEmptyCatalog):
         assert result == {}
         launch.assert_not_called()
 
-    def test_marker_above_an_unregistered_cwd_is_not_consulted(
+    def test_marker_above_an_unregistered_cwd_registers_the_marker_root(
         self, tmp_path: Path
     ) -> None:
         project = tmp_path / "proj"
@@ -2422,15 +2422,32 @@ class TestSessionStartCoveredChildMarker(_ReachableDaemonEmptyCatalog):
         settings.lancedb_path = tmp_path / "lancedb"
         SyncRegistry(settings.registry_path).close()
 
-        with patch(
-            "quarry.hooks._SessionStartContext._resolve_settings",
-            return_value=settings,
+        with (
+            patch(
+                "quarry.hooks._SessionStartContext._resolve_settings",
+                return_value=settings,
+            ),
+            patch(
+                "quarry.hooks._SessionStartContext._daemon_chunk_collections",
+                return_value=frozenset(),
+            ),
+            patch(
+                "quarry.active_session_context.SyncLock.launch_background_sync",
+                return_value="launched",
+            ),
         ):
             result = handle_session_start({"cwd": str(project / "src")})
 
         output = result["hookSpecificOutput"]
         assert isinstance(output, dict)
-        assert not str(output["additionalContext"]).startswith(self._ACTIVE)
+        assert str(output["additionalContext"]).startswith(self._ACTIVE)
+        conn = SyncRegistry(settings.registry_path)
+        try:
+            assert [row.directory for row in conn.list_registrations()] == [
+                str(project)
+            ]
+        finally:
+            conn.close()
 
 
 class TestPreCompactCaptureRedaction:

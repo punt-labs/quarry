@@ -15,6 +15,7 @@ from quarry.api import (
     RetainedCollection,
     TaskAccepted,
 )
+from quarry.client.task import TaskOutcome
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
@@ -103,6 +104,9 @@ class FakeRegistryClient:
             )
         )
         return TaskAccepted(task_id="t")
+
+    def await_task(self, task_id: str) -> TaskOutcome:
+        return TaskOutcome.completed(task_id, {})
 
     def deregister(self, req: DeregisterRequest) -> DeregisterAccepted:
         self._deregistered.append(req)

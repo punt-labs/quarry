@@ -221,7 +221,7 @@ class TestSessionSetupBreadcrumb:
         """A filesystem fault inside ``dispatch()`` must trace before re-raising.
 
         Without the guard, an ``OSError`` from ``shutil.copy2`` propagates past
-        the ``HookTrace``, run_hook prints ``{}`` fail-open, and ``quarry.log``
+        the ``HookTrace``, HookDispatch prints ``{}`` fail-open, and ``quarry.log``
         holds no record of what went wrong -- the G6 gap for error paths.
         """
         plugin_root = _make_plugin(tmp_path / "plugin", {"name": "quarry"})

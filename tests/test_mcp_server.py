@@ -51,6 +51,7 @@ _EXPECTED_TOOLS = {
     "deregister_directory",
     "sync_all_registrations",
     "status",
+    "enablement",
     "insights",
     "use",
     "missions_sync",

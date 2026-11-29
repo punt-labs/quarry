@@ -10,13 +10,17 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from contextlib import closing
 from pathlib import Path
-from typing import TYPE_CHECKING, cast
+from typing import cast
+
+import pytest
 
 from quarry.config import Settings
 from quarry.daemon.context import DaemonContext
 from quarry.daemon.index_jobs import CollectionSyncJob, DocumentDeleteJob, FileIndexJob
 from quarry.daemon.ingest_queue import IngestQueue
+from quarry.daemon.registration_decision import RegistrationDecision
 from quarry.daemon.registration_lifecycle import RegistrationLifecycle
 from quarry.daemon.route_key import RouteKey
 from quarry.daemon.task_state import TaskState
@@ -24,9 +28,6 @@ from quarry.db import Database
 from quarry.ingestion.file_indexer import SingleFileIndexer
 from quarry.sync_registry import SyncRegistry
 from tests.fakes import FakeEmbeddingBackend, patched_embedder
-
-if TYPE_CHECKING:
-    import pytest
 
 _DIM = 768
 
@@ -195,6 +196,135 @@ def test_collection_sync_job_deletes_documents_gone_from_disk(tmp_path: Path) ->
     assert _docs(db) == {"keep.md"}  # the gone document was purged from the index
 
 
+@pytest.mark.parametrize("kept_registry", [True, False])
+def test_automatic_scan_preserves_disabled_child(
+    tmp_path: Path, *, kept_registry: bool
+) -> None:
+    async def _run() -> None:
+        db, settings, root = _fixture(tmp_path)
+        child = root / "child"
+        child.mkdir()
+        gone = child / "gone.md"
+        gone.write_text("indexed before disable")
+        sibling = root / "sibling.md"
+        sibling.write_text("indexed before removal")
+        explicit = CollectionSyncJob(db, settings, "col", root)
+        await explicit.run(_dummy_ctx(), TaskState(task_id="before", kind="sync"))
+        assert _docs(db) == {"child/gone.md", "sibling.md"}
+        if not kept_registry:
+            with closing(SyncRegistry(settings.registry_path)) as conn:
+                conn.files.delete_file(str(gone))
+                conn.files.delete_file(str(sibling))
+
+        marker = child / ".punt-labs/quarry/opt-out"
+        marker.parent.mkdir(parents=True)
+        marker.touch()
+        gone.unlink()
+        sibling.unlink()
+        (child / "new.md").write_text("created while disabled")
+        automatic = CollectionSyncJob(db, settings, "col", root, automatic=True)
+        state = TaskState(task_id="automatic", kind="sync")
+        await automatic.run(_dummy_ctx(), state)
+        assert state.status == "completed"
+        assert _docs(db) == {"child/gone.md"}
+        with closing(SyncRegistry(settings.registry_path)) as conn:
+            assert {r.document_name for r in conn.files.list_files("col")} == (
+                {"child/gone.md"} if kept_registry else set()
+            )
+
+        await explicit.run(_dummy_ctx(), TaskState(task_id="explicit", kind="sync"))
+        assert _docs(db) == {"child/new.md"}
+
+    asyncio.run(_run())
+
+
+def test_automatic_scan_preserves_disabled_child_symlink(tmp_path: Path) -> None:
+    async def _run() -> None:
+        db, settings, root = _fixture(tmp_path)
+        child = root / "child"
+        child.mkdir()
+        target = root / "target.md"
+        target.write_text("linked across a disabled boundary later")
+        (child / "link.md").symlink_to(target)
+        scan = CollectionSyncJob(db, settings, "col", root, automatic=True)
+        await scan.run(_dummy_ctx(), TaskState(task_id="before", kind="sync"))
+        assert _docs(db) == {"child/link.md", "target.md"}
+
+        disabled = child / ".punt-labs/local/quarry/disabled"
+        disabled.parent.mkdir(parents=True)
+        disabled.touch()
+        target.unlink()
+        await scan.run(_dummy_ctx(), TaskState(task_id="disabled", kind="sync"))
+        assert _docs(db) == {"child/link.md"}
+
+        disabled.unlink()
+        await scan.run(_dummy_ctx(), TaskState(task_id="reactivated", kind="sync"))
+        assert _docs(db) == set()
+
+    asyncio.run(_run())
+
+
+def test_scan_indexes_only_enabled_child_under_disabled_parent(tmp_path: Path) -> None:
+    async def _run() -> None:
+        db, settings, root = _fixture(tmp_path)
+        old = root / "old.md"
+        old.write_text("indexed before the parent was disabled")
+        scan = CollectionSyncJob(db, settings, "col", root, automatic=True)
+        await scan.run(_dummy_ctx(), TaskState(task_id="before", kind="sync"))
+        assert _docs(db) == {"old.md"}
+        old.unlink()
+
+        disabled = root / ".punt-labs/local/quarry/disabled"
+        disabled.parent.mkdir(parents=True)
+        disabled.touch()
+        child = root / "child"
+        enabled = child / ".punt-labs/quarry/enabled"
+        enabled.parent.mkdir(parents=True)
+        enabled.touch()
+        (root / "outside.md").write_text("created under the disabled parent")
+        (child / "inside.md").write_text("created under the enabled child")
+        await scan.run(_dummy_ctx(), TaskState(task_id="after", kind="sync"))
+        assert _docs(db) == {"old.md", "child/inside.md"}
+
+    asyncio.run(_run())
+
+
+def test_reactivated_child_reconciles_untracked_deleted_document(
+    tmp_path: Path,
+) -> None:
+    async def _run() -> None:
+        db, settings, root = _fixture(tmp_path)
+        child = root / "child"
+        child.mkdir()
+        gone = child / "gone.md"
+        gone.write_text("indexed before disable")
+        (root / "sibling.md").write_text("still on disk")
+        scan = CollectionSyncJob(db, settings, "col", root, automatic=True)
+        await scan.run(_dummy_ctx(), TaskState(task_id="before", kind="sync"))
+        assert _docs(db) == {"child/gone.md", "sibling.md"}
+        with closing(SyncRegistry(settings.registry_path)) as conn:
+            conn.deregister_directory("col", keep_data=True)
+
+        marker = child / ".punt-labs/quarry/opt-out"
+        marker.parent.mkdir(parents=True)
+        marker.touch()
+        gone.unlink()
+        with closing(SyncRegistry(settings.registry_path)) as conn:
+            conn.register_directory(root, "col")
+        await scan.run(_dummy_ctx(), TaskState(task_id="disabled", kind="sync"))
+        assert _docs(db) == {"child/gone.md", "sibling.md"}
+        with closing(SyncRegistry(settings.registry_path)) as conn:
+            assert {r.document_name for r in conn.files.list_files("col")} == {
+                "sibling.md"
+            }
+
+        marker.unlink()
+        await scan.run(_dummy_ctx(), TaskState(task_id="reactivated", kind="sync"))
+        assert _docs(db) == {"sibling.md"}
+
+    asyncio.run(_run())
+
+
 def test_deregister_purge_after_queued_index_leaves_no_orphans(tmp_path: Path) -> None:
     """A deregister purge cleans up even a racing queued index job (DES-045 blocker).
 
@@ -312,6 +442,38 @@ def _lifecycle_fixture(tmp_path: Path) -> tuple[Settings, Path]:
     return settings, parent
 
 
+def test_registration_waits_for_activation_before_starting_watch(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    settings, parent = _lifecycle_fixture(tmp_path)
+    project = parent.with_name("fresh")
+    (project / ".git").mkdir(parents=True)
+    (project / ".git/HEAD").touch()
+    marker = project / ".punt-labs/quarry/enabled"
+    marker.parent.mkdir(parents=True)
+
+    async def _run() -> None:
+        ctx = DaemonContext(settings, embedder=FakeEmbeddingBackend(_DIM))
+        lifecycle = RegistrationLifecycle(ctx)
+        state = lifecycle.begin({"confirm_registry_only": True})
+        seen: list[bool] = []
+
+        async def start_watch(_loop: object, _collection: str, _root: Path) -> None:
+            seen.append(marker.exists())
+
+        monkeypatch.setattr(type(ctx.watch_loop), "start_watching", start_watch)
+        task = asyncio.create_task(lifecycle.run_register(state, project, "fresh"))
+        async with asyncio.timeout(3):
+            while state.status not in ("completed", "failed"):
+                await asyncio.sleep(0.01)
+            assert state.status == "completed"
+            marker.touch()
+            await task
+        assert seen == [True]
+
+    asyncio.run(_run())
+
+
 def test_a_registration_refusal_is_returned_to_the_client_and_logged(
     tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
@@ -347,7 +509,7 @@ def test_a_stray_value_error_in_registration_fails_closed(
         detail = "unexpected /home/me/secret/path"
         raise ValueError(detail)
 
-    monkeypatch.setattr(RegistrationLifecycle, "_register_sync", _boom)
+    monkeypatch.setattr(RegistrationDecision, "commit", _boom)
 
     async def _run() -> TaskState:
         ctx = DaemonContext(settings, embedder=FakeEmbeddingBackend(_DIM))

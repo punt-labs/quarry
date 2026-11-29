@@ -22,28 +22,28 @@ from __future__ import annotations
 import logging
 from typing import TYPE_CHECKING, Self, final
 
-from mcp.server.mcpserver import MCPServer
-
 from quarry.api import IngestRequest, RememberRequest, SearchRequest
+from quarry.checkout_reports import CheckoutStatus, InsightsReport
 from quarry.client import QuarryClient, TargetResolver
 from quarry.formatting import (
     format_search_results,
 )
-from quarry.mcp_catalog import ResourceCatalog
 from quarry.mcp_db_session import McpDatabaseSession
 from quarry.mcp_documents import DocumentTools
+from quarry.mcp_enablement import CheckoutMcpServer, McpManagement
 from quarry.mcp_guard import ToolGuard
 from quarry.mcp_missions import MissionTools
-from quarry.reports import InsightsReport, StatusReport
 
 if TYPE_CHECKING:
     from collections.abc import Callable
+
+    from mcp.server.mcpserver import MCPServer
 
 logger = logging.getLogger(__name__)
 
 _database_session = McpDatabaseSession()
 
-mcp = MCPServer(
+mcp = CheckoutMcpServer(
     "punt-quarry",
     instructions=(
         "Use find before WebSearch or WebFetch for research, or before "
@@ -98,7 +98,7 @@ class McpTools:
         server.add_tool(self.status)
         server.add_tool(self.insights)
         server.add_tool(self.use_database, name="use")
-        ResourceCatalog(self._connect).register(server)
+        McpManagement.register(server, self._connect)
         DocumentTools(self._connect).register(server)
         MissionTools(self._connect).register(server)
 
@@ -310,7 +310,7 @@ class McpTools:
             Input refusals, daemon errors, and unexpected failures return
             Error: ... text. Connection failures include recovery guidance.
         """
-        return StatusReport(self._connect().status().model_dump()).render()
+        return CheckoutStatus(self._connect().status()).render()
 
     @ToolGuard.wrap
     def insights(self) -> str:

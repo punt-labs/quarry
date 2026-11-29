@@ -1,0 +1,142 @@
+"""Scoped activation through the same transitions used by CLI and MCP."""
+
+import json
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+from mcp_types import CallToolResult, TextContent
+
+from quarry.enable import disable_project, enable_project
+from quarry.enable_report import EnableReport
+from quarry.enablement_state import Activation, Scope
+from quarry.mcp_server import mcp
+from tests.fake_registry_client import FakeRegistryClient
+
+
+def _git(root: Path, *args: str) -> str:
+    return subprocess.run(
+        ["git", *args], cwd=root, check=True, capture_output=True, text=True
+    ).stdout
+
+
+def test_local_enable_without_baseline(tmp_path: Path) -> None:
+    fake_registry_client = FakeRegistryClient()
+    _git(tmp_path, "init", "-q")
+    shared = tmp_path / "CLAUDE.md"
+    shared.write_text("Shared prose\n")
+    _git(tmp_path, "add", "CLAUDE.md")
+    original = _git(tmp_path, "status", "--porcelain")
+
+    enable_project(tmp_path, fake_registry_client)
+    activation = Activation.at(tmp_path)
+    assert activation.enabled
+    assert activation.path == tmp_path / ".punt-labs/local/quarry/enabled"
+    assert (
+        "@.punt-labs/local/quarry/CLAUDE.md"
+        in (tmp_path / "CLAUDE.local.md").read_text()
+    )
+    settings = json.loads((tmp_path / ".claude/settings.local.json").read_text())
+    assert "mcp__quarry__*" in settings["permissions"]["allow"]
+    assert not (tmp_path / ".gitignore").exists()
+    watched = activation.path.stat().st_mtime_ns
+
+    enable_project(tmp_path, fake_registry_client)
+    assert activation.path.stat().st_mtime_ns == watched
+    assert _git(tmp_path, "status", "--porcelain") == original
+
+    disable_project(tmp_path, fake_registry_client)
+    disable_project(tmp_path, fake_registry_client)
+    assert not Activation.at(tmp_path).enabled
+    assert fake_registry_client.deregistered[0].keep_data
+    assert not fake_registry_client.deleted
+    assert _git(tmp_path, "status", "--porcelain") == original
+
+
+def test_shared_override_opt_out_and_refresh(tmp_path: Path) -> None:
+    fake_registry_client = FakeRegistryClient()
+    _git(tmp_path, "init", "-q")
+    enable_project(tmp_path, fake_registry_client, scope=Scope.PROJECT)
+    guide = tmp_path / ".punt-labs/quarry/CLAUDE.md"
+    guide.write_text("Pinned guide\n")
+    enable_project(tmp_path, fake_registry_client, scope=Scope.PROJECT)
+    assert guide.read_text() == "Pinned guide\n"
+    enable_project(tmp_path, fake_registry_client, scope=Scope.PROJECT, refresh=True)
+    assert guide.read_text() != "Pinned guide\n"
+
+    result = disable_project(tmp_path, fake_registry_client)
+    assert result.shared_guide
+    assert Activation.at(tmp_path).reason == "personal override"
+    assert not Activation.permits_watch(tmp_path)
+    assert not fake_registry_client.deregistered
+    project_result = enable_project(tmp_path, fake_registry_client, scope=Scope.PROJECT)
+    assert Activation.at(tmp_path).reason == "personal override"
+    assert "Quarry off: personal override" in EnableReport(project_result).lines()[0]
+    enable_project(tmp_path, fake_registry_client)
+    assert Activation.at(tmp_path).reason == "project enabled"
+    assert not (tmp_path / "CLAUDE.local.md").exists()
+
+    disable_project(tmp_path, fake_registry_client, scope=Scope.PROJECT, opt_out=True)
+    assert Activation.at(tmp_path).reason == "project opt-out"
+    with pytest.raises(ValueError, match="opt-out"):
+        enable_project(tmp_path, fake_registry_client)
+    enable_project(
+        tmp_path, fake_registry_client, scope=Scope.PROJECT, clear_opt_out=True
+    )
+    assert Activation.at(tmp_path).enabled
+
+
+def test_opt_out_blocks_subdirectory_but_not_nested_checkout(tmp_path: Path) -> None:
+    _git(tmp_path, "init", "-q")
+    child = tmp_path / "child"
+    child.mkdir()
+    client = FakeRegistryClient()
+    enable_project(child, client)
+    disable_project(tmp_path, client, scope=Scope.PROJECT, opt_out=True)
+    assert Activation.governing(child).reason == "project opt-out"
+    with pytest.raises(ValueError, match="opted out"):
+        enable_project(child, client)
+    with pytest.raises(ValueError, match="opted out"):
+        enable_project(child, client, scope=Scope.PROJECT, clear_opt_out=True)
+    _git(child, "init", "-q")
+    assert Activation.governing(child).enabled
+
+
+@pytest.mark.parametrize("target", ["CLAUDE.local.md", ".claude/settings.local.json"])
+def test_personal_enable_refuses_tracked_target(tmp_path: Path, target: str) -> None:
+    fake_registry_client = FakeRegistryClient()
+    _git(tmp_path, "init", "-q")
+    path = tmp_path / target
+    path.parent.mkdir(exist_ok=True)
+    path.write_text("tracked\n")
+    _git(tmp_path, "add", target)
+    with pytest.raises(ValueError, match="tracked"):
+        enable_project(tmp_path, fake_registry_client)
+    assert path.read_text() == "tracked\n"
+    assert not fake_registry_client.registered
+
+
+def test_off_hook_exits_without_capture_output(tmp_path: Path) -> None:
+    _git(tmp_path, "init", "-q")
+    result = subprocess.run(
+        [sys.executable, "-m", "quarry._hook_entry", "session-start"],
+        input=json.dumps({"cwd": str(tmp_path)}),
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    assert result.stdout == result.stderr == ""
+
+
+@pytest.mark.asyncio
+async def test_off_mcp_does_not_dispatch_search(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _git(tmp_path, "init", "-q")
+    monkeypatch.chdir(tmp_path)
+    result = await mcp.call_tool("find", {"query": "not dispatched"})
+    assert isinstance(result, CallToolResult)
+    assert isinstance(result.content[0], TextContent)
+    assert "Quarry off" in result.content[0].text
+    assert "quarry enable" in result.content[0].text

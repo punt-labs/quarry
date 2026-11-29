@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Self, final
 
-from quarry.disable_outcome import DisableOutcome
+from quarry.scoped_disable_outcome import ScopedDisableOutcome
 
 if TYPE_CHECKING:
     from quarry.enable import DisableResult
@@ -30,4 +30,4 @@ class DisableReport:
 
     def lines(self) -> list[str]:
         """Return the summary lines for the disable, in display order."""
-        return DisableOutcome.of(self._r, keep_data=self._keep_data).lines()
+        return ScopedDisableOutcome.lines(self._r, keep_data=self._keep_data)

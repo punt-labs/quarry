@@ -32,6 +32,7 @@ from quarry.daemon.route_key import RouteKey
 from quarry.daemon.tasks import TaskRegistry
 from quarry.daemon.watch_loop import WatchLoop
 from quarry.daemon.watch_reconcile import WatchReconciler
+from quarry.daemon.watch_roots import WatchRoots
 from quarry.daemon.watch_roster import WatchRoster
 from quarry.sync_registry import SyncRegistry
 
@@ -271,6 +272,102 @@ def test_start_submits_initial_scan_and_finalize_per_collection(tmp_path: Path) 
         await loop.stop()
 
     asyncio.run(_run())
+
+
+def test_checkout_watch_follows_effective_markers(tmp_path: Path) -> None:
+    """Keep the registration, but stop observing and scanning when opted out."""
+
+    async def _run() -> None:
+        queue = _RecordingQueue()
+        ctx, root = _build(tmp_path, queue=queue)
+        (root / ".git").mkdir()
+        (root / ".git/HEAD").write_text("ref: refs/heads/main\n")
+        source = _FakeSource()
+        loop = WatchLoop(ctx, source=source)
+        await loop.start()
+        try:
+            assert source.watch_count == 0
+            assert not queue.jobs(CollectionSyncJob)
+            marker = root / ".punt-labs/quarry/enabled"
+            marker.parent.mkdir(parents=True)
+            marker.touch()
+            await _reconciler(loop).run_once()
+            assert source.watch_count == 1
+            scans = len(queue.jobs(CollectionSyncJob))
+            assert scans > 0
+            override = root / ".punt-labs/local/quarry/disabled"
+            override.parent.mkdir(parents=True)
+            override.touch()
+            await _reconciler(loop).run_once()
+            assert source.watch_count == 0
+            assert len(queue.jobs(CollectionSyncJob)) == scans
+        finally:
+            await loop.stop()
+
+    asyncio.run(_run())
+
+
+def test_enabled_children_are_watched_under_disabled_registration(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    loop_thread = threading.get_ident()
+    discovery_threads: list[int] = []
+    discover = WatchRoots._enabled_descendants
+
+    def record_discovery(root: Path) -> tuple[Path, ...]:
+        discovery_threads.append(threading.get_ident())
+        return discover(root)
+
+    monkeypatch.setattr(
+        WatchRoots, "_enabled_descendants", staticmethod(record_discovery)
+    )
+
+    async def _run() -> None:
+        queue = _RecordingQueue()
+        ctx, root = _build(tmp_path, queue=queue)
+        disabled = root / ".punt-labs/local/quarry/disabled"
+        disabled.parent.mkdir(parents=True)
+        disabled.touch()
+        children = [root / "first", root / "second"]
+        for child in children:
+            enabled = child / ".punt-labs/quarry/enabled"
+            enabled.parent.mkdir(parents=True)
+            enabled.touch()
+        source = _FakeSource()
+        loop = WatchLoop(ctx, source=source)
+        await loop.start()
+        try:
+            assert source.watch_count == 2
+            queue.submitted.clear()
+            source.emit(root, _fs(_write(root, "outside.md")))
+            for child in children:
+                source.emit(child, _fs(_write(child, "inside.md")))
+            await asyncio.sleep(0.15)
+            assert {
+                (job.resolved_root, job.path)
+                for _, job in queue.submitted
+                if isinstance(job, FileIndexJob)
+            } == {(root, child / "inside.md") for child in children}
+
+            for kind in ("automatic-sync", "sync"):
+                queue.submitted.clear()
+                await loop.request_scan(ctx.tasks.begin(kind))
+                scans = queue.jobs(CollectionSyncJob)
+                assert len(scans) == 1
+                scan = scans[0]
+                assert isinstance(scan, CollectionSyncJob)
+                assert scan.resolved_root == root
+                assert scan.automatic == (kind == "automatic-sync")
+
+            (children[0] / ".punt-labs/quarry/enabled").unlink()
+            await _reconciler(loop).run_once()
+            assert source.watch_count == 1
+        finally:
+            await loop.stop()
+
+    asyncio.run(_run())
+    assert discovery_threads and loop_thread not in discovery_threads
 
 
 def test_start_warns_when_the_safety_scan_backstop_is_disabled(
@@ -545,7 +642,8 @@ def test_register_then_deregister_starts_then_stops_watching(tmp_path: Path) -> 
 
         extra = tmp_path / "proj2"
         extra.mkdir()
-        loop.start_watching("col2", extra.resolve())
+        _register(ctx.settings, extra.resolve(), "col2")
+        await loop.start_watching("col2", extra.resolve())
         assert source.watch_count == 2  # the new tree is now watched
         assert len(queue.jobs(CollectionSyncJob)) == 2  # initial scan for col2
 
@@ -611,6 +709,36 @@ def test_stop_tears_down_the_source(tmp_path: Path) -> None:
         await loop.start()
         await loop.stop()
         assert source.stopped is True
+
+    asyncio.run(_run())
+
+
+def test_automatic_request_does_not_scan_dormant_checkout(tmp_path: Path) -> None:
+    async def _run() -> None:
+        queue = _RecordingQueue()
+        ctx, active = _build(tmp_path, queue=queue)
+        dormant = tmp_path / "dormant"
+        (dormant / ".git").mkdir(parents=True)
+        (dormant / ".git/HEAD").touch()
+        _register(ctx.settings, dormant, "dormant")
+        loop = WatchLoop(ctx, source=_FakeSource())
+        await loop.start()
+        queue.submitted.clear()
+        await loop.request_scan(ctx.tasks.begin("automatic-sync"))
+        scans = queue.jobs(CollectionSyncJob)
+        assert len(scans) == 1
+        assert isinstance(scans[0], CollectionSyncJob)
+        assert scans[0].resolved_root == active
+        assert scans[0].automatic
+
+        queue.submitted.clear()
+        await loop.request_scan(ctx.tasks.begin("sync"))
+        assert {
+            scan.resolved_root
+            for scan in queue.jobs(CollectionSyncJob)
+            if isinstance(scan, CollectionSyncJob)
+        } == {active, dormant}
+        await loop.stop()
 
     asyncio.run(_run())
 
@@ -1070,9 +1198,9 @@ def test_begin_collection_cancels_a_stale_deferred_purge(tmp_path: Path) -> None
         loop = WatchLoop(ctx, source=source)
         await loop.start()
         assert loop._submitter is not None
-        extra = RouteKey("testdb", "extra")
+        extra = RouteKey("testdb", "col")
         _reconciler(loop).defer_purge(extra)
-        loop.start_watching("extra", root)  # re-registration makes it live
+        await loop.start_watching("col", root)  # re-registration makes it live
         assert extra not in _reconciler(loop)._pending_purges  # cancelled at once
         await loop.stop()
 
@@ -1092,9 +1220,9 @@ def test_register_status_completed_only_after_watch_installed(
     reg_holder: list[TaskState] = []
     original = WatchLoop.start_watching
 
-    def spy(self: WatchLoop, collection: str, resolved: Path) -> None:
+    async def spy(self: WatchLoop, collection: str, resolved: Path) -> None:
         status_at_watch.append(reg_holder[0].status)
-        original(self, collection, resolved)
+        await original(self, collection, resolved)
 
     monkeypatch.setattr(WatchLoop, "start_watching", spy)
 
@@ -1432,6 +1560,35 @@ def test_request_scan_skips_a_registered_temp_root(tmp_path: Path) -> None:
     asyncio.run(_run())
 
 
+def test_request_scan_follows_a_registered_root_replaced_by_a_symlink(
+    tmp_path: Path,
+) -> None:
+    async def _run() -> None:
+        queue = _RecordingQueue()
+        ctx, root = _build(tmp_path, queue=queue)
+        loop = WatchLoop(ctx, source=_FakeSource())
+        await loop.start()
+        try:
+            queue.submitted.clear()
+            moved = root.with_name("moved")
+            root.rename(moved)
+            root.symlink_to(moved, target_is_directory=True)
+
+            umbrella = ctx.tasks.begin("sync")
+            await loop.request_scan(umbrella)
+            assert umbrella.status == "completed"
+            scans = queue.jobs(CollectionSyncJob)
+            assert len(scans) == 1
+            scan = scans[0]
+            assert isinstance(scan, CollectionSyncJob)
+            assert scan.resolved_root == moved.resolve()
+            assert not scan.automatic
+        finally:
+            await loop.stop()
+
+    asyncio.run(_run())
+
+
 def test_request_scan_skips_an_unresolvable_root(tmp_path: Path) -> None:
     """A registration whose resolve() raises (ELOOP) is skipped, not fatal.
 
@@ -1716,6 +1873,35 @@ def test_batch_with_every_path_filtered_out_requests_no_finalize(
         source.emit(root, _fs(root / "gone.bin", deleted=True))
         await asyncio.sleep(0.15)
         assert queue.submitted == []
+        await loop.stop()
+
+    asyncio.run(_run())
+
+
+@pytest.mark.parametrize(
+    "marker",
+    [".punt-labs/quarry/opt-out", ".punt-labs/local/quarry/disabled"],
+)
+def test_parent_watch_skips_disabled_child_deltas(tmp_path: Path, marker: str) -> None:
+    async def _run() -> None:
+        queue = _RecordingQueue()
+        ctx, root = _build(tmp_path, queue=queue)
+        source = _FakeSource()
+        loop = WatchLoop(ctx, source=source)
+        await loop.start()
+        queue.submitted.clear()
+        child = root / "child"
+        marker_path = child / marker
+        marker_path.parent.mkdir(parents=True)
+        marker_path.touch()
+        source.emit(root, _fs(_write(child, "changed.md")))
+        source.emit(root, _fs(child / "gone.md", deleted=True))
+        source.emit(root, _fs(_write(root, "allowed.md")))
+        await asyncio.sleep(0.15)
+        assert queue.jobs(DocumentDeleteJob) == []
+        assert [
+            job.path.name for _, job in queue.submitted if isinstance(job, FileIndexJob)
+        ] == ["allowed.md"]
         await loop.stop()
 
     asyncio.run(_run())

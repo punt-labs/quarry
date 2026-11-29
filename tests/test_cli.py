@@ -21,6 +21,7 @@ import pytest
 from typer.testing import CliRunner
 
 from quarry.__main__ import app
+from quarry.api import RegistrationInfo, RegistrationList
 from quarry.client import (
     HttpError,
     QuarryClient,
@@ -420,6 +421,72 @@ class TestSyncRegisterDeregister:
         transport.body_for("POST", "/v1/sync")
 
 
+def test_implicit_purge_does_not_target_covering_opted_out_parent(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    child = tmp_path / "child"
+    marker = child / ".punt-labs/local/quarry/enabled"
+    marker.parent.mkdir(parents=True)
+    marker.touch()
+    opt_out = tmp_path / ".punt-labs/quarry/opt-out"
+    opt_out.parent.mkdir(parents=True)
+    opt_out.touch()
+    client = MagicMock()
+    client.list_registrations.return_value = RegistrationList(
+        total_registrations=1,
+        registrations=[
+            RegistrationInfo(
+                collection="parent",
+                directory=str(tmp_path),
+                registered_at="2026-01-01",
+            )
+        ],
+    )
+    monkeypatch.chdir(child)
+    with patch.object(TargetResolver, "connect", return_value=client):
+        result = runner.invoke(app, ["disable", "--purge"])
+    assert result.exit_code == 0, result.output
+    client.deregister.assert_not_called()
+    client.delete_collection.assert_not_called()
+    assert not marker.exists()
+    assert opt_out.exists()
+
+
+@pytest.mark.parametrize("directory", [[], ["."]], ids=["implicit", "explicit-dot"])
+def test_purge_targets_enabled_checkout_only_when_directory_is_implicit(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, directory: list[str]
+) -> None:
+    child = tmp_path / "child"
+    child.mkdir()
+    marker = tmp_path / ".punt-labs/local/quarry/enabled"
+    marker.parent.mkdir(parents=True)
+    marker.touch()
+    client = MagicMock()
+    client.list_registrations.return_value = RegistrationList(
+        total_registrations=1,
+        registrations=[
+            RegistrationInfo(
+                collection="parent",
+                directory=str(tmp_path),
+                registered_at="2026-01-01",
+            )
+        ],
+    )
+    monkeypatch.chdir(child)
+    with patch.object(TargetResolver, "connect", return_value=client):
+        result = runner.invoke(app, ["disable", "--purge", *directory])
+    assert result.exit_code == 0, result.output
+    if directory:
+        client.deregister.assert_not_called()
+        client.delete_collection.assert_not_called()
+        assert marker.exists()
+        return
+    client.deregister.assert_called_once()
+    assert client.deregister.call_args.args[0].collection == "parent"
+    assert not client.deregister.call_args.args[0].keep_data
+    assert not marker.exists()
+
+
 class TestStatus:
     @pytest.mark.parametrize(
         "options", [["--json"], [], ["--quiet"]], ids=["json", "text", "quiet"]
@@ -432,6 +499,11 @@ class TestStatus:
         options: list[str],
     ) -> None:
         monkeypatch.setenv("HOME", str(tmp_path))
+        monkeypatch.chdir(tmp_path)
+        marker = tmp_path / ".punt-labs/quarry/enabled"
+        marker.parent.mkdir(parents=True)
+        marker.touch()
+        activation = f"Quarry on: project enabled ({marker})"
         with patch.object(
             RecordingTransport,
             "request",
@@ -453,6 +525,7 @@ class TestStatus:
                 "disk_bytes": None,
                 "live_bytes": None,
                 "free_disk_bytes": None,
+                "enablement": activation,
             }
         else:
             assert result.stdout == (
@@ -466,6 +539,7 @@ class TestStatus:
                 "   Free disk:      free unmeasured\n"
                 "   Model:          synthetic-private-model\n"
                 "   Provider:       cpu\n"
+                f"{activation}\n"
             )
         assert result.stderr == ""
         log = (tmp_path / ".punt-labs/quarry/logs/quarry.log").read_text(

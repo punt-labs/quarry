@@ -74,8 +74,8 @@ class SyncDiagnostics:
         )
 
     @staticmethod
-    def enable_status(registry_path: Path, cwd: str) -> CheckResult:
-        """Report whether *cwd* has quarry enabled and its config is present."""
+    def enable_status(cwd: str) -> CheckResult:
+        """Report whether the checkout's effective Quarry marker is on."""
         from quarry.doctor_enable_status import EnableStatus  # noqa: PLC0415
 
-        return EnableStatus(registry_path, cwd).result()
+        return EnableStatus(cwd).result()

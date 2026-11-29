@@ -116,7 +116,7 @@ class TestT23DisableCLIHappyPath:
             enable_result = runner.invoke(app, ["enable", str(project)])
             assert enable_result.exit_code == 0, enable_result.output
 
-            disable_result = runner.invoke(app, ["disable", str(project)])
+            disable_result = runner.invoke(app, ["disable", "--purge", str(project)])
 
         assert disable_result.exit_code == 0, disable_result.output
         assert "Disabled" in disable_result.output
@@ -259,7 +259,8 @@ class TestEnableCLICoveredByParent:
         assert "Traceback" not in result.output
         assert [r for r in caplog.records if r.levelno >= logging.ERROR] == []
         assert seeded.registered == []
-        assert (child / ".punt-labs" / "quarry" / "config.md").is_file()
+        assert (child / ".punt-labs/local/quarry/enabled").is_file()
+        assert not (child / ".punt-labs/quarry/config.md").exists()
 
     def test_json_carries_covered_by(self, tmp_path: Path) -> None:
         parent, child, seeded = self._seeded(tmp_path)

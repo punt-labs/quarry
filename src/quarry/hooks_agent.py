@@ -1,6 +1,6 @@
 """Handle session-end, web-search, read, and subagent-stop lifecycle hooks.
 
-Each is a ``HookAgent`` staticmethod with the ``run_hook`` shape — a
+Each is a ``HookAgent`` staticmethod with the ``HookDispatch.run`` shape — a
 ``Callable[[dict[str, object]], dict[str, object]]`` — matching every existing
 handler in :mod:`quarry.hooks`.  The orchestration logic (parse → filter →
 send) lives in these methods; the substantive work (archive/scrub/send)

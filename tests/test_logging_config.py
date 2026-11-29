@@ -74,7 +74,8 @@ def test_detached_dispatch_logs_exit_status(
     script = (
         "from unittest.mock import patch\n"
         "from quarry.sync_worker import SyncWorker\n"
-        "with patch('quarry.__main__.app', side_effect=SystemExit("
+        "from quarry.background_scan import BackgroundScan\n"
+        "with patch.object(BackgroundScan, 'dispatch', side_effect=SystemExit("
         + str(code)
         + ")):\n"
         "    SyncWorker.main()\n"

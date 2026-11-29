@@ -35,7 +35,7 @@ class DisableLines:
                 (r.config_removed, "  Config file removed"),
                 (
                     r.import_pruned,
-                    "  Removed @.punt-labs/quarry/CLAUDE.md from CLAUDE.md",
+                    f"  Removed {r.scope.guide_import} from {r.scope.host}",
                 ),
                 (
                     r.enabled_marker_removed,

@@ -1,8 +1,8 @@
 """Every hook entry point fails open: an exception never reaches Claude Code.
 
-A hook that raised would interrupt the session.  Each entry point of
-``quarry-hook`` runs its handler through :func:`quarry._stdlib.run_hook`, which
-logs the failure and writes an empty response.  The test makes each handler raise
+A hook that raised would interrupt the session. Each ``quarry-hook`` entry point
+runs its handler through :meth:`quarry.hook_dispatch.HookDispatch.run`, which
+logs failures and writes an empty response. The test makes each handler raise
 and asserts the entry point still answers ``{}`` and does not raise.
 """
 
@@ -43,6 +43,20 @@ def test_the_table_covers_every_entry_point() -> None:
     assert set(_TARGETS) == set(_hook_entry._HANDLERS)  # pyright: ignore[reportPrivateUsage]
 
 
+def test_off_checkout_still_runs_session_setup(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (tmp_path / ".git").mkdir()
+    monkeypatch.setattr(sys, "stdin", io.StringIO(f'{{"cwd": "{tmp_path}"}}'))
+    monkeypatch.setattr(sys, "argv", ["quarry-hook", "session-setup"])
+    with (
+        patch("quarry.hook_dispatch.LoggingConfig.hook"),
+        patch(_TARGETS["session-setup"], return_value={}) as deploy_commands,
+    ):
+        _hook_entry.main()
+    deploy_commands.assert_called_once_with({"cwd": str(tmp_path)})
+
+
 @pytest.mark.parametrize("event", sorted(_TARGETS))
 def test_a_raising_handler_answers_an_empty_object_and_does_not_raise(
     event: str,
@@ -54,7 +68,7 @@ def test_a_raising_handler_answers_an_empty_object_and_does_not_raise(
     target = _TARGETS[event]
     replacement = staticmethod(_raiser) if ".HookAgent." in target else _raiser
     with (
-        patch("quarry._stdlib.LoggingConfig.hook"),
+        patch("quarry.hook_dispatch.LoggingConfig.hook"),
         patch(target, new=replacement),
     ):
         _hook_entry._HANDLERS[event]()  # pyright: ignore[reportPrivateUsage]
@@ -70,7 +84,7 @@ def test_an_unserializable_reply_answers_an_empty_object(
 ) -> None:
     monkeypatch.setattr(sys, "stdin", io.StringIO("{}"))
     with (
-        patch("quarry._stdlib.LoggingConfig.hook"),
+        patch("quarry.hook_dispatch.LoggingConfig.hook"),
         patch(_TARGETS["session-start"], new=lambda _payload: {"x": object()}),
     ):
         _hook_entry._HANDLERS["session-start"]()  # pyright: ignore[reportPrivateUsage]
@@ -93,7 +107,7 @@ def test_malformed_payload_is_one_private_warning(
     caplog.set_level(logging.WARNING)
     monkeypatch.setattr(sys, "stdin", io.StringIO(raw))
     monkeypatch.setattr(sys, "argv", ["quarry-hook", event])
-    with patch("quarry._stdlib.LoggingConfig.hook"):
+    with patch("quarry.hook_dispatch.LoggingConfig.hook"):
         _hook_entry.main()
     assert capsys.readouterr().out == "{}\n"
     assert len(caplog.records) == 1
@@ -141,7 +155,7 @@ def test_invalid_utf8_is_one_private_warning(
         writer.close()
         monkeypatch.setattr(sys, "stdin", stdin)
         monkeypatch.setattr(sys, "argv", ["quarry-hook", "session-start"])
-        with patch("quarry._stdlib.LoggingConfig.hook"):
+        with patch("quarry.hook_dispatch.LoggingConfig.hook"):
             _hook_entry.main()
     assert capsys.readouterr().out == "{}\n"
     assert len(caplog.records) == 1

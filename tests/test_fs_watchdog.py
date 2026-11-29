@@ -113,6 +113,27 @@ def test_is_alive_false_after_unschedule(tmp_path: Path) -> None:
         source.stop()
 
 
+def test_unschedule_removes_only_its_own_callback(tmp_path: Path) -> None:
+    source = WatchdogSource(use_polling=True, poll_interval_s=0.1)
+    removed, retained = _Recorder(), _Recorder()
+    try:
+        first = source.schedule(tmp_path, removed)
+        second = source.schedule(tmp_path, retained)
+        assert first is not None and second is not None
+        assert first is not second
+        source.unschedule(first)
+        assert not source.is_alive(first)
+        assert source.is_alive(second)
+        path = tmp_path / "new.md"
+        path.write_text("test")
+        assert retained.wait_for(lambda event: event.path == path)
+        assert not removed.events
+        source.unschedule(second)
+        assert not source.is_alive(second)
+    finally:
+        source.stop()
+
+
 def test_is_alive_false_for_none_and_foreign_handles() -> None:
     source = WatchdogSource(use_polling=True, poll_interval_s=0.1)
     try:

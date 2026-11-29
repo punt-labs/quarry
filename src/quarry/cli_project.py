@@ -1,44 +1,38 @@
-"""The ``quarry enable`` / ``quarry disable`` project-capture commands.
-
-The registry is the daemon's (DES-031 I2): ``enable``/``disable`` read coverage
-over the wire and register/deregister via the injected client, never a local
-``SyncRegistry``.  The project files (config.md, CLAUDE.md, ethos ext) are the
-client's and are written/removed locally.  The chunk purge on disable is a
-daemon call dispatched fire-and-forget (DES-001).
-"""
+"""Serialize project command results for CLI presentation."""
 
 from __future__ import annotations
 
 import dataclasses
 from pathlib import Path
-from typing import TYPE_CHECKING, Annotated, Self, final
-
-import typer
+from typing import TYPE_CHECKING, Self, final
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
 
     from quarry.cli_captures import CliPlumbing
+    from quarry.enable_contract import DisableResult, EnableResult
 
 
 @final
-class ProjectCli:
-    """Serve ``enable``/``disable`` around an injected plumbing bundle."""
+class ProjectOutput:
+    """Emit equivalent human-readable and JSON project command results."""
 
     __slots__ = ("_p",)
 
     _p: CliPlumbing
 
     def __new__(cls, plumbing: CliPlumbing) -> Self:
-        """Bind project enablement commands to shared CLI plumbing."""
+        """Bind the project output adapter to the active CLI."""
         self = super().__new__(cls)
         self._p = plumbing
         return self
 
-    def register(self, app: typer.Typer) -> None:
-        """Attach the ``enable`` and ``disable`` commands to *app*."""
-        app.command(name="enable")(self._p.cli_errors(self._enable))
-        app.command(name="disable")(self._p.cli_errors(self._disable))
+    def emit(self, result: EnableResult | DisableResult, lines: list[str]) -> None:
+        """Emit a command result in the output mode selected by the user."""
+        self._p.emit(
+            dataclasses.asdict(result, dict_factory=self._json_safe_dict),
+            "\n".join(lines),
+        )
 
     @staticmethod
     def _json_safe_dict(pairs: Iterable[tuple[str, object]]) -> dict[str, object]:
@@ -52,62 +46,9 @@ class ProjectCli:
         uniformly (not just on the one nested field) so any future
         ``Path``-carrying field gets the same treatment for free.
         """
-        return {k: (str(v) if isinstance(v, Path) else v) for k, v in pairs}
+        return dict(map(ProjectOutput._json_safe_pair, pairs))
 
-    def _enable(
-        self,
-        directory: Annotated[
-            Path, typer.Argument(help="Project directory to enable (default: cwd)")
-        ] = Path(),
-        collection: Annotated[
-            str, typer.Option("--collection", "-c", help="Override collection name")
-        ] = "",
-    ) -> None:
-        """Enable quarry knowledge capture for a project directory."""
-        from quarry.enable import enable_project  # noqa: PLC0415
-
-        # A ValueError (e.g. a --collection that contradicts the covering
-        # registration) propagates to the shared _cli_errors boundary: stdout
-        # stays empty (no spurious JSON error object under --json), the
-        # diagnostic goes to stderr, exit 1.
-        # Pass the raw path: enable_project owns normalization
-        # (expanduser().resolve()). Resolving here would turn "~/proj" into
-        # "./~/proj" before the tilde is ever expanded.
-        from quarry.enable_report import EnableReport  # noqa: PLC0415
-
-        result = enable_project(
-            directory, self._p.client(), collection_override=collection
-        )
-        lines = EnableReport(result).lines()
-        self._p.emit(
-            dataclasses.asdict(result, dict_factory=self._json_safe_dict),
-            "\n".join(lines),
-        )
-
-    def _disable(
-        self,
-        directory: Annotated[
-            Path, typer.Argument(help="Project directory to disable (default: cwd)")
-        ] = Path(),
-        keep_data: Annotated[
-            bool, typer.Option("--keep-data", help="Keep indexed data in LanceDB")
-        ] = False,
-    ) -> None:
-        """Disable quarry knowledge capture for a project directory."""
-        # disable_project is idempotent: a directory with no covering registration
-        # is a no-op success (result.collection == ""), not an error. A covered
-        # child is handled too: its own files are removed, the parent's
-        # registration and captures are kept, and the exit is 0 with a line
-        # naming the parent registration and whether it still captures the
-        # directory.
-        # Pass the raw path: disable_project owns normalization
-        # (expanduser().resolve()). Resolving here would mangle "~/proj".
-        from quarry.disable_report import DisableReport  # noqa: PLC0415
-        from quarry.enable import disable_project  # noqa: PLC0415
-
-        result = disable_project(directory, self._p.client(), keep_data=keep_data)
-        lines = DisableReport(result, keep_data=keep_data).lines()
-        self._p.emit(
-            dataclasses.asdict(result, dict_factory=self._json_safe_dict),
-            "\n".join(lines),
-        )
+    @staticmethod
+    def _json_safe_pair(pair: tuple[str, object]) -> tuple[str, object]:
+        key, value = pair
+        return key, str(value) if isinstance(value, Path) else value

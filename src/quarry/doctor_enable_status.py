@@ -2,63 +2,36 @@
 
 from __future__ import annotations
 
-import contextlib
 from pathlib import Path
 from typing import Self, final
 
-from quarry.collection_resolver import CollectionResolver
+from quarry.enablement_state import Activation
 from quarry.results import CheckResult
-from quarry.sync_registry import SyncRegistry
 
 __all__ = ["EnableStatus"]
 
 
 @final
 class EnableStatus:
-    """Judge a directory's enablement from its covering registration and config.
+    """Report the effective repository marker independently of the daemon."""
 
-    A directory is enabled when a registration covers it (its own or a
-    parent's) and its own ``config.md`` exists: the registration is shared
-    across a tree, the config is per repo.
-    """
+    __slots__ = ("_cwd",)
 
-    __slots__ = ("_cwd", "_registry_path")
-
-    _registry_path: Path
     _cwd: str
 
-    def __new__(cls, registry_path: Path, cwd: str) -> Self:
-        """Bind the registry database and the directory to report on."""
+    def __new__(cls, cwd: str) -> Self:
+        """Bind the directory to report on."""
         self = super().__new__(cls)
-        self._registry_path = registry_path
         self._cwd = cwd
         return self
 
     def result(self) -> CheckResult:
-        """Return the pass/fail check naming the collection and what is missing."""
-        with contextlib.closing(SyncRegistry(self._registry_path)) as conn:
-            covering = (
-                CollectionResolver(conn).covering_registration(self._cwd)
-                if self._cwd
-                else None
-            )
-        if covering is None:
-            return self._check("not enabled -- run 'quarry enable'", passed=False)
-        config = Path(self._cwd) / ".punt-labs" / "quarry" / "config.md"
-        parts = [
-            (
-                f"collection: {covering.collection}, "
-                f"captures: {covering.collection}-captures"
-            )
-        ]
-        if Path(covering.directory) != Path(self._cwd).resolve():
-            parts.append(f"registration: {covering.directory}")
-        if not config.is_file():
-            parts.append("config.md missing (run 'quarry enable')")
-        return self._check(", ".join(parts), passed=config.is_file())
+        """Return the check naming the marker that decided effective enablement."""
+        state = Activation.governing(Path(self._cwd))
+        return self._check(state.describe(), passed=state.enabled)
 
     @staticmethod
     def _check(message: str, *, passed: bool) -> CheckResult:
         return CheckResult(
-            name="Enable status", passed=passed, message=message, required=False
+            name="Sync enable", passed=passed, message=message, required=False
         )

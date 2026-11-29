@@ -8,7 +8,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from quarry.guidance import REPO_IMPORT_LINE, Guidance
+from quarry.checkout_guide import CheckoutGuide
+from quarry.guidance import REPO_IMPORT_LINE
 
 
 def _fake_files_raising(exc: type[BaseException]) -> Callable[[str], object]:
@@ -27,7 +28,7 @@ def test_repo_import_line_is_canonical() -> None:
 
 
 def test_deposit_writes_guide_wholesale(tmp_path: Path) -> None:
-    guidance = Guidance(tmp_path)
+    guidance = CheckoutGuide(tmp_path)
     guidance.deposit()
     text = guidance.guide_path.read_text()
     assert guidance.guide_path == tmp_path / ".punt-labs" / "quarry" / "CLAUDE.md"
@@ -35,12 +36,14 @@ def test_deposit_writes_guide_wholesale(tmp_path: Path) -> None:
     assert "/find" in text
 
 
-def test_deposit_overwrites_hand_edit(tmp_path: Path) -> None:
-    """The vendored zone is deterministic: a hand edit is replaced wholesale."""
-    guidance = Guidance(tmp_path)
+def test_deposit_keeps_guide_pinned_until_refresh(tmp_path: Path) -> None:
+    """Only an explicit refresh replaces a pinned guide."""
+    guidance = CheckoutGuide(tmp_path)
     guidance.deposit()
     guidance.guide_path.write_text("tampered\n")
     guidance.deposit()
+    assert guidance.guide_path.read_text() == "tampered\n"
+    guidance.refresh()
     assert guidance.guide_path.read_text().startswith("# Quarry\n")
 
 
@@ -55,7 +58,7 @@ def test_deposit_refuses_symlinked_ancestor_and_spares_external(tmp_path: Path) 
     (repo / ".punt-labs").symlink_to(external)
 
     with pytest.raises(ValueError, match="ancestor"):
-        Guidance(repo).deposit()
+        CheckoutGuide(repo).deposit()
 
     assert victim.read_text() == "external file the attacker wants clobbered\n"
 
@@ -65,7 +68,7 @@ def test_deposit_raises_when_packaged_resource_missing(
 ) -> None:
     monkeypatch.setattr("quarry.guidance.files", _fake_files_raising(FileNotFoundError))
     with pytest.raises(RuntimeError, match=r"quarry\.data:repo-guide\.md"):
-        Guidance(tmp_path).deposit()
+        CheckoutGuide(tmp_path).deposit()
 
 
 def test_deposit_raises_when_data_package_missing(
@@ -75,4 +78,4 @@ def test_deposit_raises_when_data_package_missing(
         "quarry.guidance.files", _fake_files_raising(ModuleNotFoundError)
     )
     with pytest.raises(RuntimeError, match=r"quarry\.data:repo-guide\.md"):
-        Guidance(tmp_path).deposit()
+        CheckoutGuide(tmp_path).deposit()

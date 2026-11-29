@@ -57,7 +57,7 @@
   },
   "src/quarry/_stdlib.py": {
     "efferent_coupling": 4.0,
-    "public_names": 6.0,
+    "public_names": 5.0,
     "circular_imports": 0.0,
     "max_lcom": 0.667,
     "avg_lcom": 0.667
@@ -70,11 +70,11 @@
     "avg_lcom": 0.0
   },
   "src/quarry/api/__init__.py": {
-    "avg_lcom": 0.0,
-    "circular_imports": 0.0,
     "efferent_coupling": 16.0,
+    "public_names": 40.0,
+    "circular_imports": 0.0,
     "max_lcom": 0.0,
-    "public_names": 40.0
+    "avg_lcom": 0.0
   },
   "src/quarry/api/capture_ingest.py": {
     "avg_lcom": 0.0,
@@ -112,11 +112,11 @@
     "public_names": 2.0
   },
   "src/quarry/api/deregister.py": {
-    "avg_lcom": 0.0,
-    "circular_imports": 0.0,
     "efferent_coupling": 0.0,
+    "public_names": 2.0,
+    "circular_imports": 0.0,
     "max_lcom": 0.0,
-    "public_names": 2.0
+    "avg_lcom": 0.0
   },
   "src/quarry/api/documents.py": {
     "avg_lcom": 0.0,
@@ -168,11 +168,11 @@
     "public_names": 2.0
   },
   "src/quarry/api/registrations.py": {
-    "avg_lcom": 0.0,
-    "circular_imports": 0.0,
     "efferent_coupling": 0.0,
+    "public_names": 4.0,
+    "circular_imports": 0.0,
     "max_lcom": 0.0,
-    "public_names": 4.0
+    "avg_lcom": 0.0
   },
   "src/quarry/api/search.py": {
     "avg_lcom": 0.0,
@@ -314,6 +314,13 @@
     "max_lcom": 0.0,
     "public_names": 2.0
   },
+  "src/quarry/background_scan.py": {
+    "efferent_coupling": 3.0,
+    "public_names": 1.0,
+    "circular_imports": 0.0,
+    "max_lcom": 0.0,
+    "avg_lcom": 0.0
+  },
   "src/quarry/capture.py": {
     "efferent_coupling": 2.0,
     "public_names": 2.0,
@@ -391,9 +398,37 @@
     "max_lcom": 0.0,
     "avg_lcom": 0.0
   },
+  "src/quarry/checkout_activation_files.py": {
+    "efferent_coupling": 4.0,
+    "public_names": 1.0,
+    "circular_imports": 0.0,
+    "max_lcom": 0.611,
+    "avg_lcom": 0.611
+  },
+  "src/quarry/checkout_guide.py": {
+    "efferent_coupling": 2.0,
+    "public_names": 2.0,
+    "circular_imports": 0.0,
+    "max_lcom": 0.0,
+    "avg_lcom": 0.0
+  },
   "src/quarry/checkout_ignore.py": {
     "efferent_coupling": 0.0,
     "public_names": 1.0,
+    "circular_imports": 0.0,
+    "max_lcom": 0.0,
+    "avg_lcom": 0.0
+  },
+  "src/quarry/checkout_ignore_rules.py": {
+    "efferent_coupling": 2.0,
+    "public_names": 2.0,
+    "circular_imports": 0.0,
+    "max_lcom": 0.0,
+    "avg_lcom": 0.0
+  },
+  "src/quarry/checkout_reports.py": {
+    "efferent_coupling": 2.0,
+    "public_names": 2.0,
     "circular_imports": 0.0,
     "max_lcom": 0.0,
     "avg_lcom": 0.0
@@ -419,6 +454,13 @@
     "max_lcom": 0.0,
     "avg_lcom": 0.0
   },
+  "src/quarry/claude_import_document.py": {
+    "efferent_coupling": 1.0,
+    "public_names": 1.0,
+    "circular_imports": 0.0,
+    "max_lcom": 0.0,
+    "avg_lcom": 0.0
+  },
   "src/quarry/claude_json_prune.py": {
     "efferent_coupling": 8.0,
     "public_names": 1.0,
@@ -436,6 +478,13 @@
   "src/quarry/claude_permissions.py": {
     "efferent_coupling": 2.0,
     "public_names": 3.0,
+    "circular_imports": 0.0,
+    "max_lcom": 0.0,
+    "avg_lcom": 0.0
+  },
+  "src/quarry/claude_settings_permissions.py": {
+    "efferent_coupling": 4.0,
+    "public_names": 1.0,
     "circular_imports": 0.0,
     "max_lcom": 0.524,
     "avg_lcom": 0.262
@@ -539,6 +588,13 @@
     "avg_lcom": 0.0
   },
   "src/quarry/cli_repair.py": {
+    "efferent_coupling": 3.0,
+    "public_names": 1.0,
+    "circular_imports": 0.0,
+    "max_lcom": 0.0,
+    "avg_lcom": 0.0
+  },
+  "src/quarry/cli_scoped_project.py": {
     "efferent_coupling": 3.0,
     "public_names": 1.0,
     "circular_imports": 0.0,
@@ -649,6 +705,13 @@
     "efferent_coupling": 0.0,
     "max_lcom": 0.0,
     "public_names": 1.0
+  },
+  "src/quarry/collection_sync.py": {
+    "efferent_coupling": 7.0,
+    "public_names": 2.0,
+    "circular_imports": 0.0,
+    "max_lcom": 0.0,
+    "avg_lcom": 0.0
   },
   "src/quarry/collections.py": {
     "avg_lcom": 0.0,
@@ -776,6 +839,13 @@
     "max_lcom": 0.0,
     "avg_lcom": 0.0
   },
+  "src/quarry/daemon/collection_scan_job.py": {
+    "efferent_coupling": 7.0,
+    "public_names": 1.0,
+    "circular_imports": 0.0,
+    "max_lcom": 0.0,
+    "avg_lcom": 0.0
+  },
   "src/quarry/daemon/collection_worker.py": {
     "efferent_coupling": 4.0,
     "public_names": 1.0,
@@ -825,6 +895,20 @@
     "max_lcom": 0.667,
     "avg_lcom": 0.667
   },
+  "src/quarry/daemon/document_delete_job.py": {
+    "efferent_coupling": 5.0,
+    "public_names": 1.0,
+    "circular_imports": 0.0,
+    "max_lcom": 0.0,
+    "avg_lcom": 0.0
+  },
+  "src/quarry/daemon/file_index_job.py": {
+    "efferent_coupling": 6.0,
+    "public_names": 1.0,
+    "circular_imports": 0.0,
+    "max_lcom": 0.0,
+    "avg_lcom": 0.0
+  },
   "src/quarry/daemon/finalize_job.py": {
     "efferent_coupling": 5.0,
     "public_names": 1.0,
@@ -854,18 +938,18 @@
     "avg_lcom": 0.0
   },
   "src/quarry/daemon/fs_watchdog.py": {
-    "efferent_coupling": 3.0,
+    "efferent_coupling": 2.0,
     "public_names": 2.0,
     "circular_imports": 0.0,
-    "max_lcom": 1.0,
-    "avg_lcom": 0.5
+    "max_lcom": 0.3,
+    "avg_lcom": 0.3
   },
   "src/quarry/daemon/index_jobs.py": {
-    "avg_lcom": 0.0,
+    "efferent_coupling": 3.0,
+    "public_names": 0.0,
     "circular_imports": 0.0,
-    "efferent_coupling": 7.0,
     "max_lcom": 0.0,
-    "public_names": 3.0
+    "avg_lcom": 0.0
   },
   "src/quarry/daemon/ingest_jobs.py": {
     "avg_lcom": 0.0,
@@ -1049,6 +1133,13 @@
     "max_lcom": 0.0,
     "avg_lcom": 0.0
   },
+  "src/quarry/daemon/registration_decision.py": {
+    "efferent_coupling": 2.0,
+    "public_names": 1.0,
+    "circular_imports": 0.0,
+    "max_lcom": 0.267,
+    "avg_lcom": 0.267
+  },
   "src/quarry/daemon/registration_lifecycle.py": {
     "efferent_coupling": 3.0,
     "public_names": 2.0,
@@ -1162,11 +1253,18 @@
     "avg_lcom": 0.0
   },
   "src/quarry/daemon/routes/registrations.py": {
-    "avg_lcom": 0.4,
-    "circular_imports": 0.0,
     "efferent_coupling": 7.0,
+    "public_names": 2.0,
+    "circular_imports": 0.0,
     "max_lcom": 0.4,
-    "public_names": 2.0
+    "avg_lcom": 0.4
+  },
+  "src/quarry/daemon/routes/scan_request.py": {
+    "efferent_coupling": 1.0,
+    "public_names": 2.0,
+    "circular_imports": 0.0,
+    "max_lcom": 0.0,
+    "avg_lcom": 0.0
   },
   "src/quarry/daemon/routes/search.py": {
     "efferent_coupling": 2.0,
@@ -1204,11 +1302,11 @@
     "avg_lcom": 0.5
   },
   "src/quarry/daemon/routes/sync.py": {
-    "avg_lcom": 0.0,
-    "circular_imports": 0.0,
     "efferent_coupling": 2.0,
+    "public_names": 1.0,
+    "circular_imports": 0.0,
     "max_lcom": 0.0,
-    "public_names": 2.0
+    "avg_lcom": 0.0
   },
   "src/quarry/daemon/routes/task_status.py": {
     "efferent_coupling": 1.0,
@@ -1242,8 +1340,8 @@
     "efferent_coupling": 0.0,
     "public_names": 1.0,
     "circular_imports": 0.0,
-    "max_lcom": 0.167,
-    "avg_lcom": 0.167
+    "max_lcom": 0.0,
+    "avg_lcom": 0.0
   },
   "src/quarry/daemon/server.py": {
     "efferent_coupling": 14.0,
@@ -1357,12 +1455,26 @@
     "max_lcom": 0.533,
     "avg_lcom": 0.533
   },
+  "src/quarry/daemon/watch_activation.py": {
+    "efferent_coupling": 2.0,
+    "public_names": 2.0,
+    "circular_imports": 0.0,
+    "max_lcom": 0.667,
+    "avg_lcom": 0.334
+  },
   "src/quarry/daemon/watch_loop.py": {
     "efferent_coupling": 11.0,
     "public_names": 2.0,
     "circular_imports": 0.0,
-    "max_lcom": 0.45,
-    "avg_lcom": 0.45
+    "max_lcom": 0.341,
+    "avg_lcom": 0.341
+  },
+  "src/quarry/daemon/watch_paths.py": {
+    "efferent_coupling": 4.0,
+    "public_names": 1.0,
+    "circular_imports": 0.0,
+    "max_lcom": 0.0,
+    "avg_lcom": 0.0
   },
   "src/quarry/daemon/watch_reconcile.py": {
     "efferent_coupling": 4.0,
@@ -1370,6 +1482,13 @@
     "circular_imports": 0.0,
     "max_lcom": 0.278,
     "avg_lcom": 0.278
+  },
+  "src/quarry/daemon/watch_roots.py": {
+    "efferent_coupling": 3.0,
+    "public_names": 2.0,
+    "circular_imports": 0.0,
+    "max_lcom": 0.333,
+    "avg_lcom": 0.333
   },
   "src/quarry/daemon/watch_roster.py": {
     "efferent_coupling": 5.0,
@@ -1398,6 +1517,13 @@
     "circular_imports": 0.0,
     "max_lcom": 0.713,
     "avg_lcom": 0.713
+  },
+  "src/quarry/daemon/watch_subscriptions.py": {
+    "efferent_coupling": 2.0,
+    "public_names": 2.0,
+    "circular_imports": 0.0,
+    "max_lcom": 1.0,
+    "avg_lcom": 0.5
   },
   "src/quarry/daemon_ca_error.py": {
     "avg_lcom": 0.0,
@@ -1645,7 +1771,7 @@
     "avg_lcom": 0.0
   },
   "src/quarry/disable_notes.py": {
-    "efferent_coupling": 2.0,
+    "efferent_coupling": 1.0,
     "public_names": 2.0,
     "circular_imports": 0.0,
     "max_lcom": 0.0,
@@ -1708,7 +1834,7 @@
     "public_names": 2.0
   },
   "src/quarry/doctor_enable_status.py": {
-    "efferent_coupling": 3.0,
+    "efferent_coupling": 2.0,
     "public_names": 1.0,
     "circular_imports": 0.0,
     "max_lcom": 0.0,
@@ -1827,11 +1953,18 @@
     "avg_lcom": 0.7
   },
   "src/quarry/enable.py": {
-    "efferent_coupling": 5.0,
-    "public_names": 6.0,
+    "efferent_coupling": 3.0,
+    "public_names": 5.0,
     "circular_imports": 0.0,
-    "max_lcom": 0.267,
-    "avg_lcom": 0.267
+    "max_lcom": 0.0,
+    "avg_lcom": 0.0
+  },
+  "src/quarry/enable_contract.py": {
+    "efferent_coupling": 4.0,
+    "public_names": 3.0,
+    "circular_imports": 0.0,
+    "max_lcom": 0.0,
+    "avg_lcom": 0.0
   },
   "src/quarry/enable_report.py": {
     "efferent_coupling": 0.0,
@@ -1848,7 +1981,7 @@
     "avg_lcom": 0.0
   },
   "src/quarry/enablement.py": {
-    "efferent_coupling": 7.0,
+    "efferent_coupling": 4.0,
     "public_names": 3.0,
     "circular_imports": 0.0,
     "max_lcom": 0.0,
@@ -1860,6 +1993,13 @@
     "circular_imports": 0.0,
     "max_lcom": 0.0,
     "avg_lcom": 0.0
+  },
+  "src/quarry/enablement_state.py": {
+    "efferent_coupling": 1.0,
+    "public_names": 3.0,
+    "circular_imports": 0.0,
+    "max_lcom": 0.9,
+    "avg_lcom": 0.617
   },
   "src/quarry/env_file.py": {
     "efferent_coupling": 3.0,
@@ -2050,6 +2190,13 @@
     "max_lcom": 0.0,
     "avg_lcom": 0.0
   },
+  "src/quarry/git_checkout_query.py": {
+    "efferent_coupling": 0.0,
+    "public_names": 1.0,
+    "circular_imports": 0.0,
+    "max_lcom": 0.0,
+    "avg_lcom": 0.0
+  },
   "src/quarry/gitignore.py": {
     "efferent_coupling": 3.0,
     "public_names": 2.0,
@@ -2058,7 +2205,7 @@
     "avg_lcom": 0.0
   },
   "src/quarry/governing_marker.py": {
-    "efferent_coupling": 3.0,
+    "efferent_coupling": 1.0,
     "public_names": 1.0,
     "circular_imports": 0.0,
     "max_lcom": 0.0,
@@ -2079,7 +2226,7 @@
     "public_names": 1.0
   },
   "src/quarry/guidance.py": {
-    "efferent_coupling": 1.0,
+    "efferent_coupling": 0.0,
     "public_names": 2.0,
     "circular_imports": 0.0,
     "max_lcom": 0.0,
@@ -2087,6 +2234,20 @@
   },
   "src/quarry/home_paths.py": {
     "efferent_coupling": 0.0,
+    "public_names": 2.0,
+    "circular_imports": 0.0,
+    "max_lcom": 0.0,
+    "avg_lcom": 0.0
+  },
+  "src/quarry/hook_config_fields.py": {
+    "efferent_coupling": 0.0,
+    "public_names": 2.0,
+    "circular_imports": 0.0,
+    "max_lcom": 0.0,
+    "avg_lcom": 0.0
+  },
+  "src/quarry/hook_dispatch.py": {
+    "efferent_coupling": 5.0,
     "public_names": 2.0,
     "circular_imports": 0.0,
     "max_lcom": 0.0,
@@ -2645,6 +2806,13 @@
     "max_lcom": 1.0,
     "avg_lcom": 1.0
   },
+  "src/quarry/mcp_enablement.py": {
+    "efferent_coupling": 8.0,
+    "public_names": 3.0,
+    "circular_imports": 0.0,
+    "max_lcom": 1.0,
+    "avg_lcom": 1.0
+  },
   "src/quarry/mcp_failure.py": {
     "efferent_coupling": 1.0,
     "public_names": 1.0,
@@ -2792,6 +2960,20 @@
     "max_lcom": 0.643,
     "avg_lcom": 0.643
   },
+  "src/quarry/permission_policy.py": {
+    "efferent_coupling": 0.0,
+    "public_names": 1.0,
+    "circular_imports": 0.0,
+    "max_lcom": 0.0,
+    "avg_lcom": 0.0
+  },
+  "src/quarry/personal_paths.py": {
+    "efferent_coupling": 4.0,
+    "public_names": 1.0,
+    "circular_imports": 0.0,
+    "max_lcom": 0.0,
+    "avg_lcom": 0.0
+  },
   "src/quarry/plugin_manifest.py": {
     "efferent_coupling": 4.0,
     "public_names": 1.0,
@@ -2840,6 +3022,20 @@
     "efferent_coupling": 1.0,
     "max_lcom": 0.0,
     "public_names": 1.0
+  },
+  "src/quarry/project_disable.py": {
+    "efferent_coupling": 6.0,
+    "public_names": 2.0,
+    "circular_imports": 0.0,
+    "max_lcom": 0.0,
+    "avg_lcom": 0.0
+  },
+  "src/quarry/project_enable.py": {
+    "efferent_coupling": 8.0,
+    "public_names": 2.0,
+    "circular_imports": 0.0,
+    "max_lcom": 0.0,
+    "avg_lcom": 0.0
   },
   "src/quarry/project_plugin_installs.py": {
     "efferent_coupling": 3.0,
@@ -3086,6 +3282,20 @@
     "max_lcom": 0.2,
     "avg_lcom": 0.2
   },
+  "src/quarry/scoped_disable_outcome.py": {
+    "efferent_coupling": 1.0,
+    "public_names": 1.0,
+    "circular_imports": 0.0,
+    "max_lcom": 0.0,
+    "avg_lcom": 0.0
+  },
+  "src/quarry/scoped_enablement.py": {
+    "efferent_coupling": 7.0,
+    "public_names": 1.0,
+    "circular_imports": 0.0,
+    "max_lcom": 0.083,
+    "avg_lcom": 0.083
+  },
   "src/quarry/scratch_paths.py": {
     "efferent_coupling": 0.0,
     "public_names": 1.0,
@@ -3124,6 +3334,13 @@
   "src/quarry/service_environment.py": {
     "efferent_coupling": 4.0,
     "public_names": 2.0,
+    "circular_imports": 0.0,
+    "max_lcom": 0.0,
+    "avg_lcom": 0.0
+  },
+  "src/quarry/session_marker_policy.py": {
+    "efferent_coupling": 4.0,
+    "public_names": 1.0,
     "circular_imports": 0.0,
     "max_lcom": 0.0,
     "avg_lcom": 0.0
@@ -3311,8 +3528,8 @@
     "public_names": 1.0
   },
   "src/quarry/sync.py": {
-    "efferent_coupling": 9.0,
-    "public_names": 4.0,
+    "efferent_coupling": 3.0,
+    "public_names": 0.0,
     "circular_imports": 0.0,
     "max_lcom": 0.0,
     "avg_lcom": 0.0
@@ -3326,10 +3543,10 @@
   },
   "src/quarry/sync_delete_reconciler.py": {
     "efferent_coupling": 1.0,
-    "public_names": 1.0,
+    "public_names": 0.0,
     "circular_imports": 0.0,
-    "max_lcom": 0.667,
-    "avg_lcom": 0.667
+    "max_lcom": 0.0,
+    "avg_lcom": 0.0
   },
   "src/quarry/sync_discovery.py": {
     "efferent_coupling": 2.0,
@@ -3373,6 +3590,13 @@
     "max_lcom": 0.0,
     "public_names": 2.0
   },
+  "src/quarry/sync_mutations.py": {
+    "efferent_coupling": 5.0,
+    "public_names": 4.0,
+    "circular_imports": 0.0,
+    "max_lcom": 0.0,
+    "avg_lcom": 0.0
+  },
   "src/quarry/sync_planner.py": {
     "efferent_coupling": 2.0,
     "public_names": 3.0,
@@ -3400,6 +3624,20 @@
     "circular_imports": 0.0,
     "max_lcom": 0.0,
     "avg_lcom": 0.0
+  },
+  "src/quarry/sync_sources.py": {
+    "efferent_coupling": 1.0,
+    "public_names": 1.0,
+    "circular_imports": 0.0,
+    "max_lcom": 0.333,
+    "avg_lcom": 0.333
+  },
+  "src/quarry/sync_stale_documents.py": {
+    "efferent_coupling": 1.0,
+    "public_names": 1.0,
+    "circular_imports": 0.0,
+    "max_lcom": 0.667,
+    "avg_lcom": 0.667
   },
   "src/quarry/sync_worker.py": {
     "efferent_coupling": 3.0,

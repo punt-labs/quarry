@@ -10,9 +10,9 @@ from quarry.cli_documents import DocumentsCli
 from quarry.cli_ingest import IngestCli
 from quarry.cli_maintenance import MaintenanceCli
 from quarry.cli_missions import MissionsCli
-from quarry.cli_project import ProjectCli
 from quarry.cli_remote import RemoteCli
 from quarry.cli_repair import RepairCli
+from quarry.cli_scoped_project import ProjectCli
 from quarry.cli_search import SearchCli
 from quarry.cli_skills import SkillsCli
 from quarry.cli_sync import SyncCli

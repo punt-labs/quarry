@@ -37,7 +37,7 @@ class EnableReport:
         """Return the summary lines for the enable, in display order."""
         r = self._r
         lines = [
-            f"Enabled quarry for {r.directory}",
+            r.heading,
             f"  Collection: {r.collection}",
             f"  Captures: {r.captures_collection}",
         ]
@@ -47,23 +47,20 @@ class EnableReport:
                 (r.config_path, f"  Config: {r.config_path}"),
                 (
                     r.guide_deposited,
-                    "  Deposited quarry guide to .punt-labs/quarry/CLAUDE.md",
+                    f"  Deposited quarry guide to {r.scope.guide_import[1:]}",
                 ),
                 (
                     r.import_registered,
-                    "  Registered @.punt-labs/quarry/CLAUDE.md in CLAUDE.md",
+                    f"  Registered {r.scope.guide_import} in {r.scope.host}",
                 ),
                 (
                     r.enabled_marker_written,
                     "  Wrote enabled marker",
                 ),
-                (r.gitignore_ensured, "  .gitignore excludes captures and lock files"),
+                (r.gitignore_ensured, r.exclusions_summary),
             )
         )
-        lines += r.permissions.lines(
-            "Added quarry permission rules to",
-            unchanged="  Quarry permission rules already in .claude/settings.json",
-        )
+        lines += r.permission_summary()
         return lines + self._skills_lines() + self._ethos_lines()
 
     def _skills_lines(self) -> list[str]:

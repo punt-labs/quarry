@@ -177,9 +177,9 @@ Use `/punt:auto release [version=X.Y.Z]`. Quarry is a CLI + Plugin Hybrid — re
 - `docs/smoke-test.md` — post-release manual smoke test
 - `docs/README.md` — docs index; `docs/archive/` holds completed build-plans, reviews, and superseded designs mapped to DES-### in DESIGN.md. ONNX provider auto-detection design (formerly `docs/provider-detection-design.md`) is now in `docs/architecture.tex` + DES-016.
 
+@.punt-labs/beadle/CLAUDE.md
+@.punt-labs/biff/CLAUDE.md
+@.punt-labs/ethos/CLAUDE.md
+@.punt-labs/punt/CLAUDE.md
 @.punt-labs/quarry/CLAUDE.md
 @.punt-labs/vox/CLAUDE.md
-@.punt-labs/ethos/CLAUDE.md
-@.punt-labs/beadle/CLAUDE.md
-@.punt-labs/punt/CLAUDE.md
-@.punt-labs/biff/CLAUDE.md

@@ -3924,3 +3924,20 @@ clients. New daemons return salted hashes, never plaintext, in those fields.
 Capture is asynchronous, so the
 latest search may not appear immediately. Old per-database stores are not
 read, migrated, or deleted.
+
+## DES-062: Scoped markers govern Quarry's automatic activity
+
+**Status:** Accepted
+
+### Decision
+
+Follow the punt-kit tool enable/disable contract. Project and personal markers
+share one effective-state resolver with project opt-out and personal disabled
+taking precedence. Guide composition and permission settings follow the same
+scope; normal-use allow grants are unchanged. Personal scope adds missing
+exclusions to Git's local exclude file, not the working tree.
+
+Registrations route collections; they do not enable automatic repo activity.
+Watch reconciliation drops an off checkout without deleting indexed data.
+Standalone document trees and explicit CLI search and sync remain usable.
+Capture config adjusts behavior only after the activation gate.
