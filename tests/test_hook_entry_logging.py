@@ -57,13 +57,13 @@ _EVENT_CASES: tuple[tuple[str, str, str, str], ...] = (
         "session-end",
         "webfetch/httpbin_json.json",
         "[WARNING] quarry.hooks: malformed_payload",
-        "session-end rejects a missing working directory",
+        "session-end rejects a missing transcript",
     ),
     (
         "subagent-stop",
         "webfetch/httpbin_json.json",
         "[WARNING] quarry.hooks: malformed_payload",
-        "subagent-stop rejects a missing working directory",
+        "subagent-stop rejects a missing transcript",
     ),
     (
         "pre-compact",
@@ -97,7 +97,7 @@ def test_quarry_hook_writes_expected_log_line(
     punt-observe initializes the file handler before dispatch so every
     invocation, including an early skip or rejection, emits a diagnostic.
     """
-    payload = load_payload(payload_fixture)
+    payload = hook_subprocess.in_enabled_checkout(load_payload(payload_fixture))
     run = hook_subprocess.run(event, payload)
     assert run.exit_code == 0
     assert isinstance(json.loads(run.stdout), dict)

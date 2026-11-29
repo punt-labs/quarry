@@ -295,6 +295,19 @@ class HookInvoker:
         )
         return HookRun.from_process(completed, log_dir / "quarry.log")
 
+    def in_enabled_checkout(self, payload: dict[str, object]) -> dict[str, object]:
+        """Return *payload* with ``cwd`` moved into a checkout that enables Quarry.
+
+        Hooks do nothing in a checkout without an enabled marker (DES-062), so a
+        test that needs a handler to run points the payload at one.
+        """
+        checkout = self._tmp_root / "checkout"
+        (checkout / ".git").mkdir(parents=True, exist_ok=True)
+        marker = checkout / ".punt-labs" / "quarry" / "enabled"
+        marker.parent.mkdir(parents=True, exist_ok=True)
+        marker.touch()
+        return {**payload, "cwd": str(checkout)}
+
     def _compose_env(self, env_overrides: dict[str, str] | None) -> dict[str, str]:
         """Return the child env: base + fixture defaults + per-call overrides."""
         env = _isolated_child_env(self._tmp_root)

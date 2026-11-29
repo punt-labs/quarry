@@ -147,7 +147,7 @@ def test_post_web_search_lands_in_captures(
     ephemeral quarryd, waits up to 15s for the capture to appear in the
     daemon's HTTP search, and checks that only safe metadata reaches the log.
     """
-    payload = load_payload(payload_fixture)
+    payload = hook_subprocess.in_enabled_checkout(load_payload(payload_fixture))
     before = _durable_log(ephemeral_daemon)
     run = hook_subprocess.run(
         "post-web-search",
@@ -206,7 +206,9 @@ def test_unknown_shape_logs_warn_with_metadata(
     hook_subprocess: HookInvoker,
 ) -> None:
     """An unknown response shape logs one fixed warning without search content."""
-    payload = load_payload("websearch/unknown_shape.json")
+    payload = hook_subprocess.in_enabled_checkout(
+        load_payload("websearch/unknown_shape.json")
+    )
     run = hook_subprocess.run(
         "post-web-search",
         payload,
