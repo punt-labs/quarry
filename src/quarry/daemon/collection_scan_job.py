@@ -77,7 +77,9 @@ class CollectionSyncJob:
                 self.database.db,
                 self.settings,
                 conn,
-                permits=WatchActivation().permits if self.automatic else None,
+                permits=WatchActivation(self.resolved_root).permits
+                if self.automatic
+                else None,
             )
         finally:
             conn.close()

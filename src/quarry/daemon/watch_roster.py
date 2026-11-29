@@ -18,11 +18,10 @@ from __future__ import annotations
 
 import gc
 import logging
-from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Self, final
 
-from quarry.daemon.route_key import RouteKey
+from quarry.daemon.watch_roots import ScheduledWatch
 from quarry.database_roster import DatabaseRoster
 from quarry.db import Database
 from quarry.db.pages_migration import PagesMigration
@@ -33,21 +32,10 @@ if TYPE_CHECKING:
 
     from quarry.config import Settings
     from quarry.daemon.fs_events import FsEvent, FsEventSource
+    from quarry.daemon.route_key import RouteKey
+    from quarry.daemon.watch_roots import WatchRoots
 
 logger = logging.getLogger(__name__)
-
-
-@final
-@dataclass(slots=True)
-class _CollectionWatch:
-    """One watched tree: its resolved root and the observer handle to unschedule.
-
-    ``handle`` is ``None`` when the tree could not be observed (inotify
-    ``ENOSPC``, or sync-only mode) — the reconcile disk-scans it regardless.
-    """
-
-    resolved_root: Path
-    handle: object | None
 
 
 @final
@@ -68,7 +56,7 @@ class WatchRoster:
     _base_settings: Settings
     _conns: dict[str, Database]
     _db_settings: dict[str, Settings]
-    _watches: dict[RouteKey, _CollectionWatch]
+    _watches: dict[RouteKey, ScheduledWatch]
 
     def __new__(
         cls,
@@ -143,50 +131,38 @@ class WatchRoster:
             conn.close()
 
     def watch(
-        self, key: RouteKey, resolved_root: Path, on_event: Callable[[FsEvent], None]
+        self, key: RouteKey, roots: WatchRoots, on_event: Callable[[FsEvent], None]
     ) -> None:
         """Schedule *key*'s tree on the source, replacing any prior watch."""
         self.unwatch(key)
-        handle = self._source.schedule(resolved_root, on_event)
-        self._watches[key] = _CollectionWatch(resolved_root, handle)
+        self._watches[key] = ScheduledWatch.schedule(self._source, roots, on_event)
 
     def unwatch(self, key: RouteKey) -> None:
         """Stop watching *key*'s tree, if it is watched."""
         watch = self._watches.pop(key, None)
         if watch is not None:
-            self._source.unschedule(watch.handle)
+            watch.unschedule(self._source)
 
     def resolved_root(self, key: RouteKey) -> Path | None:
         """Return *key*'s watched root, or ``None`` if it is not (still) watched."""
         watch = self._watches.get(key)
-        return None if watch is None else watch.resolved_root
+        return None if watch is None else watch.roots.directory
 
-    def watch_handle_present(self, key: RouteKey) -> bool | None:
-        """Whether *key* has a live observer handle: ``None`` if untracked.
-
-        Distinguishes three states a status surface must tell apart:
-        ``None`` (the roster has never begun watching this key — a fresh
-        registration, or the observer is disabled entirely), ``False`` (the
-        roster tracks the key but ``schedule()`` returned no handle — the
-        tree is *watched in name only*, degraded to relying on the periodic
-        safety scan), and ``True`` (a real observer handle backs it).
-        """
+    def roots(self, key: RouteKey) -> WatchRoots | None:
+        """Return the registered directory and currently scheduled roots."""
         watch = self._watches.get(key)
-        return None if watch is None else watch.handle is not None
+        return None if watch is None else watch.roots
 
     def watch_handle_alive(self, key: RouteKey) -> bool | None:
         """Whether *key*'s observer handle's background thread is still running.
 
-        Same three-state contract as :meth:`watch_handle_present`, one
-        layer deeper: ``None`` untracked, ``False`` tracked-but-no-handle
-        OR a handle whose backing thread has died, ``True`` a live handle
-        with a live thread (djb minor — a dead emitter thread otherwise
-        leaves ``watch_handle_present`` reporting ``True`` forever).
+        ``None`` means untracked; ``False`` means at least one tree has no live
+        emitter and must rely on reconciliation.
         """
         watch = self._watches.get(key)
         if watch is None:
             return None
-        return watch.handle is not None and self._source.is_alive(watch.handle)
+        return watch.alive(self._source)
 
     def keys(self) -> list[RouteKey]:
         """Return every currently-watched route key."""

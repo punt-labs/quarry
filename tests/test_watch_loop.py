@@ -306,6 +306,55 @@ def test_checkout_watch_follows_effective_markers(tmp_path: Path) -> None:
     asyncio.run(_run())
 
 
+def test_enabled_children_are_watched_under_disabled_registration(
+    tmp_path: Path,
+) -> None:
+    async def _run() -> None:
+        queue = _RecordingQueue()
+        ctx, root = _build(tmp_path, queue=queue)
+        disabled = root / ".punt-labs/local/quarry/disabled"
+        disabled.parent.mkdir(parents=True)
+        disabled.touch()
+        children = [root / "first", root / "second"]
+        for child in children:
+            enabled = child / ".punt-labs/quarry/enabled"
+            enabled.parent.mkdir(parents=True)
+            enabled.touch()
+        source = _FakeSource()
+        loop = WatchLoop(ctx, source=source)
+        await loop.start()
+        try:
+            assert source.watch_count == 2
+            queue.submitted.clear()
+            source.emit(root, _fs(_write(root, "outside.md")))
+            for child in children:
+                source.emit(child, _fs(_write(child, "inside.md")))
+            await asyncio.sleep(0.15)
+            assert {
+                (job.resolved_root, job.path)
+                for _, job in queue.submitted
+                if isinstance(job, FileIndexJob)
+            } == {(root, child / "inside.md") for child in children}
+
+            for kind in ("automatic-sync", "sync"):
+                queue.submitted.clear()
+                await loop.request_scan(ctx.tasks.begin(kind))
+                scans = queue.jobs(CollectionSyncJob)
+                assert len(scans) == 1
+                scan = scans[0]
+                assert isinstance(scan, CollectionSyncJob)
+                assert scan.resolved_root == root
+                assert scan.automatic
+
+            (children[0] / ".punt-labs/quarry/enabled").unlink()
+            await _reconciler(loop).run_once()
+            assert source.watch_count == 1
+        finally:
+            await loop.stop()
+
+    asyncio.run(_run())
+
+
 def test_start_warns_when_the_safety_scan_backstop_is_disabled(
     tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:

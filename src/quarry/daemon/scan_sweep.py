@@ -47,7 +47,6 @@ class ScanSweep:
         automatic: bool
 
     _submitter: WatchSubmitter
-    automatic: bool
     _states: list[TaskState] = field(init=False, default_factory=list)
     _databases: dict[str, RouteKey] = field(init=False, default_factory=dict)
 
@@ -56,14 +55,13 @@ class ScanSweep:
         """Return how many collections this sweep scanned."""
         return len(self._states)
 
-    def add(self, key: RouteKey, root: Path) -> None:
+    def add(self, key: RouteKey, request: Request) -> None:
         """Submit *key*'s bulk rescan now and mark its database for finalizing.
 
         The first collection seen for a database owns that database's finalize.
         The finalize is table-wide, so which collection's routing key carries it
         does not affect what it does — only which FIFO it queues behind.
         """
-        request = self.Request(root, self.automatic)
         self._states.append(self._submitter.submit_scan_job(key, request))
         self._databases.setdefault(key.database, key)
 

@@ -238,6 +238,31 @@ def test_automatic_scan_preserves_disabled_child(
     asyncio.run(_run())
 
 
+def test_scan_indexes_only_enabled_child_under_disabled_parent(tmp_path: Path) -> None:
+    async def _run() -> None:
+        db, settings, root = _fixture(tmp_path)
+        old = root / "old.md"
+        old.write_text("indexed before the parent was disabled")
+        scan = CollectionSyncJob(db, settings, "col", root, automatic=True)
+        await scan.run(_dummy_ctx(), TaskState(task_id="before", kind="sync"))
+        assert _docs(db) == {"old.md"}
+        old.unlink()
+
+        disabled = root / ".punt-labs/local/quarry/disabled"
+        disabled.parent.mkdir(parents=True)
+        disabled.touch()
+        child = root / "child"
+        enabled = child / ".punt-labs/quarry/enabled"
+        enabled.parent.mkdir(parents=True)
+        enabled.touch()
+        (root / "outside.md").write_text("created under the disabled parent")
+        (child / "inside.md").write_text("created under the enabled child")
+        await scan.run(_dummy_ctx(), TaskState(task_id="after", kind="sync"))
+        assert _docs(db) == {"old.md", "child/inside.md"}
+
+    asyncio.run(_run())
+
+
 def test_reactivated_child_reconciles_untracked_deleted_document(
     tmp_path: Path,
 ) -> None:

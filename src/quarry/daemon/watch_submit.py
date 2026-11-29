@@ -119,7 +119,7 @@ class WatchSubmitter:
         :meth:`submit_scan` in a loop: the finalize is table-wide, so one per
         collection repeats identical work per registered collection.
         """
-        return ScanSweep(self, automatic=True)
+        return ScanSweep(self)
 
     def submit_scan(self, key: RouteKey, root: Path) -> list[TaskState]:
         """Submit a bulk scan + an IMMEDIATE finalize for ONE collection.
@@ -129,7 +129,7 @@ class WatchSubmitter:
         several collections must use the sweep instead.
         """
         sweep = self.sweep()
-        sweep.add(key, root)
+        sweep.add(key, ScanSweep.Request(root, automatic=True))
         return sweep.finish()
 
     def submit_scan_job(self, key: RouteKey, request: ScanSweep.Request) -> TaskState:

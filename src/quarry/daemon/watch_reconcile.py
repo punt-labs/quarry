@@ -218,10 +218,10 @@ class WatchReconciler:
                     if resolved is None:
                         continue
                     current.add(key)
-                    if key not in watched:
+                    if roster.roots(key) != resolved:
                         self._deps.begin(name, collection, root)
                     else:
-                        sweep.add(key, resolved)
+                        sweep.add(key, resolved.scan_request())
         except Exception as exc:
             # error may escape and kill the safety loop; fail closed and self-heal.
             # exc_info: a production enumeration failure needs the traceback.

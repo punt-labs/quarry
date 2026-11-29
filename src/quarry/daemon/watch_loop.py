@@ -321,7 +321,7 @@ class WatchLoop:
         if self._reconciler is not None:
             self._reconciler.discard_pending_purge(key)
         self._roster.watch(key, resolved, partial(self._on_fs_event, key))
-        self._submitter.submit_scan(key, resolved)
+        self._submitter.submit_scan(key, resolved.directory)
 
     def _on_fs_event(self, key: RouteKey, event: FsEvent) -> None:
         """Observer-thread callback: filter, then marshal onto the event loop.

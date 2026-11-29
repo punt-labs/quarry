@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING, final
 
 from quarry.daemon.route_key import RouteKey
 from quarry.daemon.scan_sweep import ScanSweep
-from quarry.enablement_state import Activation
+from quarry.daemon.watch_roots import WatchRoots
 from quarry.scratch_paths import ScratchGuard
 
 if TYPE_CHECKING:
@@ -32,7 +32,7 @@ class WatchPaths:
     @staticmethod
     def resolve(
         root: Path, collection: str, logger: logging.Logger, *, automatic: bool = True
-    ) -> Path | None:
+    ) -> WatchRoots | None:
         """Refuse unresolvable and scratch roots; allow explicit sync while off."""
         try:
             resolved = root.resolve()
@@ -44,7 +44,7 @@ class WatchPaths:
         if ScratchGuard().refuses_root(resolved):
             logger.info("watch: skipping temp/scratch root")
             return None
-        return resolved if not automatic or Activation.permits_watch(resolved) else None
+        return WatchRoots.plan(resolved, automatic=automatic)
 
     @staticmethod
     def sweep(
@@ -55,13 +55,16 @@ class WatchPaths:
         automatic: bool,
     ) -> ScanSweep:
         """Queue scans under the requested activation policy."""
-        sweep = ScanSweep(submitter, automatic=automatic)
+        sweep = ScanSweep(submitter)
         for collection, root in registrations:
             resolved = WatchPaths.resolve(
                 root, collection, _logger, automatic=automatic
             )
             if resolved is not None:
-                sweep.add(RouteKey(database, collection), resolved)
+                sweep.add(
+                    RouteKey(database, collection),
+                    resolved.scan_request(),
+                )
         return sweep
 
     @staticmethod
@@ -97,8 +100,8 @@ class WatchPaths:
         batch: FlushBatch,
     ) -> None:
         """Recheck effective state at flush time before submitting queued events."""
-        root = roster.resolved_root(batch.key)
-        if root is not None and Activation.permits_watch(root):
+        roots = roster.roots(batch.key)
+        if roots is not None and roots.still_watchable():
             submit(batch)
         else:
             teardown(batch.key)

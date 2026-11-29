@@ -15,14 +15,16 @@ if TYPE_CHECKING:
 class WatchActivation:
     """Cache effective directory policy for one batch or bulk scan."""
 
-    __slots__ = ("_permitted",)
+    __slots__ = ("_permitted", "_require_enabled")
 
     _permitted: dict[Path, bool]
+    _require_enabled: bool
 
-    def __new__(cls) -> Self:
+    def __new__(cls, root: Path) -> Self:
         """Start with no cached directory decisions."""
         self = super().__new__(cls)
         self._permitted = {}
+        self._require_enabled = not Activation.permits_watch(root)
         return self
 
     def permits(self, path: Path) -> bool:
@@ -39,7 +41,10 @@ class WatchActivation:
 
     def _permits_directory(self, directory: Path) -> bool:
         if directory not in self._permitted:
-            self._permitted[directory] = Activation.permits_watch(directory)
+            state = Activation.governing(directory)
+            self._permitted[directory] = (
+                state.enabled if self._require_enabled else not state.dormant_checkout
+            )
         return self._permitted[directory]
 
 
@@ -55,7 +60,7 @@ class WatchFileDiscovery:
     def __new__(cls, root: Path) -> Self:
         """Bind event filtering to the registered root."""
         self = super().__new__(cls)
-        self._activation = WatchActivation()
+        self._activation = WatchActivation(root)
         self._discovery = FileDiscovery(root)
         return self
 
