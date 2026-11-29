@@ -32,7 +32,7 @@ class WatchRoots:
             return cls(root, (root,), automatic)
         children = cls._enabled_descendants(root)
         if children:
-            return cls(root, children, automatic=True)
+            return cls(root, children, automatic)
         return None if automatic else cls(root, (), automatic=False)
 
     @staticmethod

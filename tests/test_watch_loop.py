@@ -344,7 +344,7 @@ def test_enabled_children_are_watched_under_disabled_registration(
                 scan = scans[0]
                 assert isinstance(scan, CollectionSyncJob)
                 assert scan.resolved_root == root
-                assert scan.automatic
+                assert scan.automatic == (kind == "automatic-sync")
 
             (children[0] / ".punt-labs/quarry/enabled").unlink()
             await _reconciler(loop).run_once()
