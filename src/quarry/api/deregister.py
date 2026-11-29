@@ -1,20 +1,8 @@
-"""The HTTP contracts for registering and deregistering directories."""
+"""The deregister contract: deregister a collection."""
 
 from __future__ import annotations
 
 from pydantic import BaseModel
-
-
-class RegisterRequest(BaseModel):
-    """Track a directory under the daemon's home directory for sync.
-
-    Confirming only the registry decision lets enable publish its local marker
-    after the registry commits without waiting for queued watch and purge work.
-    """
-
-    directory: str
-    collection: str
-    confirm_registry_only: bool = False
 
 
 class DeregisterRequest(BaseModel):

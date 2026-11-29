@@ -20,6 +20,7 @@ from quarry.config import Settings
 from quarry.daemon.context import DaemonContext
 from quarry.daemon.index_jobs import CollectionSyncJob, DocumentDeleteJob, FileIndexJob
 from quarry.daemon.ingest_queue import IngestQueue
+from quarry.daemon.registration_decision import RegistrationDecision
 from quarry.daemon.registration_lifecycle import RegistrationLifecycle
 from quarry.daemon.route_key import RouteKey
 from quarry.daemon.task_state import TaskState
@@ -425,7 +426,7 @@ def test_a_stray_value_error_in_registration_fails_closed(
         detail = "unexpected /home/me/secret/path"
         raise ValueError(detail)
 
-    monkeypatch.setattr(RegistrationLifecycle, "_register_sync", _boom)
+    monkeypatch.setattr(RegistrationDecision, "commit", _boom)
 
     async def _run() -> TaskState:
         ctx = DaemonContext(settings, embedder=FakeEmbeddingBackend(_DIM))

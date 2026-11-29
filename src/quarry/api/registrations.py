@@ -4,10 +4,22 @@ from __future__ import annotations
 
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, Field
 
 
-class RegistrationInfo(BaseModel):
+class RegisterRequest(BaseModel):
+    """Track a directory under the daemon's home directory for sync.
+
+    Confirming only the registry decision lets enable publish its local marker
+    after the registry commits without waiting for queued watch and purge work.
+    """
+
+    directory: str
+    collection: str
+    confirm_registry_only: bool = False
+
+
+class RegistrationInfo(BaseModel, extra="allow"):
     """One directory registration.
 
     ``extra="allow"`` keeps the model a superset of the registry row shape.
@@ -17,15 +29,13 @@ class RegistrationInfo(BaseModel):
     (DES-045e: :meth:`~quarry.daemon.watch_loop.WatchLoop.watch_state`).
     """
 
-    model_config = ConfigDict(extra="allow")
-
     collection: str
     directory: str
     registered_at: str
     watch_state: Literal["watched", "degraded", "scan-only"] = "scan-only"
 
 
-class RetainedCollection(BaseModel):
+class RetainedCollection(BaseModel, extra="allow"):
     """A collection whose chunks were kept on a keep-data disable (archived).
 
     ``original_directory`` is the directory it was registered under, so the
@@ -34,8 +44,6 @@ class RetainedCollection(BaseModel):
     (it would inherit another project's chunks).  Empty when a legacy marker
     recorded no origin — it then matches no directory and is never re-adopted.
     """
-
-    model_config = ConfigDict(extra="allow")
 
     collection: str
     original_directory: str = ""
