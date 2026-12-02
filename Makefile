@@ -150,7 +150,7 @@ DESIGN_BASE ?= origin/main
 .PHONY: design-shadow
 
 design-shadow: ## Report advisory design changes; never part of check
-	uv run --extra dev oo-ratchet design src/quarry --shadow-check "$(DESIGN_BASE)"
+	uv run --extra dev oo-ratchet design src/quarry --base-ref "$(DESIGN_BASE)"
 
 check: lint type test check-oo check-coupling check-suppressions check-imports check-openapi check-install-constraints check-skills-sync ## Run all quality gates
 
