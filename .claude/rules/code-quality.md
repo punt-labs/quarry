@@ -30,7 +30,7 @@ Workflow:
 1. Write code that improves OO quality on the files you touch.
 2. `make check` runs the three ratchets automatically. If one fails, fix the regression.
 3. After all checks pass, run `make update-oo` (and `make update-coupling` / `make update-suppressions` if those changed) to re-record the touched files' baselines.
-4. Stage the regenerated baselines + audit logs with your commit: `.punt-labs/oo-ratchet/oo-baseline.json` + `.punt-labs/oo-ratchet/oo-audit.jsonl`, `.punt-labs/oo-ratchet/oo-coupling-baseline.json` + `.punt-labs/oo-ratchet/oo-coupling-audit.jsonl`, `.punt-labs/oo-ratchet/suppression-baseline.json` + `.punt-labs/oo-ratchet/suppression-audit.jsonl`. The in-tree baseline is a per-commit **integrity lock**: a touched file whose in-tree baseline ≠ its current score fails the gate until you update.
+4. Stage the regenerated baselines + audit logs with your commit: `.punt-labs/oo-ratchet/oo-baseline.json` + `.punt-labs/oo-ratchet/oo-audit.jsonl`, `.punt-labs/oo-ratchet/coupling-baseline.json` + `.punt-labs/oo-ratchet/coupling-audit.jsonl`, `.punt-labs/oo-ratchet/suppression-baseline.json` + `.punt-labs/oo-ratchet/suppression-audit.jsonl`. The in-tree baseline is a per-commit **integrity lock**: a touched file whose in-tree baseline ≠ its current score fails the gate until you update.
 
 CI injects `--base-ref <merge-base> --require-base` (with `fetch-depth: 0`) on PRs and a `HEAD~1` tripwire on push to main; `make audit-oo` is the CI completeness guard (every scored file must be in the baseline). `--require-base` is mandatory so an unresolvable base fails **closed**, never open.
 
