@@ -150,7 +150,7 @@ DESIGN_BASE ?= origin/main
 .PHONY: design-shadow
 
 design-shadow: ## Report advisory design changes; never part of check
-	uv run --extra dev oo-ratchet design src/quarry --shadow-check "$(DESIGN_BASE)"
+	uv run --extra dev oo-ratchet design src/quarry --base-ref "$(DESIGN_BASE)"
 
 check: lint type test check-oo check-coupling check-suppressions check-imports check-openapi check-install-constraints check-skills-sync ## Run all quality gates
 
@@ -206,13 +206,13 @@ check-oo: ## OO ratchet — touched files must not regress vs the merge-base bas
 audit-oo: ## CI completeness guard — every scored file must be in the baseline
 	uv run --extra dev oo-ratchet oo src/quarry/ --audit-completeness
 
-update-oo: ## Update OO baseline after improvements (stage .oo-baseline.json and .oo-audit.jsonl)
+update-oo: ## Update OO baseline after improvements (stage .punt-labs/oo-ratchet/oo-baseline.json and oo-audit.jsonl)
 	uv run --extra dev oo-ratchet oo src/quarry/ --update $(OO_BASE)
 
 check-coupling: ## Coupling ratchet — merge-base scoped, touched files must not regress
 	uv run --extra dev oo-ratchet coupling src/quarry/ --check $(COUPLING_BASE)
 
-update-coupling: ## Update coupling baseline (stage .oo-coupling-baseline.json and .oo-coupling-audit.jsonl)
+update-coupling: ## Update coupling baseline (stage .punt-labs/oo-ratchet/coupling-baseline.json and coupling-audit.jsonl)
 	uv run --extra dev oo-ratchet coupling src/quarry/ --update $(COUPLING_BASE)
 
 check-suppressions: ## Suppression ratchet — base-commit scoped, count must not increase

@@ -23,4 +23,4 @@
 
 ## Context
 
-This project uses an OO ratchet: `make check-oo` compares OO quality scores against a committed baseline (`.oo-baseline.json`). Every commit must improve at least one metric on touched files and regress none. The baseline is updated via `make update-oo` and committed alongside the code change.
+This project uses an OO ratchet: `make check-oo` compares OO quality scores against a committed baseline (`.punt-labs/oo-ratchet/oo-baseline.json`). Every commit must improve at least one metric on touched files and regress none. The baseline is updated via `make update-oo` and committed alongside the code change.

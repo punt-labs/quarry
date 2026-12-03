@@ -140,7 +140,7 @@ def test_shadow_publishes_success_empty_and_error_reports(
     )
     assert result.returncode == 0, result.stderr
     assert argv_log.read_text().strip() == (
-        "run --extra dev oo-ratchet design src/quarry --shadow-check origin/other-base"
+        "run --extra dev oo-ratchet design src/quarry --base-ref origin/other-base"
     )
     report = summary.read_text()
     assert report.startswith(f"Earlier step\n### {STEP}")
