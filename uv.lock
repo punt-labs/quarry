@@ -576,15 +576,6 @@ wheels = [
 ]
 
 [[package]]
-name = "distro"
-version = "1.9.0"
-source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/fc/f8/98eea607f65de6527f8a2e8885fc8015d3e6f5775df186e443e0964a11c3/distro-1.9.0.tar.gz", hash = "sha256:2fa77c6fd8940f116ee1d6b94a2f90b13b5ea8d019b98bc8bafdcabcdd9bdbed", size = 60722, upload-time = "2023-12-24T09:54:32.31Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/12/b3/231ffd4ab1fc9d679809f356cebee130ac7daa00d6d6f3206dd4fd137e9e/distro-1.9.0-py3-none-any.whl", hash = "sha256:7bffd925d65168f85027d8da9af6bddab658135b840670a223589bc0c8ef02b2", size = 20277, upload-time = "2023-12-24T09:54:30.421Z" },
-]
-
-[[package]]
 name = "docstring-parser-fork"
 version = "0.0.16"
 source = { registry = "https://pypi.org/simple" }
@@ -2010,21 +2001,19 @@ wheels = [
 
 [[package]]
 name = "openai"
-version = "2.54.0"
+version = "3.62.2"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "anyio" },
-    { name = "distro" },
-    { name = "httpx" },
+    { name = "httpx2" },
     { name = "jiter" },
     { name = "pydantic" },
     { name = "sniffio" },
-    { name = "tqdm" },
     { name = "typing-extensions" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/50/9a/8c75e8c8a5b407a0586faeb2afac91674ff955c191ecc1d6d3b6669f6788/openai-2.54.0.tar.gz", hash = "sha256:e3e6f8bc1ba30ddf381ace1a14340eed381cb984a1a59bd0f34b5be3b5d49cfa", size = 1100285, upload-time = "2026-08-11T18:46:59.035Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/0e/09/8a37514fb228f011d1f579ee6b43d80444fefbdd73c2927c9f7393f56fe2/openai-3.62.2.tar.gz", hash = "sha256:5e8e1dcfd6155fb045d6405f7c6f915a261fd23b54c08dcf27932074244e1eac", size = 2419656, upload-time = "2026-12-02T02:36:01.734Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/64/a8/bb76c7356de8ad57f59d5ff993d434df0607f07f08bcc9c9a5c275e399c0/openai-2.54.0-py3-none-any.whl", hash = "sha256:89089789197ccdb87f173a03145ed1598d00795220c93e96cf712b1cbf5e5f2b", size = 1660351, upload-time = "2026-08-11T18:46:56.684Z" },
+    { url = "https://files.pythonhosted.org/packages/9c/0f/a81140aca413b216edd62df525b35a876b51e2ecbb4da3cee916f47dcac3/openai-3.62.2-py3-none-any.whl", hash = "sha256:8b8cc1e3f7455c2df34372fa2762d00ea87b86dadfd9799ae32124a3e74b9f2f", size = 2482929, upload-time = "2026-12-02T02:35:59.356Z" },
 ]
 
 [[package]]
@@ -2352,15 +2341,17 @@ wheels = [
 
 [[package]]
 name = "punt-oo-ratchet"
-version = "0.9.0"
+version = "0.9.1"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
+    { name = "anyio" },
+    { name = "httpx2" },
     { name = "openai" },
     { name = "punt-observe" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/0f/b6/a2f196a4f4b91f3d1ffdbf5059c3854c4d87075ab16cabe80e8432026354/punt_oo_ratchet-0.9.0.tar.gz", hash = "sha256:736c6083da17dd76c6a35c9d1d542e6a033d017bc00771824223ebf5e3d81985", size = 265434, upload-time = "2026-12-02T00:49:00.586Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/24/eb/bbb194e27ec60b19ebb19ee5deef9f0c3786c058d9296fcf5297bda13822/punt_oo_ratchet-0.9.1.tar.gz", hash = "sha256:3f90e407f1236bfd26b0097ce4a4a4ebc1806f9ad20150e73f7ee4cf2c6771b8", size = 265581, upload-time = "2026-12-03T01:40:51.283Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/1d/ed/c49c2636b8fc51852ba74bb54da9298a47afa247e2743cf5d939e726a708/punt_oo_ratchet-0.9.0-py3-none-any.whl", hash = "sha256:6f9f7426eefe81ab4952f9b1f425b800f18bc21ee7ef2cf74a3f0946a684b6eb", size = 375672, upload-time = "2026-12-02T00:48:59.145Z" },
+    { url = "https://files.pythonhosted.org/packages/0d/ec/8149b9f2cf3fff344f9e7d540c6db183616228e3ffdb244023a59ac997e3/punt_oo_ratchet-0.9.1-py3-none-any.whl", hash = "sha256:00fd884a86601fc20d86d4aca056296cba8c077627d8ef03193e16109d9cdf01", size = 375865, upload-time = "2026-12-03T01:40:49.769Z" },
 ]
 
 [[package]]
@@ -2452,7 +2443,7 @@ requires-dist = [
     { name = "pathspec", specifier = ">=0.12.0" },
     { name = "pillow", specifier = ">=10.0.0" },
     { name = "punt-observe", specifier = "==0.1.1" },
-    { name = "punt-oo-ratchet", marker = "extra == 'dev'", specifier = "==0.9.0" },
+    { name = "punt-oo-ratchet", marker = "extra == 'dev'", specifier = "==0.9.1" },
     { name = "pyarrow", specifier = ">=26,<27" },
     { name = "pydantic", specifier = ">=2.10.0" },
     { name = "pydantic-settings", specifier = ">=2.7.0" },

@@ -21,7 +21,7 @@ across `transform`, `index`, and `connector`).
   shared activation, guidance, and grants. Effective markers control
   background activity; disable keeps indexed data and capture settings.
   `quarry init` seeds capture configuration without enabling Quarry.
-- infra: Upgrade the quality-gate dev dependency to `punt-oo-ratchet==0.9.0`.
+- infra: Upgrade the quality-gate dev dependency to `punt-oo-ratchet==0.9.1`, which requires openai 3.62 or newer.
   A gate that cannot read all of its input (an unparseable or unreadable
   module, an unlistable directory) now stops with exit 2 instead of scoring
   what it could read. A scoped `--rebaseline` that would drop rows is
