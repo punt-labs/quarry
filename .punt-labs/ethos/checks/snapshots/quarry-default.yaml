@@ -2,14 +2,14 @@
   "checks": {
     "handoff-fast": {
       "profile": "linux-worktree-v1",
-      "epoch": "quarry-v1",
+      "epoch": "quarry-v2",
       "sources": {"mode": "worktree"},
       "runtime": {
         "platforms": {
           "linux-amd64": {
-            "bundle": "quarry-linux-amd64-v1.tar.gz",
-            "url": "https://github.com/punt-labs/quarry/releases/download/handoff-runtime-v1/quarry-handoff-linux-amd64.tar.gz",
-            "sha256": "d4a209941efe34eebbdc0cc014bbbe978a3d9e5b6caf0ed73e92a2029e7541b3",
+            "bundle": "quarry-linux-amd64-v2.tar.gz",
+            "url": "https://github.com/punt-labs/quarry/releases/download/handoff-runtime-v2/quarry-handoff-linux-amd64.tar.gz",
+            "sha256": "f280b1ba82c7ae0f250a9dc47accfbc22d58dbac46c165176330829b384f1cc3",
             "path": ["{runtime}/bin", "{runtime}/node/bin", "/usr/bin", "/bin"],
             "env": {
               "UV_PYTHON": "{runtime}/python/bin/python3.13",
@@ -50,14 +50,14 @@
     },
     "handoff-type": {
       "profile": "linux-worktree-v1",
-      "epoch": "quarry-v1",
+      "epoch": "quarry-v2",
       "sources": {"mode": "worktree"},
       "runtime": {
         "platforms": {
           "linux-amd64": {
-            "bundle": "quarry-linux-amd64-v1.tar.gz",
-            "url": "https://github.com/punt-labs/quarry/releases/download/handoff-runtime-v1/quarry-handoff-linux-amd64.tar.gz",
-            "sha256": "d4a209941efe34eebbdc0cc014bbbe978a3d9e5b6caf0ed73e92a2029e7541b3",
+            "bundle": "quarry-linux-amd64-v2.tar.gz",
+            "url": "https://github.com/punt-labs/quarry/releases/download/handoff-runtime-v2/quarry-handoff-linux-amd64.tar.gz",
+            "sha256": "f280b1ba82c7ae0f250a9dc47accfbc22d58dbac46c165176330829b384f1cc3",
             "path": ["{runtime}/bin", "{runtime}/node/bin", "/usr/bin", "/bin"],
             "env": {
               "UV_PYTHON": "{runtime}/python/bin/python3.13",
