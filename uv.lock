@@ -2341,17 +2341,18 @@ wheels = [
 
 [[package]]
 name = "punt-oo-ratchet"
-version = "0.9.1"
+version = "0.11.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "anyio" },
     { name = "httpx2" },
     { name = "openai" },
     { name = "punt-observe" },
+    { name = "typer" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/24/eb/bbb194e27ec60b19ebb19ee5deef9f0c3786c058d9296fcf5297bda13822/punt_oo_ratchet-0.9.1.tar.gz", hash = "sha256:3f90e407f1236bfd26b0097ce4a4a4ebc1806f9ad20150e73f7ee4cf2c6771b8", size = 265581, upload-time = "2026-12-03T01:40:51.283Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/ed/4d/0552eba170b50f3b2e6fde48ccdf1cd5b749a2b03d27e146661ec911c780/punt_oo_ratchet-0.11.0.tar.gz", hash = "sha256:485e271d189f9d249112d72f132efba965ccc8dfa6dcd6a728a27b344da4a75f", size = 311518, upload-time = "2026-12-08T14:58:19.833Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/0d/ec/8149b9f2cf3fff344f9e7d540c6db183616228e3ffdb244023a59ac997e3/punt_oo_ratchet-0.9.1-py3-none-any.whl", hash = "sha256:00fd884a86601fc20d86d4aca056296cba8c077627d8ef03193e16109d9cdf01", size = 375865, upload-time = "2026-12-03T01:40:49.769Z" },
+    { url = "https://files.pythonhosted.org/packages/9c/0f/d80064a341e0de00c75c60a36106441ad7da379a178509c6ec26dea59ad4/punt_oo_ratchet-0.11.0-py3-none-any.whl", hash = "sha256:e4cd57e555ef25a105a8f5aa7c5638592577c6010a9f6bec54b086d95b53b937", size = 433352, upload-time = "2026-12-08T14:58:18.394Z" },
 ]
 
 [[package]]
@@ -2443,7 +2444,7 @@ requires-dist = [
     { name = "pathspec", specifier = ">=0.12.0" },
     { name = "pillow", specifier = ">=10.0.0" },
     { name = "punt-observe", specifier = "==0.1.1" },
-    { name = "punt-oo-ratchet", marker = "extra == 'dev'", specifier = "==0.9.1" },
+    { name = "punt-oo-ratchet", marker = "extra == 'dev'", specifier = "==0.11.0" },
     { name = "pyarrow", specifier = ">=26,<27" },
     { name = "pydantic", specifier = ">=2.10.0" },
     { name = "pydantic-settings", specifier = ">=2.7.0" },
