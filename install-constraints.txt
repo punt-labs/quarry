@@ -95,7 +95,7 @@ truststore==0.10.4 ; sys_platform != 'emscripten'
 typer==0.29.3
 typing-extensions==4.15.0
 typing-inspection==0.4.2
-ultimate-sitemap-parser==1.8.1
+ultimate-sitemap-parser==1.8.2
 urllib3==2.8.0
 uvicorn==0.52.4
 watchdog==6.0.0

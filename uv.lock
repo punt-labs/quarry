@@ -3520,15 +3520,15 @@ wheels = [
 
 [[package]]
 name = "ultimate-sitemap-parser"
-version = "1.8.1"
+version = "1.8.2"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "python-dateutil" },
     { name = "requests" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/c3/95/4b4bfd9bc572fdfd5c0ff70c85cd1b220181aaa6eb7cc70a0d2255444c10/ultimate_sitemap_parser-1.8.1.tar.gz", hash = "sha256:6cf5ae0cfd83a2af5650402fc0ec462c83ac7558ef781fba9c012d1db123344f", size = 39859, upload-time = "2026-06-16T10:36:52.117Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/78/5a/45e2f75d0932022eef3eab9921cd5dbe2a06dc20e2ebc91d3c82686810fa/ultimate_sitemap_parser-1.8.2.tar.gz", hash = "sha256:dc3fd0f64412065b1923476532ac061ca64e3ce767cd007732f6cb43673885ca", size = 41104, upload-time = "2026-11-25T15:48:38.323Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/c7/bc/a34d6033f30bef4cdefe8597106ea375479a2006631042ce28e4f2133522/ultimate_sitemap_parser-1.8.1-py3-none-any.whl", hash = "sha256:7fe9347983ca9ca1f8960e7d5bf08cb49679b20d32532a9c7843e20fe31c0840", size = 44610, upload-time = "2026-06-16T10:36:50.783Z" },
+    { url = "https://files.pythonhosted.org/packages/c8/f7/457544947abd1d1f92e6d383ce82d2024ec648bab317f4e652df061af763/ultimate_sitemap_parser-1.8.2-py3-none-any.whl", hash = "sha256:db66ab0f6e209ea843fd25ffaec8b8ca72628539ea5ee6627588e9aa0a9f83fd", size = 44614, upload-time = "2026-11-25T15:48:37.145Z" },
 ]
 
 [[package]]
