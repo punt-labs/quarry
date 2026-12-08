@@ -2341,17 +2341,18 @@ wheels = [
 
 [[package]]
 name = "punt-oo-ratchet"
-version = "0.9.1"
+version = "0.11.1"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "anyio" },
     { name = "httpx2" },
     { name = "openai" },
     { name = "punt-observe" },
+    { name = "typer" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/24/eb/bbb194e27ec60b19ebb19ee5deef9f0c3786c058d9296fcf5297bda13822/punt_oo_ratchet-0.9.1.tar.gz", hash = "sha256:3f90e407f1236bfd26b0097ce4a4a4ebc1806f9ad20150e73f7ee4cf2c6771b8", size = 265581, upload-time = "2026-12-03T01:40:51.283Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/37/7d/e06092f589e7fdefdb1371ffa4db87026529094d0bb82e9b2887012763d9/punt_oo_ratchet-0.11.1.tar.gz", hash = "sha256:29eb9a1a941f2f5b59bcffc8c05fc41a837f95709bfa276de2d052533d82448d", size = 312031, upload-time = "2026-12-08T17:15:45.399Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/0d/ec/8149b9f2cf3fff344f9e7d540c6db183616228e3ffdb244023a59ac997e3/punt_oo_ratchet-0.9.1-py3-none-any.whl", hash = "sha256:00fd884a86601fc20d86d4aca056296cba8c077627d8ef03193e16109d9cdf01", size = 375865, upload-time = "2026-12-03T01:40:49.769Z" },
+    { url = "https://files.pythonhosted.org/packages/a2/4b/99b8f22458ea784ff229830b86253c3f2ce85c69dca5c3e05894ddda47c1/punt_oo_ratchet-0.11.1-py3-none-any.whl", hash = "sha256:e70653d65b62f377b77f72818c0a3e50e817a4d4fec96491dd6a4875a37e53b1", size = 433868, upload-time = "2026-12-08T17:15:43.757Z" },
 ]
 
 [[package]]
@@ -2443,7 +2444,7 @@ requires-dist = [
     { name = "pathspec", specifier = ">=0.12.0" },
     { name = "pillow", specifier = ">=10.0.0" },
     { name = "punt-observe", specifier = "==0.1.1" },
-    { name = "punt-oo-ratchet", marker = "extra == 'dev'", specifier = "==0.9.1" },
+    { name = "punt-oo-ratchet", marker = "extra == 'dev'", specifier = "==0.11.1" },
     { name = "pyarrow", specifier = ">=26,<27" },
     { name = "pydantic", specifier = ">=2.10.0" },
     { name = "pydantic-settings", specifier = ">=2.7.0" },
@@ -3455,17 +3456,18 @@ wheels = [
 
 [[package]]
 name = "typer"
-version = "0.21.1"
+version = "0.29.3"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
-    { name = "click" },
+    { name = "annotated-doc" },
+    { name = "colorama", marker = "sys_platform == 'win32'" },
+    { name = "pydantic" },
     { name = "rich" },
     { name = "shellingham" },
-    { name = "typing-extensions" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/36/bf/8825b5929afd84d0dabd606c67cd57b8388cb3ec385f7ef19c5cc2202069/typer-0.21.1.tar.gz", hash = "sha256:ea835607cd752343b6b2b7ce676893e5a0324082268b48f27aa058bdb7d2145d", size = 110371, upload-time = "2026-01-06T11:21:10.989Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/f4/8f/4583099c74623e04610d9df01ff58a9217935e88fdbd4b14167ebe99c134/typer-0.29.3.tar.gz", hash = "sha256:8189a53bb9684dc551e0b61e71904b323214884f2eb14bfe71aa859ae980d10a", size = 205982, upload-time = "2026-11-26T08:20:50.693Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/a0/1d/d9257dd49ff2ca23ea5f132edf1281a0c4f9de8a762b9ae399b670a59235/typer-0.21.1-py3-none-any.whl", hash = "sha256:7985e89081c636b88d172c2ee0cfe33c253160994d47bdfdc302defd7d1f1d01", size = 47381, upload-time = "2026-01-06T11:21:09.824Z" },
+    { url = "https://files.pythonhosted.org/packages/d9/43/a3e7ce867dc4fa852f4223ada99d29bc9ba5faf32496b63ec587cd10a0d7/typer-0.29.3-py3-none-any.whl", hash = "sha256:1fd37275046faecc86caa2e0e313978c10db71533fc0fe1a48f4e03a60efc23c", size = 121082, upload-time = "2026-11-26T08:20:49.527Z" },
 ]
 
 [[package]]

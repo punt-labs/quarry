@@ -150,7 +150,7 @@ DESIGN_BASE ?= origin/main
 .PHONY: design-shadow
 
 design-shadow: ## Report advisory design changes; never part of check
-	uv run --extra dev oo-ratchet design src/quarry --base-ref "$(DESIGN_BASE)"
+	uv run --extra dev oo-ratchet design diff src/quarry --base-ref "$(DESIGN_BASE)"
 
 check: lint type test check-oo check-coupling check-suppressions check-imports check-openapi check-install-constraints check-skills-sync ## Run all quality gates
 
@@ -196,7 +196,7 @@ brew-formula: ## Render Formula/quarry.rb from uv.lock (FORMULA_OUT=<path>, defa
 	uv run python scripts/brew_formula.py --overrides install-overrides.txt $(if $(FORMULA_OUT),--output $(FORMULA_OUT))
 
 check-oo: ## OO ratchet — touched files must not regress vs the merge-base baseline
-	uv run --extra dev oo-ratchet oo src/quarry/ --check $(OO_BASE)
+	uv run --extra dev oo-ratchet oo check src/quarry/ $(OO_BASE)
 
 # CI-only completeness guard: every scored file must be recorded in the committed
 # baseline. Runs in CI on the post-update-oo state (code and baseline in sync);
@@ -204,19 +204,19 @@ check-oo: ## OO ratchet — touched files must not regress vs the merge-base bas
 # metric so the improved value diverges from the baseline until update-oo runs.
 # See .github/workflows/lint.yml.
 audit-oo: ## CI completeness guard — every scored file must be in the baseline
-	uv run --extra dev oo-ratchet oo src/quarry/ --audit-completeness
+	uv run --extra dev oo-ratchet oo audit src/quarry/
 
 update-oo: ## Update OO baseline after improvements (stage .punt-labs/oo-ratchet/oo-baseline.json and oo-audit.jsonl)
-	uv run --extra dev oo-ratchet oo src/quarry/ --update $(OO_BASE)
+	uv run --extra dev oo-ratchet oo update src/quarry/ $(OO_BASE)
 
 check-coupling: ## Coupling ratchet — merge-base scoped, touched files must not regress
-	uv run --extra dev oo-ratchet coupling src/quarry/ --check $(COUPLING_BASE)
+	uv run --extra dev oo-ratchet coupling check src/quarry/ $(COUPLING_BASE)
 
 update-coupling: ## Update coupling baseline (stage .punt-labs/oo-ratchet/coupling-baseline.json and coupling-audit.jsonl)
-	uv run --extra dev oo-ratchet coupling src/quarry/ --update $(COUPLING_BASE)
+	uv run --extra dev oo-ratchet coupling update src/quarry/ $(COUPLING_BASE)
 
 check-suppressions: ## Suppression ratchet — base-commit scoped, count must not increase
-	uv run --extra dev oo-ratchet suppressions src/quarry/ --check $(SUPPRESSION_BASE)
+	uv run --extra dev oo-ratchet suppressions check src/quarry/ $(SUPPRESSION_BASE)
 
 # DES-031 I1 client/engine boundary. A static contract over the import graph:
 # no client process (quarry.__main__/hooks/mcp_server) or client library
@@ -226,11 +226,11 @@ check-imports: ## Import-linter — enforce the DES-031 client/engine package bo
 	uv run --extra dev lint-imports --config .importlinter
 
 update-suppressions: ## Update suppression baseline after justified additions
-	uv run --extra dev oo-ratchet suppressions src/quarry/ --update
+	uv run --extra dev oo-ratchet suppressions update src/quarry/
 
 report: ## Full diagnostics (OO score + all checks, no fail-fast)
-	-uv run --extra dev oo-ratchet oo src/quarry/ --threshold
-	-uv run --extra dev oo-ratchet design src/quarry/
+	-uv run --extra dev oo-ratchet oo show src/quarry/ --per-file
+	-uv run --extra dev oo-ratchet design list src/quarry/
 	-uv run --extra dev mypy src/ tests/
 	-uv run --extra dev ruff format --check .
 	-uv run --extra dev ruff check --preview --select PLR6301,PLR0913,UP035,UP040,UP007,N,I,SIM,C1901,S101 .

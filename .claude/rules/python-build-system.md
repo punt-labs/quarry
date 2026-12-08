@@ -54,7 +54,7 @@ baseline measurement before refactoring and for end-of-session summaries.
 
 **Required report sections** (each prints a labeled header):
 
-1. OO Score (oo-ratchet oo --threshold)
+1. OO Score (oo-ratchet oo show --per-file)
 2. Type Safety (mypy --strict)
 3. Formatting (ruff format --check)
 4. Lint (ruff with OO-relevant rules)

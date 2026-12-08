@@ -31,7 +31,7 @@ from quarry.client import (
 from quarry.client.transport import Response
 
 if TYPE_CHECKING:
-    from click.testing import Result
+    from typer.testing import Result
 
 runner = CliRunner()
 

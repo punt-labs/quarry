@@ -1,9 +1,10 @@
 # Published OO ratchet gates
 
-Quarry uses the PyPI dev dependency `punt-oo-ratchet==0.9.1`, locked in
+Quarry uses the PyPI dev dependency `punt-oo-ratchet==0.11.1`, locked in
 `uv.lock`. The source is [python-oo-ratchet](https://github.com/punt-labs/python-oo-ratchet).
-`make check` runs `oo-ratchet oo`, `oo-ratchet coupling`, and
-`oo-ratchet suppressions` on `src/quarry/`. Use the existing `make update-*`
+`make check` runs `oo-ratchet oo check`, `oo-ratchet coupling check`, and
+`oo-ratchet suppressions check` on `src/quarry/`. Use `oo-ratchet oo show <path>`
+(or `--json` / `--per-file`) for direct scoring. Use the existing `make update-*`
 targets to update baselines. The six baseline and audit files live in
 `.punt-labs/oo-ratchet/` (`oo-`, `coupling-` and `suppression-baseline.json`,
 each with its `-audit.jsonl`).

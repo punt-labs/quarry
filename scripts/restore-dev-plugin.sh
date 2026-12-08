@@ -45,7 +45,10 @@ git -C "$REPO_ROOT" add "$PLUGIN_JSON"
 # is inside the guard because outside it there is nothing to stage: an
 # unconditional `git add … || true` would swallow a real failure (a checkout that
 # silently restored nothing) and report success.
-if git -C "$REPO_ROOT" ls-tree "${RELEASE_PREP_COMMIT}^" -- "$COMMANDS_PATHSPEC" | grep -q .; then
+# The listing is captured, not piped into `grep -q`: under pipefail an early grep
+# exit would SIGPIPE git and make the test read false (shellcheck SC2337).
+COMMANDS_TREE="$(git -C "$REPO_ROOT" ls-tree "${RELEASE_PREP_COMMIT}^" -- "$COMMANDS_PATHSPEC")"
+if [[ -n "$COMMANDS_TREE" ]]; then
   git -C "$REPO_ROOT" checkout "${RELEASE_PREP_COMMIT}^" -- "$COMMANDS_PATHSPEC"
   git -C "$REPO_ROOT" add "$COMMANDS_PATHSPEC"
 fi
