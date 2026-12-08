@@ -55,9 +55,9 @@ analysis. No external dependencies. Exits 1 if any metric fails.
 **Usage**:
 
 ```bash
-uv run --extra dev oo-ratchet oo path/to/module.py           # human-readable
-uv run --extra dev oo-ratchet oo path/to/package/ --json      # machine-readable
-uv run --extra dev oo-ratchet oo path/to/package/ --threshold  # per-file breakdown
+uv run --extra dev oo-ratchet oo show path/to/module.py           # human-readable
+uv run --extra dev oo-ratchet oo show path/to/package/ --json      # machine-readable
+uv run --extra dev oo-ratchet oo show path/to/package/ --per-file  # per-file breakdown
 ```
 
 **Agent protocol**: Run before AND after every change. Score must not regress.

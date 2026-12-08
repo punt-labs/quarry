@@ -14,7 +14,7 @@ fully comply. The rule is: every commit must improve compliance, never regress.
 When you touch a file:
 
 1. Record the baseline: `make check-oo` scores touched files against the
-   committed `.oo-baseline.json`; `uv run --extra dev oo-ratchet oo <file>` runs the
+   committed `.oo-baseline.json`; `uv run --extra dev oo-ratchet oo show <file>` runs the
    same scoring directly
 2. Make your change
 3. Re-run the scoring — no metric may worsen
@@ -36,8 +36,8 @@ every file better than you found it.
 
 - `make check-oo` — score touched files against the committed baseline
 - `make update-oo` — rewrite the baseline after the code passes
-- `uv run --extra dev oo-ratchet oo <file>` — direct scoring, before and after a change
-- `uv run --extra dev oo-ratchet oo <directory> --threshold` — per-file breakdown
+- `uv run --extra dev oo-ratchet oo show <file>` — direct scoring, before and after a change
+- `uv run --extra dev oo-ratchet oo show <directory> --per-file` — per-file breakdown
 
 ## PL-OA-2: The punt-oo-ratchet Package Is Required
 
