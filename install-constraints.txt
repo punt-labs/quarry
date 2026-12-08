@@ -92,7 +92,7 @@ tree-sitter-embedded-template==0.25.0
 tree-sitter-language-pack==0.13.0
 tree-sitter-yaml==0.7.2
 truststore==0.10.4 ; sys_platform != 'emscripten'
-typer==0.21.1
+typer==0.29.3
 typing-extensions==4.15.0
 typing-inspection==0.4.2
 ultimate-sitemap-parser==1.8.1

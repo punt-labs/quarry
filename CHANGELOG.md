@@ -29,14 +29,16 @@ across `transform`, `index`, and `connector`).
   baseline is written atomically together with its audit line. The six
   baseline and audit files move from the repository root into
   `.punt-labs/oo-ratchet/` with their content unchanged.
-- infra: Upgrade the quality-gate dev dependency to `punt-oo-ratchet==0.11.0`,
+- infra: Upgrade the quality-gate dev dependency to `punt-oo-ratchet==0.11.1`,
   whose CLI is `oo-ratchet <noun> <verb>`. The Makefile gate targets keep their
   names and enforcement: `check-oo`, `check-coupling` and `check-suppressions`
   run `check`, `audit-oo` runs `oo audit`, the `update-*` targets run `update`,
   `design-shadow` runs the advisory `design diff`, and `report` runs
   `oo show --per-file` and `design list`. Coupling LCOM now counts calls made
   through stored fields, so 12 modules score lower (better) than their
-  baseline rows; no baseline row was rewritten.
+  baseline rows; no baseline row was rewritten. Its `typer>=0.28` floor moves
+  quarry's locked typer from 0.21.1 to 0.29.3, in `uv.lock` and
+  `install-constraints.txt`.
 
 ### Fixed
 
