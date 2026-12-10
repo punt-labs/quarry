@@ -131,6 +131,12 @@ class MissionMemoryComposer:
                     f"{reflection.recommendation} — {reflection.reason}",
                 )
             )
+        elif round_.decision:
+            sections.append(
+                f"Evaluator reflection: full reflection not synced; recorded "
+                f"recommendation {round_.decision.recommendation}, "
+                f"authored by {round_.decision.author}"
+            )
         else:
             sections.append(
                 f"Evaluator reflection: none — closed {contract.status} "
@@ -147,6 +153,8 @@ class MissionMemoryComposer:
     def _recommendation(contract: MissionContract, round_: MissionRound) -> str:
         if round_.reflection:
             return round_.reflection.recommendation
+        if round_.decision:
+            return round_.decision.recommendation
         return contract.status
 
 

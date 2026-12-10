@@ -14,7 +14,11 @@ from typing import TYPE_CHECKING, Self, final
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
-    from quarry.mission_round_parts import EvaluatorReflection, WorkerResult
+    from quarry.mission_round_parts import (
+        EvaluatorReflection,
+        RoundDecision,
+        WorkerResult,
+    )
 
 _OPEN = "open"
 
@@ -97,6 +101,8 @@ class MissionRound:
     number: int
     result: WorkerResult | None  # None: the worker never submitted this round
     reflection: EvaluatorReflection | None  # None: the evaluator never reflected
+    # None: no inline decision recorded in contract.yaml for this round
+    decision: RoundDecision | None = None
 
     @property
     def has_result(self) -> bool:
@@ -122,3 +128,4 @@ class MissionRound:
         without a ledger.
         """
         return not contract.is_open or self.number < contract.current_round
+lf.number < contract.current_round

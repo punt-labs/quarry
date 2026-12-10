@@ -107,6 +107,27 @@ class TestRounds:
         with pytest.raises(ValueError, match="'results' is not a list"):
             _closed(repo).rounds()
 
+    def test_inline_decision_is_read_without_a_reflection(self, repo: Path) -> None:
+        contract = _missions_dir(repo) / CLOSED_MISSION / "contract.yaml"
+        data = yaml.safe_load(contract.read_text())
+        data["round_decisions"] = {
+            "version": 1,
+            "entries": [{"round": 2, "author": "claude", "recommendation": "stop"}],
+        }
+        contract.write_text(yaml.safe_dump(data))
+        rounds = _closed(repo).rounds()
+        assert rounds[1].number == 2 and not rounds[1].has_reflection
+        assert rounds[1].decision is not None
+        assert rounds[1].decision.recommendation == "stop"
+
+    def test_unknown_decision_version_raises(self, repo: Path) -> None:
+        contract = _missions_dir(repo) / CLOSED_MISSION / "contract.yaml"
+        data = yaml.safe_load(contract.read_text())
+        data["round_decisions"] = {"version": 2, "entries": []}
+        contract.write_text(yaml.safe_dump(data))
+        with pytest.raises(ValueError, match="round_decisions is not version 1"):
+            _closed(repo).rounds()
+
 
 class TestGuard:
     """Every file read goes through the directory's path guard."""

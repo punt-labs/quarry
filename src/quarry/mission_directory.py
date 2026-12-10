@@ -78,10 +78,38 @@ class MissionDirectory:
                 self._entries("reflections.yaml", "reflections"),
             )
         }
-        numbers = sorted(results.keys() | reflections.keys())
+        decisions = {
+            d.round: d
+            for d in map(RoundDecision.from_mapping, self._decisions())
+        }
+        numbers = sorted(results.keys() | reflections.keys() | decisions.keys())
         return tuple(
-            MissionRound(n, results.get(n), reflections.get(n)) for n in numbers
+            MissionRound(n, results.get(n), reflections.get(n), decisions.get(n))
+            for n in numbers
         )
+
+    def _decisions(self) -> list[Mapping[str, object]]:
+        """Return the inline ``round_decisions`` entries in ``contract.yaml``.
+
+        The block is versioned; an absent block or an absent contract is no
+        decisions. Only version 1 is understood, so anything else raises.
+        """
+        if not self._present("contract.yaml"):
+            return []
+        data = self._read("contract.yaml")
+        block = data.get("round_decisions") if isinstance(data, dict) else None
+        if block is None:
+            return []
+        if not isinstance(block, dict) or block.get("version") != 1:
+            msg = "contract.yaml: round_decisions is not version 1"
+            raise ValueError(msg)
+        entries = block.get("entries")
+        if entries is None:
+            return []
+        if not isinstance(entries, list):
+            msg = "contract.yaml: round_decisions 'entries' is not a list"
+            raise ValueError(msg)
+        return [e for e in entries if isinstance(e, dict)]
 
     def _entries(self, name: str, key: str) -> list[Mapping[str, object]]:
         """Return the per-round list under *key*; an absent file is an empty list."""

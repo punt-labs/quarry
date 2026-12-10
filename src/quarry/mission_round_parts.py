@@ -106,3 +106,26 @@ class EvaluatorReflection:
             recommendation=RoundEntry.text(mapping, "recommendation"),
             reason=RoundEntry.text(mapping, "reason").strip(),
         )
+
+
+@final
+@dataclass(frozen=True, slots=True)
+class RoundDecision:
+    """One inline ``round_decisions`` entry in ``contract.yaml``.
+
+    The public recommendation for a round. It stands in for the evaluator's
+    full reflection when that reflection is local-only and not synced.
+    """
+
+    round: int
+    author: str
+    recommendation: str
+
+    @classmethod
+    def from_mapping(cls, mapping: Mapping[str, object]) -> Self:
+        """Parse one decision entry; raises ``ValueError`` on a bad ``round``."""
+        return cls(
+            round=RoundEntry.round_number(mapping),
+            author=RoundEntry.text(mapping, "author"),
+            recommendation=RoundEntry.text(mapping, "recommendation"),
+        )
