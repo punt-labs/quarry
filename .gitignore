@@ -10,6 +10,7 @@
 .env*.local
 !.env.example
 .envrc.local
+.direnv
 .biff.local
 .claude/settings.local.json
 .claude/settings.local.*
@@ -25,8 +26,23 @@
 .punt-labs/**/local/**
 .punt-labs/**/*.local.*
 .punt-labs/quarry/captures/
+# Ethos mission lock files are per-run runtime churn, never committed.
+# missions/ is NOT blanket-ignored here -- vox's own .gitignore tracks
+# durable mission records (contract.yaml, results.yaml, reflections.yaml,
+# log.jsonl) under .punt-labs/ethos/missions/ by design. The mission-wide
+# .create.lock is covered by the global **/.create.lock below;
+# missions/**/.lock catches a per-mission lock at any nesting depth.
+# ethos owns its sessions/ entry: its storage upgrade removes that line
+# from every repo, so the template does not carry it.
+#
+# The rollout script's dedup exempts .punt-labs/ethos/ specifically
+# (ethos policy is per-repo, not universal -- see
+# gitignore-canonical-rollout.sh) so a repo's own .punt-labs/ethos/* rule
+# survives rollout untouched.
+.punt-labs/ethos/missions/**/.lock
 .punt-labs/vox/ephemeral/
 .punt-labs/vox/vox.local.md
+.punt-labs/lux.md
 
 # --- Claude Code runtime state ---
 .claude/*
@@ -50,9 +66,12 @@
 **/.create.lock
 
 # --- Scratch / temp ---
+# .tmp/ is the repo-local TMPDIR (set via .envrc). We keep the directory but
+# ignore its contents. Do NOT add a bare `*.tmp` pattern here — it would match
+# the `.tmp` directory itself, preventing git from descending, and then the
+# `!.tmp/.gitkeep` negation could not re-include the tracked marker.
 .tmp/*
 !.tmp/.gitkeep
-*.tmp
 CLAUDE.md.tmp
 
 # --- Worktrees ---
@@ -149,18 +168,8 @@ timeline.xctimeline
 *.toc
 
 # === Repo-specific ===
-__pycache__/
-*.py[cod]
-*$py.class
-*.egg-info/
-dist/
-build/
-.eggs/
-*.egg
 
 # Virtual environments
-.venv/
-venv/
 
 # Data (large files, generated)
 *.lance
@@ -169,29 +178,17 @@ venv/
 inputs/
 
 # IDE
-.idea/
-.vscode/
-*.swp
-*.swo
 
 # Coverage
-htmlcov/
-.coverage
-.coverage.*
 
 # mypy
-.mypy_cache/
 
 # pytest
-.pytest_cache/
-.pytest-work/
 
 # ruff
-.ruff_cache/
 
 # punt-kit writes this lock beside its CLAUDE.md import; it is machine state,
 # not project content, and an over-broad `git add -A` will otherwise sweep it in.
-.CLAUDE.md.lock
 
 # Scratch notes dropped at the repo root. Real scratch belongs in .tmp/.
 /Sample of *.txt
@@ -199,23 +196,15 @@ htmlcov/
 # Environment
 
 # LaTeX build artifacts
-*.aux
-*.log
-*.out
-*.toc
-*.synctex.gz
 *.pk
 
 # Claude Flow (deprecated)
-.claude-flow/
 
 # OS
-.DS_Store
 
 # Claude Code (settings.json is tracked; everything else is local/runtime).
 # Exclude the CONTENTS, not the directory: git does not descend into an
 # excluded directory, so a negation under `.claude/` can never re-include.
-*/**/.claude/
 
 # Scratch/temp directory (TMPDIR set via .envrc)
 
@@ -244,7 +233,6 @@ prfaq*.run.xml
 .mcp.json
 
 # Local uv overrides (depot find-links, etc.)
-uv.toml
 /Lux.ini
 # Capture files — pending scrub review before committing
 
@@ -252,7 +240,6 @@ uv.toml
 # live-rewritten per session and deadlock git if tracked; ethos enable seeds this.
 
 # punt-kit CLAUDE.md import lock — a machine-local artifact, never a repo file.
-.CLAUDE.md.punt-import.lock
 
 # vox machine-local config (the enabled marker and vox.md ship; local prefs do not)
 
@@ -271,4 +258,3 @@ uv.toml
 # ethos: shared machine-local zone (never track)
 
 # beads runtime state (punt-labs/beads)
-.beads/
