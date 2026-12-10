@@ -269,3 +269,6 @@ uv.toml
 .punt-labs/ethos/.biff
 
 # ethos: shared machine-local zone (never track)
+
+# beads runtime state (punt-labs/beads)
+.beads/
