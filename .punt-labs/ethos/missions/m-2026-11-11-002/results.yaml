@@ -1,0 +1,134 @@
+results:
+    - mission: m-2026-11-11-002
+      round: 1
+      created_at: "2026-11-11T01:22:36Z"
+      author: rmh
+      verdict: pass
+      confidence: 0.95
+      files_changed:
+        - path: tests/test_reingest_churn.py
+          added: 352
+          removed: 0
+      evidence:
+        - name: uv run --extra dev pytest tests/test_reingest_churn.py -v
+          status: fail
+        - name: make check (lint, ruff, mypy, pyright, check-oo, check-coupling, check-suppressions, check-imports, check-openapi, check-install-constraints all pass; only test fails, as designed)
+          status: pass
+      open_questions:
+        - Whether the daemon-side StoredSessions lookup (findings doc section 3, step 3) should run per-capture or be cached/invalidated -- left to the implementation mission.
+        - Whether source_version should also gate the local .md capture-file rewrite (session_transcript.py _write_local_capture), a secondary question not required to fix the embed/disk-growth defect.
+      prose: |
+        Reproduction: tests/test_reingest_churn.py (8 tests). On current main,
+        TestUnchangedTranscriptReembedsEveryChunk::test_embed_call_count_stays_flat_across_repeated_unchanged_captures
+        FAILS as designed -- 18 embeds observed across 6 re-ingests of unchanged
+        content, versus the expected flat 3. The other 7 tests pass today and
+        encode:
+
+        - Isolation (TestIsolateWhichStepHoldsTheWork): the capture/sync re-ingest
+          path (a) is the proven cause -- embed count scales with N even with
+          optimize() never called. The optimizer (b) is ruled out as a cause of
+          re-embedding -- calling it every pass produces an identical embed count.
+          The ONNX embedding session (c) is ruled out as an independent
+          duplication source -- it embeds exactly what it is handed, once per
+          call.
+        - The operator's disk-growth extension (TestVersionChurnGrowsWithRepeatedReingest):
+          table version count grows by exactly 2 per re-ingest pass (one delete
+          commit + one add commit), fragment count grows by exactly 1 per pass,
+          and on-disk byte size more than doubles across 6 passes of
+          byte-identical content. The production optimize() default
+          (cleanup_older_than=1h) does not reclaim this churn within one run,
+          confirming the growth is intrinsic to the re-ingest, not merely
+          unreclaimed.
+
+        Full root-cause analysis, exact file:line citations for the re-embed code
+        path, confirmation that a content-hash/chunk-identity dedup
+        (StoredSessions/TranscriptSnapshot) already exists in the codebase but is
+        wired only into backfill (never the live hook path), a concrete 3-touch-point
+        fix recommendation, and the PreCompact-vs-general-capture answer (same code
+        path, not a distinct trigger) are all in .tmp/missions/results/uq95-findings.md.
+
+        No production code was changed. The fix recommendation is smaller than a
+        delta/hash-skip concern threshold -- it reuses existing StoredSessions/
+        TranscriptSnapshot machinery across three touch points (wire field, hook
+        snapshot-and-skip, daemon-side lookup) -- so nothing was escalated per the
+        contract's "stop if bigger" clause.
+    - mission: m-2026-11-11-002
+      round: 2
+      created_at: "2026-11-11T02:36:35Z"
+      author: rmh
+      verdict: pass
+      confidence: 0.92
+      files_changed:
+        - path: tests/test_reingest_churn.py
+          added: 49
+          removed: 11
+      evidence:
+        - name: uv run --extra dev pytest tests/test_reingest_churn.py -v
+          status: pass
+        - name: 'red-for-the-right-reason: TestUnchangedTranscriptReembedsEveryChunk::test_embed_call_count_stays_flat_across_repeated_unchanged_captures FAILS on current main (unmodified src/) with embed count 18 != 3 across 6 identical POST /v1/capture calls; the other 7 tests in the module still pass unchanged'
+          status: pass
+        - name: make check (lint, ruff format, mypy --strict, check-oo, check-coupling, check-suppressions all pass; check-oo/coupling trivial-pass -- no src/quarry/ files touched)
+          status: pass
+        - name: 'full suite: uv run --extra dev pytest -> 2 failed, 7600 passed; the only two failures are this mission''s intended red test and the pre-existing tests/test_remote.py::TestReadProxyConfig::test_malformed_toml_raises (confirmed failing identically on unmodified main via git stash -- unrelated regex-escaping bug, not caused by this change)'
+          status: pass
+      open_questions:
+        - kpz's class-3 (remote/local divergence) flag on the client-vs-server skip-point ambiguity is answered in .tmp/missions/results/uq95-findings.md's open_questions section with a daemon-side-only recommendation; it remains a decision for the implementation mission to ratify, not resolved here.
+      prose: |
+        Round-1's reproduction test called ingest_content/ChunkStoreFunnel directly
+        with overwrite=True. That is the documented, correct contract of that layer
+        (findings.md section 3 says so explicitly) -- the planned fix adds a
+        source_version change-detection gate ABOVE that layer (the capture route's
+        _capture_job and the session-transcript hook's capture()/_send), never
+        inside ChunkStoreFunnel or LegacyUrlNames. So the round-1 test exercised a
+        layer the fix never touches: it failed today AND would still fail after the
+        fix landed, which is a false finish line for the next mission.
+
+        Fixed by rewriting ONLY the one blocking test to drive POST /v1/capture
+        end-to-end, reusing the InProcessDaemon + starlette TestClient harness
+        already established in tests/test_content_routes.py::TestCaptureRoute (the
+        PREFERRED approach named in the correction, not the weaker stubbed-sender
+        fallback -- the route approach was feasible with no obstacles). The
+        rewritten test POSTs the SAME session_id and byte-identical transcript
+        content to /v1/capture six times, awaits each background task via the
+        existing _await_terminal helper (imported from test_content_routes.py,
+        matching this repo's precedent of importing test helpers across test
+        modules -- e.g. test_pre_compact_hook.py from test_hooks_agent.py), and
+        asserts the fake embedding backend's cumulative embedded-text count stays
+        at 3 (one document's worth) instead of climbing to 18 (3 chunks x 6 POSTs).
+
+        Verified red for the right reason on current main (no src/ change): the
+        test fails with "expected a flat embed count of 3 ... got 18 -- the capture
+        route re-embedded the whole transcript on every POST instead of recognizing
+        a no-op capture of already-stored content" -- naming the no-op-capture
+        expectation per the correction's requirement. This exercises the daemon
+        route layer end-to-end (the capture validates, the job is queued, embeds,
+        and the task completes), which is exactly the layer the planned fix (a
+        source_version gate in CaptureRoutes._capture_job and
+        SessionTranscriptCapture.capture()/_send) will intercept -- so the test
+        will flip from red to green once that gate lands, instead of staying red
+        forever.
+
+        The other 7 tests in the module (TestIsolateWhichStepHoldsTheWork's three
+        sub-tests, TestVersionChurnGrowsWithRepeatedReingest's three sub-tests, and
+        test_stored_chunk_count_never_exceeds_one_documents_worth) are untouched --
+        same assertions, same pass/fail status as round 1. findings.md sections
+        1-4 and 6 (root-cause prose) are untouched verbatim. The module docstring
+        gained one paragraph stating the fix's layering (gate ABOVE ingest_content,
+        never inside ChunkStoreFunnel) and why the rewritten test now drives the
+        route instead of the funnel directly, keeping the docstring's root-cause
+        explanation accurate to the new test per the correction's instruction.
+
+        Secondary, non-blocking: added one paragraph to findings.md's
+        open_questions making the client-vs-server skip-point explicit (kpz's
+        class-3 remote/local-divergence flag) -- daemon-side StoredSessions lookup
+        recommended over a client-side cache, because a client-side cache could
+        race across two concurrent captures of the same session while the
+        daemon's existing per-collection FIFO queue serializes the daemon-side
+        check safely. No other prose in findings.md sections 1-4 or 6 was touched.
+
+        Reproduction command: uv run --extra dev pytest tests/test_reingest_churn.py -v
+        Result on current main (this commit, unmodified src/): 1 failed, 7 passed --
+        TestUnchangedTranscriptReembedsEveryChunk::test_embed_call_count_stays_flat_across_repeated_unchanged_captures
+        is the failing reproduction (asserts embed count stays at 3; observes 18
+        across 6 POSTs of /v1/capture). It will pass once the source_version gate
+        (findings.md section 3) lands.

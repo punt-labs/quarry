@@ -1,0 +1,80 @@
+mission_id: m-2026-09-02-006
+status: closed
+type: implement
+created_at: "2026-09-02T17:58:43Z"
+updated_at: "2026-11-11T00:05:20Z"
+closed_at: "2026-11-11T00:05:20Z"
+leader: claude
+worker: rmh
+evaluator:
+    handle: djb
+    pinned_at: "2026-09-02T17:58:43Z"
+    hash: 19095bb477fb03f170676196565c083685e3346baca4f3aabae4314b6bec37c0
+inputs:
+    files:
+        - src/quarry/hooks_agent.py
+        - src/quarry/web_search_capture.py
+        - src/quarry/_hook_trace.py
+        - src/quarry/logging_config.py
+        - src/quarry/daemon_capture_sender.py
+        - src/quarry/api/captures.py
+        - tests/test_post_web_search_e2e.py
+        - tests/test_web_search_capture.py
+        - tests/hook_fixtures.py
+        - tests/fixtures/hook_payloads/websearch/
+write_set:
+    - src/quarry/hooks_agent.py
+    - src/quarry/web_search_capture.py
+    - tests/test_post_web_search_e2e.py
+    - tests/test_web_search_capture.py
+    - tests/hook_fixtures.py
+    - tests/fixtures/hook_payloads/websearch/pre_2026_05.json
+    - tests/fixtures/hook_payloads/websearch/2026_05_markdown.json
+    - tests/fixtures/hook_payloads/websearch/unknown_shape.json
+success_criteria:
+    - 'Fix bead quarry-871u — live WebSearch produces no `search: <query>` capture in <repo>-captures on the v3.2.0 released daemon. Root-cause the failure mode before fixing (extractor drift, silent send_capture failure, ephemeral_daemon fixture issue, or something else).'
+    - 'Acceptance bar: `pytest -m hook_integration -v tests/test_post_web_search_e2e.py` flips from 3/3 FAIL to 3/3 PASS. Two known-shape tests must produce a `search: <query>` capture in the ephemeral daemon''s captures collection within 15s. Unknown-shape test must produce a WARN log line containing `query_present=`, `query_len=`, `tool_response type=`.'
+    - 'quarry-ridg has now landed (PR #501, commit f998ad9) so quarry-hook now configures logging. If the failure is silent-skip via extractor drift, the WARN log line now emits — read it to characterize what shape Claude Code actually sends today.'
+    - If the ephemeral_daemon fixture itself has bugs preventing the capture from landing (recall rmh flagged 3 ERROR results earlier), fix the fixture as part of this bead. The fixture is in tests/hook_fixtures.py (in the write_set).
+    - 'Investigation phase (round 1): before writing any fix, add a DEBUG print in `hooks_agent.post_web_search` that dumps the full payload shape, then exercise via one of the fixtures through hook_subprocess. Report what you see — is the payload as expected? Does send_capture return True? What''s the daemon''s response?'
+    - 'Fix phase (round 2 if needed): once the failure mode is characterized, apply the minimal fix. If it''s extractor drift, extend `WebSearchPayload` to handle the current shape. If it''s a fixture bug, fix the fixture. If it''s a daemon-side capture routing issue, fix that.'
+    - 'Do NOT compromise the CWE-532 protection from PR #501''s round 5 (safe rejection reason exposure only for known-safe error message prefixes).'
+    - make check green. Scoped `--relax` acceptable with quarry-871u source and one-line justification for real feature substance.
+    - The leader will handle CHANGELOG.md at merge — DO NOT touch it (parallel PR collision).
+    - Commit incrementally. Never more than 30 minutes uncommitted.
+budget:
+    rounds: 3
+    reflection_after_each: false
+current_round: 1
+round_decisions:
+    version: 1
+    entries: []
+context: |
+    Bead: quarry-871u. Regression discovered on v3.2.0 released daemon during
+    post-release regression test. See:
+    - .tmp/integration-report-v3.2.0/ for the discovery context
+    - PR #500 (merged) for the TDD failing test (tests/test_post_web_search_e2e.py)
+    - quarry-ridg (PR #501, merged) for the hook logging fix that unblocks diagnosis
+
+    Evidence pre-fix (from integration report):
+    - Live WebSearch call at ~2026-09-02 05:5x fired the PostToolUse hook
+    - Zero <repo>-captures/search:* documents appear in punt-labs-Coding-captures
+    - Zero related lines in the daemon log for the query timeframe
+    - Zero client-log breadcrumbs (was blocked by quarry-ridg — NOW FIXED)
+
+    Now that quarry-ridg is merged (commit f998ad9 on main), rebuilding the wheel
+    and restarting the daemon means the G6 WARN line WILL emit if the extractor
+    fails. The worker can read it to characterize the actual payload shape drift.
+
+    Existing round-3 code (from quarry-38qs) added _text_fallback for the
+    post-2026-05 markdown shape. If that's not working today, either:
+    (a) Claude Code's shape has drifted again
+    (b) send_capture fails silently after the extractor succeeds
+    (c) The ephemeral_daemon fixture doesn't actually spawn the daemon correctly
+        (rmh flagged 3 ERROR results earlier — needs investigation)
+
+    DO NOT touch:
+      - src/quarry/daemon/** (out of scope — quarry-jzqw's PR #502)
+      - src/quarry/_stdlib.py, _hook_trace.py, hooks.py (quarry-ridg's territory)
+      - CHANGELOG.md (leader handles at merge)
+      - .claude/agents/**, .punt-labs/vox/vox.md (ambient state)

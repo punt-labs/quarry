@@ -1,0 +1,68 @@
+mission_id: m-2026-09-01-003
+status: escalated
+type: implement
+created_at: "2026-09-01T12:31:24Z"
+updated_at: "2026-11-11T00:05:31Z"
+closed_at: "2026-11-11T00:05:31Z"
+leader: claude
+worker: mdm
+evaluator:
+    handle: rmh
+    pinned_at: "2026-09-01T12:31:24Z"
+    hash: 5b496cf24ebb9b95b94676bb1d6671dcc6f8eb7d56747e0648efc9f7ae36a953
+inputs:
+    files:
+        - plugin/skills/recall/SKILL.md
+        - src/quarry/__main__.py
+        - src/quarry/mcp_server.py
+        - .tmp/integration-report/README.md
+        - .tmp/integration-report/D-steering.md
+        - CHANGELOG.md
+write_set:
+    - plugin/skills/recall/SKILL.md
+    - src/quarry/__main__.py
+    - src/quarry/mcp_server.py
+    - tests/test_list_headers.py
+success_criteria:
+    - 'G8: plugin/skills/recall/SKILL.md frontmatter description mentions all four verbs (find/remember/ingest/learn) with distinct semantics. The verb-differentiation sentence ''remember = a specific durable fact, ingest = a URL, learn = a distilled lesson that gets retrieval preference'' appears verbatim in the description.'
+    - 'G8: Under ''## Tools'', add a bullet for /learn between /remember and /ingest. Under ''## When to use it'', add a paragraph distinguishing the four verbs. Under ''## Worked examples'', add one learn example (e.g., distilling a debugging insight into a lesson).'
+    - 'G9: Under ''## When not to use it'', add a bullet: ''For architecture decisions inside this repo, read DESIGN.md directly — quarry find complements it, does not replace it. DESIGN.md is the authoritative ADR log; find shines when the question spans prior session transcripts, web-fetched research, or docs outside the current tree.'''
+    - 'G1: ''quarry list documents'' and ''quarry list registrations'' show a header count that matches the printed row count. Root-cause the mismatch (likely the count includes queued/incomplete rows vs. the table filters them). Fix in whichever module owns the CLI-side formatter (probably src/quarry/__main__.py''s list command, or the MCP server''s list handler if the CLI reads its JSON). Add a regression test asserting header == rows for a known collection.'
+    - 'Verify G8 by fresh eyes: reading SKILL.md, the four verbs should each be self-explanatory and clearly distinct. Verify G9 by re-reading the workspace CLAUDE.md''s ''Read design docs before architectural opinions'' rule and confirming the layering is now explicit.'
+    - Verify G1 by seeding smoke-integration-C with 2 documents (via mcp__quarry__remember or CLI quarry remember), running 'quarry list documents --collection smoke-integration-C' and confirming header says '2 documents' matching the 2 rows. Also test 'quarry list registrations'. Clean up the smoke collection at end.
+    - The leader will author the CHANGELOG.md entry post-merge — DO NOT touch CHANGELOG.md (it is in another PR's write set and would collide).
+    - Commit incrementally — one commit for G8+G9 (recall.md), one commit for G1 (formatter + test). Each commit passes make check.
+    - make check passes at the end.
+budget:
+    rounds: 2
+    reflection_after_each: false
+current_round: 1
+round_decisions:
+    version: 1
+    entries: []
+context: |
+    Discovered during integration testing (see .tmp/integration-report/README.md gaps G1, G8, G9,
+    and .tmp/integration-report/D-steering.md notes).
+
+    G8/G9 are docs-only edits to plugin/skills/recall/SKILL.md.
+
+    G1 is a small formatter/handler bug: the "N documents" or "N registrations" header
+    count sometimes disagrees with the actual number of rows in the printed table.
+    Observed in the session as:
+      - mcp__quarry__list documents → "3 documents" header over 2-row table
+      - mcp__quarry__list registrations → "4 registrations" header over 3-row table
+    Root cause is unknown — could be that the count includes stale/queued rows the
+    table filter drops, or a fencepost bug in the formatter. Investigate before fixing.
+
+    If G1 has a substantial root cause that would balloon the PR (e.g., the count comes
+    from a separate DB query that returns stale rows), file a follow-up bead for the
+    broader cleanup and just make the header line honest ("N documents (M shown)") in
+    this PR.
+
+    Reference: b6p commit 175901b for the /learn verb design and semantics.
+
+    Do NOT touch:
+      - .claude/agents/*.md (ambient state)
+      - .punt-labs/vox/vox.md (ambient state)
+      - plugin/commands/*.md (that's quarry-ydym's write set — a separate PR)
+      - src/quarry/hooks_agent.py or src/quarry/ingestion/web_fetch.py (quarry-38qs write set)

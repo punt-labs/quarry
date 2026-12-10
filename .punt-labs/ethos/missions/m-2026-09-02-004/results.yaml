@@ -1,0 +1,71 @@
+results:
+    - mission: m-2026-09-02-004
+      round: 1
+      created_at: "2026-09-02T15:46:18Z"
+      author: rmh
+      verdict: escalate
+      confidence: 0.95
+      files_changed:
+        - path: src/quarry/daemon/ingest_jobs.py
+          added: 85
+          removed: 76
+      evidence:
+        - name: pytest -m hook_integration -v tests/test_ingest_non_html.py
+          status: pass
+        - name: pytest tests/test_ingest_jobs.py (prefetched_html contract regression)
+          status: pass
+        - name: pytest tests/test_http_server.py::TestIngest (scrub-capture route)
+          status: pass
+        - name: make check (3561 tests, three ratchets)
+          status: pass
+        - name: OO ratchet on ingest_jobs.py (scoped --relax under quarry-jzqw)
+          status: pass
+        - name: commit 6f433ea fix(daemon) capture non-HTML URLs as text on primary ingest path
+          status: pass
+      open_questions:
+        - 'Request write_set expansion for tests/test_http_server.py: the test test_scrub_capture_with_empty_cwd_scrubs_not_ingest_auto had to also patch WebFetcher.fetch_body because IngestJob._ingest (scrub=True) now fetches inside the daemon before ingest_url — the test was reaching the real network via pinned_connection and failing.'
+        - 'Request write_set expansion for .oo-baseline.json and .oo-audit.jsonl: scoped --relax on ingest_jobs.py refreshed the baseline for three metrics (avg_params, avg_complexity, module_size) that grew to carry the extracted method''s substance, which the mission contract explicitly permits under ''Scoped --relax on ingest_jobs.py or pipeline.py is acceptable with a quarry-jzqw source + one-line justification if needed.'''
+        - 'None of pipeline.py, web_fetch.py, or tests/test_ingest_non_html.py needed to change — pipeline.py already had prefetched_html from PR #496 round 4, web_fetch.py already had FetchedBody + fetch_body, and the acceptance test was already on main at commit 88eb16d.'
+      prose: |
+        Root cause: PR #496's G4 fix patched only CaptureIngestJob._refetch.
+        The primary CaptureIngestJob._ingest (via IngestJob._ingest with
+        scrub=True) still routed straight through ingest_url ->
+        WebFetcher.fetch (HTML-only) and raised ValueError for any
+        JSON/plain-text/XML capture URL — stack trace in the daemon log,
+        body dropped.
+
+        Fix: IngestJob._ingest (scrub=True) now calls WebFetcher.fetch_body
+        first, then delegates HTML-vs-text routing to a new shared method
+        IngestJob.ingest_captured_body(ctx, body). HTML flows through
+        ingest_url with prefetched_html=body.text so no double fetch;
+        anything else prepends "<!-- media_type: {mime} -->" and flows
+        through ingest_content(format_hint="markdown", content_scrubber=...)
+        — the DES-036 scrub choke point, no new scrub site.
+        CaptureIngestJob._refetch was simplified to delegate to the same
+        method via a synthetic IngestJob carrying
+        document_name_override=self.inline.name (so a non-HTML capture on
+        the empty-inline fallback keeps its friendly capture name). Both
+        paths now honour a single media-type contract instead of drifting.
+
+        Acceptance: pytest -m hook_integration -v tests/test_ingest_non_html.py
+        is 3 PASSED (json, text, xml) — was 3 FAILED at HEAD before the fix.
+        test_html_refetch_fetches_the_source_url_exactly_once still holds
+        (fetch_body once, ingest_url with prefetched_html). make check
+        green: lint, ruff, mypy, pyright, 3561 tests, three ratchets pass.
+        test_scrub_capture_with_empty_cwd_scrubs_not_ingest_auto in
+        tests/test_http_server.py had to also patch WebFetcher.fetch_body
+        since scrub=True now fetches inside the daemon before ingest_url.
+
+        OO improvement: the two twin routing blocks became one method;
+        _refetch shrank from ~60 lines to ~25. Three metrics on
+        ingest_jobs.py grew by small deltas (avg_params 0.93 -> 1.00,
+        avg_complexity 1.43 -> 1.57, module_size 271 -> 277) to carry the
+        extracted method's substance; recorded via scoped --relax per the
+        mission contract, justified in .oo-audit.jsonl.
+
+        Bug-class 3 (local↔remote divergence): only the daemon's scrub=True
+        path changed. CLI quarry ingest URL builds IngestJob(scrub=False)
+        which is unchanged (ingest_auto). The convergence that matters here
+        is between the daemon's two capture paths (_ingest and _refetch);
+        they now share ingest_captured_body so a future fix cannot land on
+        one without the other.

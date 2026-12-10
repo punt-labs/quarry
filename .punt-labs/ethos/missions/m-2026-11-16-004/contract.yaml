@@ -1,0 +1,123 @@
+mission_id: m-2026-11-16-004
+status: closed
+type: implement
+created_at: "2026-11-16T21:49:21Z"
+updated_at: "2026-11-16T23:19:13Z"
+closed_at: "2026-11-16T23:19:13Z"
+leader: claude
+worker: rmh
+evaluator:
+    handle: djb
+    pinned_at: "2026-11-16T21:49:21Z"
+    hash: bd204a673abe0d14cf1bffd6dd81d9e4c8bdd232a073ed4e6d567989eef2b928
+inputs:
+    ticket: PL-303
+    files:
+        - src/quarry/__main__.py
+        - src/quarry/db/table_probe.py
+        - src/quarry/content_guard.py
+        - src/quarry/db/row_budget.py
+        - src/quarry/db/adaptive_scan.py
+        - src/quarry/atomic_dir_swap.py
+        - src/quarry/db/schema.py
+        - src/quarry/db/page_store.py
+        - src/quarry/run_dir.py
+        - src/quarry/doctor_health_probe.py
+    references:
+        - DESIGN.md
+        - .claude/rules/testing.md
+        - .claude/rules/code-quality.md
+write_set:
+    - src/quarry/repair.py
+    - src/quarry/cli_repair.py
+    - src/quarry/__main__.py
+    - tests/test_repair.py
+    - tests/test_cli_repair.py
+success_criteria:
+    - 'A new `quarry repair` CLI command (cli_repair.py registered in __main__.py, following the MaintenanceCli/cli_maintenance.py @final __slots__ register(app) template) rebuilds an already-broken chunks table that `optimize()` can no longer compact. It reads the latest table version in small batches (AdaptiveScan), DROPS rows whose stored text is provably binary (reuse BinaryContent/content_guard sniff per document) or over the row-budget byte limit (RowBudget), writes the kept rows into a NEW table directory, recreates the bitmap (collection) and FTS (text) indexes, and atomically swaps the new directory into place (AtomicDirectorySwap). The old directory''s leaked/orphaned files are reclaimed by the swap. Every kept row is verified (all columns incl. vector present) before the swap. A test builds a synthetic broken table (oversized/binary rows + leaked data files) on tmp_path, runs the repair core, and asserts: bad rows dropped, good rows + their vectors preserved, both indexes present, on-disk size collapsed, table readable.'
+    - 'Repair REFUSES to run while the daemon is up. Detect a live daemon via RunDir(...).port_file + a HealthProbe probe of that port (a stale port file alone is not ''up'' — probe /health; see doctor_daemon reachability). If the daemon is reachable, exit non-zero with a clear message telling the user to stop it first, and touch nothing. A test asserts: daemon-up -> refusal + exit!=0 + table untouched; daemon-down (no port file or probe fails) -> proceeds.'
+    - 'Repair REQUIRES explicit operator consent before deleting/replacing anything (the issue mandates ''operator consent required before deleting anything''). The command names what it will drop (count of binary rows, count of over-budget rows, current on-disk vs live size) and prompts for confirmation; a `--yes` flag consents non-interactively for automation. Without consent (interactive decline, EOF, or empty input) it makes NO change and exits 0. A test asserts: decline/EOF -> no change; --yes -> proceeds; the dry-run summary counts are correct.'
+    - 'Crash safety: the rebuild writes to a sibling temp dir and only an atomic rename swaps it in; a failure at any point before the swap leaves the original table completely intact (AtomicDirectorySwap restores on failure). A test injects a failure mid-rebuild and asserts the original table dir and its contents are unchanged. Repair also deletes the matching `pages` rows for any dropped document, or leaves them as orphans for the existing OrphanPageSweep — state which and test it.'
+    - 'The repair measurement/read path tolerates files vanishing mid-walk (reuse PR-A''s hardened TableProbe once #668 merges; until then do not regress on it) and never loads the whole table in one to_arrow/to_list call (that is the overflow that broke the table in the first place) — batched reads only, 256 rows or smaller, backing off on an Arrow offset-overflow like AdaptiveScan does.'
+    - Each fix/behavior is preceded by a failing test; record failing and passing output. make check green on every commit (lint, mypy, pyright, pytest, the three ratchets, import contracts, OpenAPI + skills-sync). New files baseline into the OO/coupling baselines; zero suppressions except a punt-kit/lang-rule enumerated one with its citing comment. repair.py and cli_repair.py are proper @final __slots__ classes; no god-module. Note the intended CHANGELOG Unreleased entry in your result; the leader writes CHANGELOG.md directly.
+budget:
+    rounds: 3
+    reflection_after_each: true
+current_round: 1
+round_decisions:
+    version: 1
+    entries: []
+context: |
+    PL-303 PR-B (GitHub #622, DES-057 decision 4), the FINAL PL-303 unit. PR-A
+    (#668, visibility: doctor disk-bloat/low-space checks, status size fields,
+    required-finalize-check) is open and ready, held on operator demo
+    confirmation; it does NOT overlap this write-set. This unit is the RECOVERY
+    half: `quarry repair` for a table that ALREADY hit the Arrow i32 offset
+    overflow and can no longer be compacted. DES-057 decision 4 (DESIGN.md
+    section "DES-057", decision 4) is the settled ADR — "quarry repair removes
+    provably binary documents and reclaims orphaned files" — so this is
+    code-first against that ADR, no design mission.
+
+    THE PROVEN MANUAL WORKAROUND (from issue #622, your blueprint): stop the
+    daemon; rebuild the table from the latest version in 32-row batches, leaving
+    out rows with a value over 1 MiB or >=25% replacement/control characters;
+    verify every kept row (all columns, vectors included); recreate the bitmap
+    and full-text indexes; swap the directories. 596 GB -> 0.3 GB, and optimize()
+    then finished in ~0.6 s. Your command automates exactly this.
+
+    SURFACES (from a read-only recon; verify line numbers before relying):
+    - CLI: __main__.py registers data commands as XCli(plumbing).register(app)
+      (~250-260); cli_maintenance.py (MaintenanceCli) is the closest template.
+      repair must NOT use self._p.client() — the daemon is stopped — it opens
+      lancedb directly like the doctor path (doctor_fts.py: Database.connect).
+    - AdaptiveScan (db/adaptive_scan.py:17-69): AdaptiveScan(table, columns, *,
+      start) yields list[dict]; halves the batch to 1 on OSError/RuntimeError/
+      ValueError, never grows back — exactly the overflow-tolerant read repair
+      needs.
+    - BinaryContent (content_guard.py): require_document(pages) raises
+      UnindexableContentError for a document-level verdict; sniff(content)
+      samples head/middle/tail 32 KiB windows (suits a huge body);
+      max_nontext_ratio = 0.25. Reuse per-document, sampling — do NOT load full
+      documents (they are the multi-GB case).
+    - RowBudget (db/row_budget.py): require_page/require_chunk/require_label +
+      the i32 offset limit constant; the >1 MiB check.
+    - Index creation: bitmap on collection via create_index("collection",
+      config=Bitmap(), replace=True) (optimizer.py:126-137); FTS via
+      create_index("text", config=FTS(), replace=True) (optimizer.py:116).
+      Call create_index directly — do NOT call optimize() (it is the thing that
+      fails on a broken table).
+    - AtomicDirectorySwap (atomic_dir_swap.py:50-133): prepare() returns a
+      .{name}.tmp-{pid} sibling; commit(tmp) renames target to .{name}.bak-{pid},
+      renames tmp into place, rmtrees the backup on success, restores on failure.
+      Generic directory swap; chunks.lance swaps as long as no lancedb handle is
+      open (daemon stopped).
+    - Daemon-stopped guard: RunDir(...).port_file (run_dir.py:197) +
+      HealthProbe.fetch(port) (doctor_health_probe.py:32-61); doctor_daemon
+      reachability (51-85) is the "is quarryd up" pattern. A stale port file
+      survives a crash, so PROBE, don't trust the file alone.
+    - Pages table (PL-81, now on main): a chunk exists only if its page exists
+      (db/readable_page.py); PageStore (db/page_store.py) has delete_where.
+      Dropping a document's chunks must also drop its pages, or leave orphans
+      for OrphanPageSweep (24h grace). Decide and test.
+    - lancedb pinned 0.40.0 (pyproject.toml). cleanup_old_versions/compact_files
+      are NOT used anywhere; the rebuild-and-swap IS the reclaim path (a broken
+      table whose optimize() overflows cannot be cleaned the normal way).
+
+    SAFETY (this is a DESTRUCTIVE command — djb evaluates adversarially):
+    - Never operate in place. Rebuild to a temp sibling, verify, atomic-swap.
+    - Never run while the daemon is up (it holds a connection; a swap would
+      strand it on the old dir).
+    - Never delete without explicit consent (prompt or --yes).
+    - Never load the whole table at once (the overflow). Batched reads only.
+    - A failure before the swap leaves the original byte-for-byte intact.
+
+    DISCIPLINE: tests lead (TDD), real lancedb on tmp_path for the rebuild tests
+    (like tests/test_pages_migration.py). One commit per logical step, each
+    passing make check, commit only files you changed (git add <file>, never
+    -A/-a). Branch fix/pl303-repair-command in the worktree
+    <repo>/.claude/worktrees/pl303-repair-cmd.
+    Do NOT push, create/touch PRs, merge, or create branches — the leader does
+    that. Do NOT commit .punt-labs/ethos/missions-closed/. First commit within
+    30 minutes. If a real design fork appears (e.g. the exact consent UX, or
+    whether to drop vs orphan pages), STOP and surface it with a recommendation
+    rather than guessing silently.

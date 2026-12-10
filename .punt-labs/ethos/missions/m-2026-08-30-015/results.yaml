@@ -1,0 +1,104 @@
+results:
+    - mission: m-2026-08-30-015
+      round: 1
+      created_at: "2026-08-30T17:54:06Z"
+      author: rmh
+      verdict: pass
+      confidence: 0.9
+      files_changed:
+        - path: src/quarry/hooks.py
+          added: 168
+          removed: 73
+        - path: src/quarry/enable.py
+          added: 137
+          removed: 70
+        - path: src/quarry/enablement.py
+          added: 16
+          removed: 9
+        - path: tests/test_hooks.py
+          added: 128
+          removed: 0
+        - path: tests/test_enablement.py
+          added: 159
+          removed: 0
+      evidence:
+        - name: marker gate lands at top of handle_session_start after cwd/config resolution — routed through _SessionStartContext.open().dispatch() which reads EnabledMarker.is_present() and picks _path_a / _path_b / _path_c
+          status: pass
+        - name: Path A preserves the daemon-unreachable defer inside _auto_register (same message, same fail-closed rationale)
+          status: pass
+        - name: Path B string names 'quarry enable {dir}' and no deregister door; registry never mutated; daemon never consulted (verified by test_path_b_no_marker_no_registration_nudges_enable asserting _daemon_chunk_collections is NOT called)
+          status: pass
+        - name: Path C string names BOTH 'quarry enable {dir}' and 'quarry deregister {dir}'; logger.warning fires with 'no opt-in marker'; registry unchanged
+          status: pass
+        - name: disable_project reordered — order is list_registrations → remove config.md → Enablement.disable → client.deregister → delete_collection; extracted into _DisableOrchestrator methods (_remove_config_file, _disable_enablement, _deregister_covering, _purge_captures) so the § 5.4 test asserts against them
+          status: pass
+        - name: covering-lookup and child-of-parent guard preserved in _DisableOrchestrator.__new__; no signature change on disable_project
+          status: pass
+        - name: Enablement.disable docstring updated to name the marker+import atomicity-under-one-FileLock invariant and state that collection deregister is the caller's responsibility; no functional change to enablement.py
+          status: pass
+        - name: TestSessionStartMarkerGate class added with three tests (path_a, path_b, path_c) per design §5.1-5.3; uses _ReachableDaemonEmptyCatalog base and EnabledMarker(project).write via _opt_in helper
+          status: pass
+        - name: TestDisableProjectOrdering::test_deregister_runs_after_marker_removal locks in the § 4 sequence; fail-closed companion test_deregister_never_called_when_enablement_disable_raises asserts deregister is NEVER called if Enablement.disable raises (regression that would have caught the current bug)
+          status: pass
+        - name: OO ratchet PASS — 4 metrics IMPROVED on enable.py (max_complexity 9→4, method_ratio 0.57→0.77, avg_complexity 2.43→1.77, class_to_func_ratio 0.40→0.50 now PASS), 4 IMPROVED on hooks.py (method_ratio 0.00→0.31, avg_complexity 3.56→2.88, avg_params 1.06→1.00, class_to_func_ratio 0.00→0.05); module_size and classes_per_module RELAXED with justifications in .oo-audit.jsonl
+          status: pass
+        - name: 178 tests pass — uv run --extra dev pytest tests/test_hooks.py tests/test_enable.py tests/test_enablement.py; full make check blocked locally on quarry-e48q onnxruntime env drift per contract guidance, worked around via uv run --extra dev pytest on touched files
+          status: pass
+        - name: 4 incremental commits (docstring, enable reorder, hooks marker gate, CHANGELOG) each passing make check-oo and touched-file tests
+          status: pass
+        - name: comments sparse — no bead IDs, no phase / step / round references, no 'Path A/B/C' strings in code; docstrings imperative and short; state-machine narrative lives in the design doc and CHANGELOG
+          status: pass
+      prose: |
+        Design executed as ratified. The two substantive calls the leader
+        accepted (disable_project is a REORDER not an addition; deregister
+        stays at the orchestrator seam) are both implemented as specified.
+
+        hooks.py: handle_session_start becomes a thin front door — cwd
+        hardening, config load, directory resolution — then delegates to
+        _SessionStartContext.open(directory).dispatch(). The context class
+        owns (directory, conn, resolver), reads EnabledMarker.is_present()
+        and the covering registration together under one try/finally that
+        guarantees registry close, then dispatches. _path_a / _path_b /
+        _path_c are three private methods on the class. Path A subsumes the
+        existing subsumption guard and daemon-unreachable defer inside
+        _auto_register, which returns either the collection name (success)
+        or a short-circuit response envelope (subsumption refusal or defer).
+
+        enable.py: disable_project resolves the covering registration and
+        the child-of-parent guard (unchanged), then hands over to a single-
+        use _DisableOrchestrator that owns (directory, client, covering,
+        keep_data). Its run() drives four fallible steps in order — the
+        ordering the § 5.4 test asserts against. Each step is a named
+        method the test can spy on individually, which is what makes the
+        ordering-regression assertion possible without patching cross-
+        cutting private state.
+
+        enablement.py: docstring only. States the two things that were
+        implicit before: (1) marker+import atomicity under one FileLock is
+        the invariant this class guarantees; (2) collection deregister is
+        the caller's responsibility, so the seam is documented at the class
+        it lives on rather than in the caller's comments.
+
+        Tests: 3 SessionStart-path tests + 4 disable-ordering tests (the
+        spec asked for 1 + fail-closed companion; I added two more small
+        ones that lock in list_registrations-before-mutation and
+        idempotence-on-retry, both cheap once the _OrderingRecorder
+        instrumentation is in place). Existing Path A tests get a shared
+        _opt_in(project) helper that writes EnabledMarker(project) — 12
+        test methods updated, each with a single one-line _opt_in call.
+
+        OO ratchet PASS with real complexity retired. max_complexity on
+        enable.py drops 9→4 (the god disable_project function is gone;
+        each helper is CC A). method_ratio on hooks.py moves off zero
+        for the first time. module_size and classes_per_module regressions
+        are relaxed with one-line justifications naming the specific
+        feature substance the growth carries (the SessionStartContext
+        state machine and the _DisableOrchestrator step-helper extraction).
+
+        Env caveat: local make check hits the known onnxruntime env drift
+        (quarry-e48q) via the full test suite. Per the mission contract I
+        ran touched-file tests via `uv run --extra dev pytest tests/...`
+        instead of reinstalling packages; those pass without exception.
+        The out-of-scope failures are all `ModuleNotFoundError:
+        onnxruntime` from web_capture/web_fetch/watch_reconcile — none of
+        them touch the marker-gate or disable-reorder code paths.

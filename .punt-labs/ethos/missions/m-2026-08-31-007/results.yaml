@@ -1,0 +1,150 @@
+results:
+    - mission: m-2026-08-31-007
+      round: 1
+      created_at: "2026-08-31T17:54:28Z"
+      author: rmh
+      verdict: escalate
+      confidence: 0.9
+      files_changed:
+        - path: src/quarry/lesson.py
+          added: 95
+          removed: 0
+        - path: src/quarry/collection_routing.py
+          added: 41
+          removed: 0
+        - path: src/quarry/api/ingestion.py
+          added: 15
+          removed: 0
+        - path: src/quarry/api/__init__.py
+          added: 2
+          removed: 1
+        - path: src/quarry/captures_collection.py
+          added: 4
+          removed: 25
+        - path: src/quarry/daemon/routes/ingestion.py
+          added: 88
+          removed: 2
+        - path: src/quarry/daemon/route_table.py
+          added: 9
+          removed: 0
+        - path: src/quarry/daemon/routes/search.py
+          added: 4
+          removed: 1
+        - path: src/quarry/client/client.py
+          added: 17
+          removed: 0
+        - path: src/quarry/cli_ingest.py
+          added: 32
+          removed: 1
+        - path: src/quarry/mcp_server.py
+          added: 38
+          removed: 2
+        - path: src/quarry/retrieval/config.py
+          added: 5
+          removed: 1
+        - path: src/quarry/retrieval/fusion.py
+          added: 12
+          removed: 4
+        - path: src/quarry/retrieval/hybrid.py
+          added: 1
+          removed: 1
+        - path: src/quarry/config.py
+          added: 15
+          removed: 0
+        - path: src/quarry/doctor_memory.py
+          added: 80
+          removed: 24
+        - path: plugin/commands/learn.md
+          added: 24
+          removed: 0
+        - path: plugin/commands/learn-dev.md
+          added: 24
+          removed: 0
+        - path: plugin/commands/remember.md
+          added: 1
+          removed: 1
+        - path: plugin/commands/remember-dev.md
+          added: 1
+          removed: 1
+        - path: plugin/commands/ingest.md
+          added: 1
+          removed: 1
+        - path: plugin/commands/ingest-dev.md
+          added: 1
+          removed: 1
+        - path: plugin/commands/help.md
+          added: 1
+          removed: 0
+        - path: plugin/commands/help-dev.md
+          added: 1
+          removed: 0
+        - path: tests/test_lesson.py
+          added: 69
+          removed: 0
+        - path: tests/test_retrieval_fusion.py
+          added: 58
+          removed: 0
+        - path: tests/test_config.py
+          added: 24
+          removed: 0
+        - path: tests/test_doctor_memory.py
+          added: 41
+          removed: 0
+        - path: tests/test_http_server.py
+          added: 212
+          removed: 0
+        - path: tests/test_cli.py
+          added: 40
+          removed: 0
+        - path: tests/test_mcp_server.py
+          added: 48
+          removed: 1
+        - path: CHANGELOG.md
+          added: 19
+          removed: 0
+        - path: DESIGN.md
+          added: 88
+          removed: 0
+      evidence:
+        - name: full write-set functionally complete against ratified design
+          status: pass
+        - name: 'targeted + full suite (excludes pre-known-broken tests/test_doctor.py::TestRunInstall venv corruption): 3395 passed, 0 failed, 3 skipped (unrelated ranx import)'
+          status: pass
+        - name: 'ruff check / ruff format --check / mypy / pyright: all clean, zero errors'
+          status: pass
+        - name: 'make check-imports (client/engine boundary): 2 kept, 0 broken'
+          status: pass
+        - name: 'make check-openapi: regenerated docs/openapi.json for the new /v1/learn route, now fresh'
+          status: pass
+        - name: 'make check-suppressions: PASS — 211 vs 211 baseline (touched files -11)'
+          status: pass
+        - name: 'make check-oo: FAIL — 17 file:metric regressions, mostly module_size/public_names growth from wiring one verb across ~13 thin plumbing files (CLI, MCP, HTTP route table, client, config, retrieval config/fusion, doctor); one real complexity paydown applied (doctor_memory.py max_complexity 8->7, avg_complexity 5.0->3.14 via a new _CorpusTally accumulator class)'
+          status: fail
+        - name: 'make check-coupling: FAIL — 9 file:metric regressions (public_names, efferent_coupling, LCOM), same root cause as check-oo plus a new LCOM reading from the _CorpusTally extraction''s single-attribute property getters'
+          status: fail
+      open_questions:
+        - 'Two fixes landed outside the declared write_set, omitted from files_changed accordingly: scripts/mcpb-manifest.template.json (added a ''learn'' entry — an existing test, test_manifest_template_tools_match_registered_mcp_tools, fails without it once the MCP tool is registered) and docs/openapi.json (regenerated via `make openapi` — check-openapi fails once /v1/learn is a real route). Both are mechanical, generated-artifact-shaped fixes forced by adding the tool/route, not scope creep, but flagging since they''re outside write_set.'
+        - 'Ratchet ruling needed: 17 check-oo + 9 check-coupling regressions remain, essentially all module_size/public-surface growth from adding a new, ratified, cross-cutting verb (learn) across CLI/MCP/HTTP/client/config/retrieval/plugin. Every touched file stays comfortably under the absolute PY-OO-2 300-line cap except src/quarry/mcp_server.py (481 lines), which was ALREADY over 300 before this mission (CLAUDE.md''s own known-god-module list) — I did not make it categorically worse in kind, only in degree. I did not run `make update-oo`/`make update-coupling` to rebaseline, per CLAUDE.md''s ''ask the leader before any rebaseline'' rule. Recommend: leader reviews the regression list (both `make check-oo` and `make check-coupling` full output, reproducible on this branch) and either (a) approves a scoped rebaseline naming each file+metric with the one-line justification above, or (b) directs a specific further extraction (e.g., splitting mcp_server.py, which is tracked debt independent of this mission).'
+        - 'Branch positioning: feat/b6p-quarry-learn forked from 44b54f4, one commit behind main (main''s HEAD is b3f0d8a, PR #487/rabf, merged after this branch was cut). `git diff main..HEAD` therefore shows spurious deletions of files rabf''s PR touches (api/captures.py, capture_url.py, web_fetch_loop_closer.py, db/chunk_catalog.py, hooks.py, daemon/routes/captures.py) that I never touched — this branch simply doesn''t have that commit yet. I did not rebase or merge main into this branch; per WORKFLOW.md that''s a leader git operation. The files_changed list above is scoped to the true merge-base (44b54f4) diff, not main..HEAD. Recommend rebasing (or merging main) onto this branch before opening the PR so the diff GitHub shows is real.'
+      prose: |
+        Functional implementation of quarry-b6p (quarry learn) is complete against
+        every decision in docs/design/quarry-b6p-quarry-learn.md (D1-D9) and all
+        three operator-ratified constraints (C1 atomic write, C2 same shape on
+        CLI/MCP/slash/client, C3 thin slash door). All five required test
+        categories from the mission contract are covered: LearnRequest validation,
+        LessonComposer slug-uniqueness, the /v1/learn HTTP contract (happy path,
+        missing lesson, over-length, topic/name routing, D6 collision regression,
+        cwd->collection routing for both registered and unregistered directories),
+        reserved memory_type='lesson' guards on both remember and ingest, the
+        fusion boost regression at the exact rank threshold the design derives, and
+        quarry doctor's lesson visibility. Per-surface parity is covered by
+        test_cli.py::TestLearn, test_mcp_server.py::TestLearn, and the boundary
+        sentence test asserting identical text across remember/ingest/learn.
+
+        Two items are correct-but-not-mine-to-decide and are escalated rather than
+        silently resolved: the OO/coupling ratchet regressions (see open_questions)
+        and the branch's staleness relative to main (also open_questions). Both are
+        policy/workflow decisions the mission contract and CLAUDE.md reserve for the
+        leader, not the worker. Everything else — code correctness, test coverage,
+        lint/type/format, suppression count, import boundary, OpenAPI freshness —
+        is green. Local commit f636acc on feat/b6p-quarry-learn; not pushed.

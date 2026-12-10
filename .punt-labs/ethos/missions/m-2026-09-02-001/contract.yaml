@@ -1,0 +1,89 @@
+mission_id: m-2026-09-02-001
+status: closed
+type: implement
+created_at: "2026-09-02T13:11:13Z"
+updated_at: "2026-09-02T15:15:56Z"
+closed_at: "2026-09-02T15:15:56Z"
+leader: claude
+worker: rmh
+evaluator:
+    handle: djb
+    pinned_at: "2026-09-02T13:11:13Z"
+    hash: 19095bb477fb03f170676196565c083685e3346baca4f3aabae4314b6bec37c0
+inputs:
+    files:
+        - src/quarry/daemon/ingest_jobs.py
+        - src/quarry/ingestion/web_fetch.py
+        - src/quarry/ingestion/pipeline.py
+        - src/quarry/_hook_trace.py
+        - src/quarry/_hook_entry.py
+        - src/quarry/_stdlib.py
+        - src/quarry/hooks_agent.py
+        - src/quarry/hooks.py
+        - src/quarry/web_search_capture.py
+        - src/quarry/logging_config.py
+        - src/quarry/mcp_server.py
+        - src/quarry/__main__.py
+        - tests/test_hooks.py
+        - tests/test_hooks_agent.py
+        - tests/test_http_server.py
+        - tests/test_web_search_capture.py
+        - tests/conftest.py
+        - pyproject.toml
+        - .tmp/integration-report-v3.2.0/doctor-baseline.txt
+write_set:
+    - tests/conftest.py
+    - tests/fixtures/hook_payloads/websearch/pre_2026_05.json
+    - tests/fixtures/hook_payloads/websearch/2026_05_markdown.json
+    - tests/fixtures/hook_payloads/websearch/unknown_shape.json
+    - tests/fixtures/hook_payloads/webfetch/httpbin_json.json
+    - tests/test_ingest_non_html.py
+    - tests/test_hook_entry_logging.py
+    - tests/test_post_web_search_e2e.py
+    - tests/hook_fixtures.py
+    - pyproject.toml
+success_criteria:
+    - Do NOT touch production code (src/quarry/**). This is TDD test-first. The output is failing tests that PROVE quarry-jzqw, quarry-ridg, and quarry-871u are real regressions on v3.2.0. Fixes land in separate beads.
+    - New file tests/hook_fixtures.py provides an `ephemeral_daemon` pytest fixture that spawns `quarryd --port 0 --tls --data-dir <tmp>`, waits for readiness via the serve.token + a /health probe, yields `{host, port, api_token, ca_cert_path, data_dir}`, and kills on teardown. Session-scoped for speed; each test that mutates data uses its own collection namespace.
+    - New file tests/hook_fixtures.py also provides a `hook_subprocess` fixture that invokes the installed `quarry-hook` binary (fall back to `python -m quarry._hook_entry <event>` if binary not on PATH) via subprocess with env vars QUARRY_LOG_DIR=<tmp>, QUARRY_ROOT=<tmp>, and pipes the JSON payload on stdin. Returns `{stdout, stderr, log_lines, exit_code}`.
+    - tests/fixtures/hook_payloads/websearch/pre_2026_05.json — synthesize the historical shape from src/quarry/web_search_capture.py's _structured_digest branch (structured JSON with results list). tests/fixtures/hook_payloads/websearch/2026_05_markdown.json — synthesize the plain-markdown shape that the round-2 fallback was meant to handle. tests/fixtures/hook_payloads/websearch/unknown_shape.json — a payload that matches neither, to prove the WARN-with-shape-metadata path fires. Also tests/fixtures/hook_payloads/webfetch/httpbin_json.json — payload for a WebFetch on application/json.
+    - 'tests/test_ingest_non_html.py: parametrize over (''application/json'', ''text/plain'', ''application/xml''). For each: construct a CaptureIngestJob with a URL whose upstream will return that content-type, stub WebFetcher or use an httpx MockTransport, call job.run() through the actual _ingest path (line 154 in ingest_jobs.py), assert the job completes without raising ValueError AND assert ingest_content was called with a mime-marker prefix. **These tests MUST FAIL on v3.2.0** — the assertion messages should cite quarry-jzqw.'
+    - 'tests/test_hook_entry_logging.py: use hook_subprocess fixture. Run `quarry-hook post-web-fetch` with a payload for https://example.com/x (fixture). After the subprocess exits, read the log file at $QUARRY_LOG_DIR/quarry.log. Assert grep for the exact pattern `quarry.hooks: post-web-fetch: entered` matches at least one line. Parametrize over all 8 hook events (session-setup, session-start, post-web-fetch, post-web-search, post-read, session-end, subagent-stop, pre-compact). **These tests MUST FAIL on v3.2.0** — assertion messages cite quarry-ridg.'
+    - 'tests/test_post_web_search_e2e.py: use ephemeral_daemon + hook_subprocess. For each of the 3 websearch payload fixtures: run `quarry-hook post-web-search` with the fixture as stdin, wait up to 15s, then via the daemon''s HTTP API query `<collection>-captures` for a document whose name starts with ''search: ''. Assert the document exists. **These tests MUST FAIL on v3.2.0** — assertion messages cite quarry-871u. For the unknown_shape.json fixture, assert instead that the log file contains a WARN line with query_present/query_len/tool_response — this asserts the shape-metadata WARN fires (blocked by quarry-ridg — will double-fail today, both quarry-871u and quarry-ridg).'
+    - 'pyproject.toml: register a `hook_integration` pytest marker so `pytest -m ''not hook_integration''` skips these tests (they need a daemon binary available). Marker description: ''Integration tests that spawn a real quarryd subprocess.'' Add the marker under [tool.pytest.ini_options] markers list.'
+    - Every failing test's assertion message must include the bead ID (quarry-jzqw / quarry-ridg / quarry-871u) and a one-sentence summary of the regression, so `pytest -v` output is diagnostic without opening the file.
+    - Do NOT relax any OO ratchet baselines. Do NOT add any production code. If a test needs a helper, put it in tests/ or tests/hook_fixtures.py.
+    - Run `pytest -m hook_integration -v tests/test_ingest_non_html.py tests/test_hook_entry_logging.py tests/test_post_web_search_e2e.py` and report the exact number of FAILED vs PASSED. Every new test must FAIL (proving the regression) except those that assert on well-defined helper behavior.
+    - '`make check` must still pass on the whole tree except for the intentionally-failing hook_integration tests. The hook_integration marker is deselected by default via `-m ''not hook_integration and not slow''` in pyproject.'
+budget:
+    rounds: 3
+    reflection_after_each: false
+current_round: 1
+round_decisions:
+    version: 1
+    entries: []
+context: |
+    Three regressions found on the released v3.2.0 daemon during a post-release
+    smoke test (see .tmp/integration-report-v3.2.0/ and the daemon log entries
+    cited in each bead). This mission's job is to build the tests that catch
+    each regression — TDD-style — so the fix beads (quarry-jzqw, quarry-ridg,
+    quarry-871u) have clear PASS/FAIL bars.
+
+    The failures survived original PR #496 review because:
+    - G4 tests exercised _refetch, never _ingest
+    - G5 tests unit-stubbed WebSearchPayload, never end-to-end
+    - G6 tests used caplog which bypasses application logging config
+
+    The mission's write set is TEST-ONLY. Any temptation to fix the production
+    code goes into a fix bead. The goal is failing tests that PROVE the bug and
+    become the acceptance bar for the fix beads.
+
+    Reference: docs/investigations/tests-that-lied.md may be worth writing
+    after this bead lands as a lessons-learned artifact for the workflow — but
+    that's a separate followup, not in scope here.
+
+    Do NOT touch:
+      - src/quarry/** (production code; TDD test-first)
+      - .claude/agents/*.md or .punt-labs/vox/vox.md (ambient state)
+      - CHANGELOG.md (nothing user-visible here; leader will handle when the
+        fix beads land)

@@ -1,0 +1,25 @@
+mission_id: m-2026-07-26-001
+status: open
+type: design
+created_at: "2026-07-26T23:17:45Z"
+updated_at: "2026-07-26T23:17:45Z"
+leader: claude
+worker: kpz
+evaluator:
+    handle: adb
+    pinned_at: "2026-07-26T23:17:45Z"
+    hash: 8f10124d634511522afbbe8fa68a1bb08949c0c7d17d77555cd1556b89d1b3a3
+inputs: {}
+write_set:
+    - docs/gpu-runtime-cuda-match.md
+success_criteria:
+    - covers problem, chosen approach, rejected alternatives, migration plan
+budget:
+    rounds: 2
+    reflection_after_each: true
+current_round: 1
+round_decisions:
+    version: 1
+    entries: []
+context: Produce the design document for gpu-runtime-cuda-match
+pipeline: standard-2026-07-26-f8ea87

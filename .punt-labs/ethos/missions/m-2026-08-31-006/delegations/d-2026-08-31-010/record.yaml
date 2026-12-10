@@ -1,0 +1,8 @@
+id: d-2026-08-31-010
+tier: B
+mission: m-2026-08-31-006
+parent_session: 304fdeb9-9e2b-4146-b9fd-23965db33ce6
+agent_type: mdm
+created_at: "2026-08-31T12:50:18Z"
+closed_at: "2026-08-31T14:51:39Z"
+verdict: pass

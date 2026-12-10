@@ -1,0 +1,33 @@
+mission_id: m-2026-08-30-012
+status: closed
+type: implement
+created_at: "2026-08-30T15:17:58Z"
+updated_at: "2026-08-30T15:46:54Z"
+closed_at: "2026-08-30T15:46:54Z"
+leader: claude
+worker: rmh
+evaluator:
+    handle: djb
+    pinned_at: "2026-08-30T15:17:58Z"
+    hash: 19095bb477fb03f170676196565c083685e3346baca4f3aabae4314b6bec37c0
+inputs:
+    ticket: quarry-j8a5
+write_set:
+    - src/quarry/guidance.py
+    - plugin/agents/researcher.md
+    - CLAUDE.md
+success_criteria:
+    - Delete the '<!-- quarry:begin -->' fenced block at CLAUDE.md:287-308 in this repo. The line-309 @.punt-labs/quarry/CLAUDE.md import (canonical per tool-enable-disable.md § 2.4) already delivers the same content; the fence is a duplicate legacy artifact.
+    - Delete the '<!-- quarry:capabilities -->' fenced block at ../punt-labs/CLAUDE.md:424-439 (workspace) and ~/.claude/CLAUDE.md:506-521 (global). These are outside this repo's write set and are documented for the OPERATOR to run separately — do not attempt to modify files outside this repo. Instead, produce a shell command block in the CHANGELOG or a note at the bottom of guidance.py's new docstring that the operator can run to delete the two out-of-repo fences. If subsequent policy is that workspace/global CLAUDE.md should import quarry via @~/.punt-labs/quarry/CLAUDE.md, that is a separate operator ruling — not part of this mission.
+    - 'Add a module docstring or top-of-file comment to src/quarry/guidance.py citing punt-kit/standards/tool-enable-disable.md as the delivery contract. State: the guidance string is deposited to <repo>/.punt-labs/quarry/CLAUDE.md; the host CLAUDE.md gets the bare @-import line only; no fenced blocks, no marker blocks, no renderers. This is the ownership documentation the bead requires.'
+    - 'Fix plugin/agents/researcher.md frontmatter: extend the ''tools:'' line to include quarry MCP tools. Verify which tool-name form the plugin uses (grep the plugin manifest, check existing agent definitions that grant MCP tools, or check hooks.json). Do not guess — the researcher body explicitly says ''tool names vary by configuration.'' Land the widest supported grant.'
+    - 'Commit each concern as its own commit within this mission: (a) guidance.py docstring, (b) CLAUDE.md fence deletion, (c) researcher.md tool grant. make check must pass before each commit. Do not accumulate more than 30 minutes of uncommitted work. CHANGELOG entry under ## [Unreleased] covering both beads.'
+    - 'Bug class 5 for the researcher grant: after editing the frontmatter, add a regression test if the plugin has any agent-frontmatter validation tests. If none exist, at minimum manually verify the syntax by trying to load the plugin and reporting the load status. Do not ship a broken frontmatter.'
+budget:
+    rounds: 2
+    reflection_after_each: true
+current_round: 1
+round_decisions:
+    version: 1
+    entries: []
+context: 'Combined Unit 2 mission covering two beads: quarry-j8a5 (delete drifted fenced CLAUDE.md blocks, enforce punt-kit/standards/tool-enable-disable.md @-import pattern) and quarry-cyaa (grant researcher agent the quarry MCP tools). Full bead descriptions via ''bd show quarry-j8a5'' and ''bd show quarry-cyaa''. Motivating diagnosis: docs/investigations/2026-08-30-agent-integration-gap.md causes 2/3 and per-surface finding §6. Standard: punt-kit/standards/tool-enable-disable.md §§ 2.1, 2.3, 2.4 (fenced blocks in host CLAUDE.md violate § 2.1; canonical @-import string in § 2.4). Current bug for cyaa: plugin/agents/researcher.md frontmatter tools line currently reads ''Read, Glob, Grep, WebSearch, WebFetch'' — the description and body direct the agent to use quarry''s find/show/remember but no quarry MCP tools are in the grant, so the agent hits tool-not-available errors. Fix: add the quarry MCP tool namespace to the grant. Verify actual tool names at plugin runtime — the researcher body already notes ''the tool names vary by configuration'' so aim for the widest supported grant (likely mcp__quarry__* or the plugin-namespaced form).'

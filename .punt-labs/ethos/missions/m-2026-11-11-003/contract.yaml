@@ -1,0 +1,113 @@
+mission_id: m-2026-11-11-003
+status: closed
+type: implement
+created_at: "2026-11-11T02:43:35Z"
+updated_at: "2026-11-11T15:04:32Z"
+closed_at: "2026-11-11T15:04:32Z"
+leader: claude
+worker: rmh
+evaluator:
+    handle: djb
+    pinned_at: "2026-11-11T02:43:35Z"
+    hash: bd204a673abe0d14cf1bffd6dd81d9e4c8bdd232a073ed4e6d567989eef2b928
+inputs:
+    ticket: quarry-uq95
+    files:
+        - .tmp/missions/results/uq95-findings.md
+        - src/quarry/api/capture_ingest.py
+        - src/quarry/session_transcript.py
+        - src/quarry/daemon/routes/captures.py
+        - src/quarry/daemon/content_jobs.py
+        - src/quarry/stored_sessions.py
+        - src/quarry/transcript_snapshot.py
+        - src/quarry/backfill_filing.py
+        - src/quarry/backfill_project.py
+        - tests/test_reingest_churn.py
+        - tests/test_content_routes.py
+    references:
+        - DESIGN.md
+        - .claude/rules/testing.md
+        - .claude/rules/code-quality.md
+        - .claude/rules/delegation.md
+write_set:
+    - src/quarry/api/capture_ingest.py
+    - src/quarry/session_transcript.py
+    - src/quarry/daemon/routes/captures.py
+    - src/quarry/stored_sessions.py
+    - src/quarry/transcript_snapshot.py
+    - tests/test_reingest_churn.py
+    - tests/test_content_routes.py
+    - tests/test_session_transcript.py
+    - tests/test_remote.py
+success_criteria:
+    - 'The failing reproduction test tests/test_reingest_churn.py::TestUnchangedTranscriptReembedsEveryChunk::test_embed_call_count_stays_flat_across_repeated_unchanged_captures FLIPS from red to GREEN: N POSTs of the SAME session_id + byte-identical transcript to POST /v1/capture embed one document''s worth of chunks (3), not N*3. The other 7 tests in that module stay green.'
+    - 'A re-capture of an UNCHANGED transcript is a no-op: no chunk delete, no re-embed, no new LanceDB version/fragment. A capture of a GENUINELY CHANGED or grown transcript still ingests (delta or full, per the existing contract). Verified by the reproduction test plus a new test asserting a changed transcript DOES re-ingest (so the gate cannot over-suppress).'
+    - 'The change-detection gate is daemon-side (consults the daemon''s own StoredSessions/catalog), NOT a client-side cache — per the findings open_questions, to avoid a concurrent-capture race. The CLI and HTTP capture paths stay coherent (bug class 3): a capture via either surface gets the same no-op-on-unchanged behavior.'
+    - PreCompact, SessionEnd, and SubagentStop hooks all benefit (they converge on SessionTranscriptCapture.capture() / the /v1/capture route) — this closes quarry-i8z8 as well as quarry-uq95. Confirm with a test or an explicit trace in the result.
+    - 'Fix the existing brittle test tests/test_remote.py::TestReadProxyConfig::test_malformed_toml_raises: it passes str(path) to pytest.raises(match=...), which is treated as a regex, so it fails in any checkout whose path contains a regex metacharacter (e.g. the ''+'' in this worktree name). Use re.escape() or match a literal substring. This is an existing defect surfaced by this work; it ships here (no pre-existing excuse).'
+    - make check passes (all three ratchets, lint, type, full pytest) with ZERO failures and zero suppressions. Every commit passes make check. OO score improves on every src/ file touched (debt amortization, not minimal clearing).
+budget:
+    rounds: 3
+    reflection_after_each: true
+current_round: 3
+round_decisions:
+    version: 1
+    entries:
+        - id: e15b1d7ce75f1e37274ce1c17e4bfb55
+          round: 1
+          created_at: "2026-11-11T10:26:46Z"
+          author: claude
+          recommendation: continue
+        - id: d8160cb9a2eccbf5b5dafc57222643e2
+          round: 2
+          created_at: "2026-11-11T12:08:39Z"
+          author: claude
+          recommendation: continue
+        - id: 25623254ec06764aabb7900aec0bb7db
+          round: 3
+          created_at: "2026-11-11T15:04:30Z"
+          author: claude
+          recommendation: stop
+context: |
+    This is the FIX mission for quarry-uq95 + quarry-i8z8. The investigation
+    mission (m-2026-11-11-002, closed) already PROVED the root cause and left a
+    failing reproduction test. READ its findings first:
+    .tmp/missions/results/uq95-findings.md (gitignored scratch in this worktree) —
+    especially sections 3 (the fix recommendation, file:line) and its
+    open_questions (daemon-side vs client-side skip point). Do NOT re-derive the
+    root cause; implement the fix it names.
+
+    ROOT CAUSE (proven): every transcript capture POSTs overwrite=True (the wire
+    contract CaptureIngestRequest has no field to say otherwise), so the capture
+    path unconditionally deletes every stored chunk and re-embeds all of them on
+    every ~5-min cycle, even when the transcript is byte-identical. A
+    change-detection gate (StoredSessions.is_current / TranscriptSnapshot) already
+    exists but is wired ONLY into the backfill path, never the live hook path.
+
+    FIX (findings §3, 3 touch points, reuse existing machinery — do NOT weaken
+    ingest_content/ChunkStoreFunnel's overwrite contract, which is correct):
+    1. Add source_version to CaptureIngestRequest (api/capture_ingest.py),
+       mirroring the end-to-end source_version plumbing backfill already uses
+       (daemon/content_jobs.py ScrubbedIngestJob.source_version, page_chunker
+       ChunkLabels.source_version, db/schema.py source_version column).
+    2. SessionTranscriptCapture.capture()/_send (session_transcript.py): take a
+       TranscriptSnapshot.taken(path) before the read (mirror backfill_filing.py),
+       pass its version through CaptureIngestRequest.source_version, and skip _send
+       (returning an outcome that reports "already current", NOT a send failure)
+       when the daemon already holds that version for session-<id[:8]>.
+    3. CaptureRoutes._capture_job (daemon/routes/captures.py): consult
+       StoredSessions.is_current(snapshot) against the stored source_version
+       (via database.catalog.list_documents, as backfill_project.py does) BEFORE
+       building the ScrubbedIngestJob. A match returns a skip result (zero chunks,
+       no delete, no embed), shaped like ExistingPage.skip().
+
+    COMMIT DISCIPLINE: one commit per logical step, each passes make check, never
+    >30 min uncommitted. Commit only files you changed (git add <file>, never
+    -A/-a). Branch fix/transcript-reingest-growth in this worktree. Do NOT push,
+    do NOT create/touch PRs, do NOT merge, do NOT create branches — the leader
+    does all of that. If a design decision arises beyond §3 (e.g. the skip needs a
+    4th touch point, or a schema migration), STOP and surface it in your result's
+    open_questions rather than guessing.
+
+    Follow .claude/rules/ (OO, testing, the five bug classes — especially class 3
+    remote/local divergence). Improve OO on every src/ file you touch.

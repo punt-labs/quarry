@@ -1,0 +1,82 @@
+mission_id: m-2026-11-11-002
+status: closed
+type: implement
+created_at: "2026-11-11T00:05:39Z"
+updated_at: "2026-11-11T02:42:32Z"
+closed_at: "2026-11-11T02:42:32Z"
+leader: claude
+worker: rmh
+evaluator:
+    handle: kpz
+    pinned_at: "2026-11-11T00:05:39Z"
+    hash: 89a1ea10eb0ab90aabe03766738e8a9e3186e4ffbd8c3462091eb18caf695682
+inputs:
+    ticket: quarry-uq95
+    files:
+        - src/quarry/sync_ingest.py
+        - src/quarry/ingestion/pipeline.py
+        - src/quarry/capture.py
+        - src/quarry/pre_compact_hook.py
+        - src/quarry/transcript_snapshot.py
+        - src/quarry/embeddings.py
+    references:
+        - DESIGN.md
+        - .claude/rules/testing.md
+        - .claude/rules/code-quality.md
+        - docs/WORKFLOW.md
+write_set:
+    - tests/
+    - .tmp/missions/results/uq95-findings.md
+success_criteria:
+    - 'A committed pytest reproduction that, on current main, FAILS by demonstrating the defect: re-ingesting the SAME session-transcript capture N times re-embeds every chunk each pass (delete + full re-embed) instead of only the delta/changed chunks. The test asserts the embed call count (or chunks-embedded count) stays flat across repeated ingests of unchanged content; it fails today because the count scales with N.'
+    - 'The reproduction isolates WHICH step holds/duplicates work: instrument or assert against (a) the capture/sync re-ingest path (delete-then-reindex of an unchanged transcript), (b) LanceDB optimize/FTS rebuild after every sync, and (c) the ONNX embedding session. State which of the three is the proven cause with measured evidence (embed counts and/or RSS deltas), and which are ruled out.'
+    - 'A written root-cause finding in .tmp/missions/results/uq95-findings.md: the exact code path (file:line) that re-embeds unchanged content, whether a content-hash/chunk-identity dedup already exists and is bypassed, and a concrete fix recommendation (ingest the delta, or skip chunks whose content hash is already stored) with the specific functions that would change. Also state whether the PreCompact path (pre_compact_hook.py / transcript_snapshot.py) is a distinct trigger of the same re-embed (quarry-i8z8) or the same code path.'
+    - make check passes on every commit. No production code behavior change in this mission — this is investigation + a failing test only. The test may be marked to assert current (buggy) behavior is wrong, i.e. it fails on main by design; do NOT use xfail to hide it.
+budget:
+    rounds: 2
+    reflection_after_each: true
+current_round: 2
+round_decisions:
+    version: 1
+    entries:
+        - id: ff7f90cd7caf4a24847cfdf6368694cc
+          round: 1
+          created_at: "2026-11-11T01:52:57Z"
+          author: claude
+          recommendation: continue
+        - id: 25acc0526cbfcaf62e31dad3ea68a96f
+          round: 2
+          created_at: "2026-11-11T02:42:24Z"
+          author: claude
+          recommendation: stop
+context: |
+    Beads quarry-uq95 (memory, 15 GB RSS in hours) and quarry-i8z8 (PreCompact
+    re-embeds whole transcript on every failed auto-compaction). GitHub #622 is a
+    SEPARATE disk-growth root cause (tracked as quarry-b9c4) — do NOT work on it.
+
+    The bead is explicit: the memory mechanism is NOT proven. The 15 GB footprint
+    and the repeated full re-ingest were only OBSERVED TOGETHER, under heavy
+    unrelated CPU load (load avg 156). Your job is to PROVE the mechanism with a
+    failing test and isolate which step holds the memory — not to assume it.
+
+    Measured facts from the bead (treat as evidence, re-verify what you can):
+    - Same live session transcripts fully re-ingested many times/day
+      (session-aba3b7a9 14x, session-ae8d038b 12x in one day). Each pass issues a
+      chunk delete and re-embeds every chunk (e.g. 359 chunks from 72 sections),
+      not only the new part.
+    - After restart: ~4.4 GB growth in 17 min for ~680 embedded chunks;
+      session-a5ec0c1a ingested in full 4x (42,44,45,45 chunks).
+    - "post-sync GC ... RSS:" logs "unknown" on macOS, so there is no memory
+      history. (A secondary ask: make that RSS report a real number — but that is
+      NOT this mission; note it for the fix mission.)
+
+    COMMIT DISCIPLINE: one commit per logical step, each passes `make check`,
+    never >30 min uncommitted. Commit only files you changed (git add <file>,
+    never -A/-a). You are on branch fix/transcript-reingest-growth in a worktree.
+    Do NOT push, do NOT create/touch PRs, do NOT merge, do NOT create branches —
+    the leader does all of that. Commit on your branch only. If you hit a design
+    decision (e.g. the fix is bigger than a delta-skip), STOP and surface it in
+    your result's open_questions — do not implement the fix in this mission.
+
+    Follow the OO Python rules in .claude/rules/ and improve the OO score of any
+    file you touch; do not match existing procedural patterns.

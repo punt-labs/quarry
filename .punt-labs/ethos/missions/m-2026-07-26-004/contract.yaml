@@ -1,0 +1,35 @@
+mission_id: m-2026-07-26-004
+status: closed
+type: implement
+created_at: "2026-07-26T23:37:21Z"
+updated_at: "2026-07-27T00:58:43Z"
+closed_at: "2026-07-27T00:58:43Z"
+leader: claude
+worker: kpz
+evaluator:
+    handle: gvr
+    pinned_at: "2026-07-26T23:37:21Z"
+    hash: eb4247340456006562a94dd93747ddc68165b14d29f551bc6d4a8bd168877980
+inputs:
+    ticket: quarry-ubj1
+write_set:
+    - src/quarry/gpu_runtime.py
+    - src/quarry/gpu_status.py
+    - src/quarry/doctor.py
+    - tests/test_gpu_runtime.py
+success_criteria:
+    - 'Implement the ratified design: in gpu_runtime.py, delete the unbounded _ORT_GPU_SPEC constant, add the typed _ORT_GPU_BY_CUDA_MAJOR table, add _detect_cuda_majors() (ldconfig -p probe of libcudart.so.N) and _select_gpu_spec() as methods on GpuRuntime, and rewrite _swap() to detect->select->install-matched-spec->verify-import-via-_cuda_available before returning INSTALLED.'
+    - Add GpuStatus.CUDA_UNSUPPORTED (outcome 'recovered') plus its exhaustive-match arm, for the fail-loud branch (no mappable CUDA major, or no CUDA runtime resolvable). Add a doctor.py branch rendering 'GPU present but CUDA {major} unsupported — running on CPU' naming detected vs supported majors. Keep GpuStatus.RESTORED for the install-then-import-fails rollback.
+    - 'TDD: write the failing regression test FIRST — a CUDA-12 host must select onnxruntime-gpu>=1.19.0,<1.27.0 and never 1.27.0; it must fail against current code — then make it pass. Implement all cases in the design §5 test plan; the degradation paths (no libcudart, unknown major 14, ldconfig absent, install-succeeds-but-import-fails) must each be covered. Test count must rise.'
+    - Verify the exact CUDA-12 lower floor (O-2) against onnxruntime's PyPI release history and pin it with an inline citation comment; the <1.27.0 ceiling is host-confirmed and load-bearing.
+    - 'make check must pass (lint, mypy+pyright strict, tests, and the three merge-base ratchets check-oo/check-coupling/check-suppressions). Zero suppressions (no # noqa / # type: ignore / xfail). Make a REAL OO improvement on gpu_runtime.py sized to the opportunity — the _swap decomposition into named methods must lower its complexity, not just clear the ratchet minimally.'
+    - 'No migration/compat/shim/version-bridge code: _ORT_GPU_SPEC is deleted, not aliased. Degradation only at the GPU/driver boundary and always logged; no defensive try/except for flow control in internal logic. New behavior lives as methods on GpuRuntime (PY-OO-7), never module-level helpers.'
+    - Commit incrementally — one commit per logical step (failing test; detection+selection; verification+CUDA_UNSUPPORTED status; doctor message; remaining tests). Each commit must pass make check. Do not accumulate more than 30 minutes of uncommitted changes.
+budget:
+    rounds: 3
+    reflection_after_each: true
+current_round: 1
+round_decisions:
+    version: 1
+    entries: []
+context: Root-cause fix for bead quarry-ubj1. The operator-RATIFIED design is docs/gpu-runtime-cuda-match.md — read it end-to-end first; its write-set, test plan (§5), and O-1 resolution (add CUDA_UNSUPPORTED) are authoritative. Work in the quarry repo on branch fix/gpu-runtime-cuda-major-match (already checked out; do not create branches). Implementation stage only.

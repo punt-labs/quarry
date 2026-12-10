@@ -1,0 +1,82 @@
+mission_id: m-2026-09-01-002
+status: open
+type: implement
+created_at: "2026-09-01T12:24:30Z"
+updated_at: "2026-09-01T12:24:30Z"
+leader: claude
+worker: mdm
+evaluator:
+    handle: rmh
+    pinned_at: "2026-09-01T12:24:30Z"
+    hash: 5b496cf24ebb9b95b94676bb1d6671dcc6f8eb7d56747e0648efc9f7ae36a953
+inputs:
+    files:
+        - plugin/commands/find.md
+        - plugin/commands/ingest.md
+        - plugin/commands/remember.md
+        - plugin/commands/learn.md
+        - plugin/commands/explain.md
+        - plugin/commands/source.md
+        - plugin/commands/quarry.md
+        - plugin/commands/help.md
+        - .tmp/integration-report/C-slash.md
+        - CHANGELOG.md
+write_set:
+    - plugin/commands/find.md
+    - plugin/commands/find-dev.md
+    - plugin/commands/ingest.md
+    - plugin/commands/ingest-dev.md
+    - plugin/commands/remember.md
+    - plugin/commands/remember-dev.md
+    - plugin/commands/learn.md
+    - plugin/commands/learn-dev.md
+    - plugin/commands/explain.md
+    - plugin/commands/explain-dev.md
+    - plugin/commands/source.md
+    - plugin/commands/source-dev.md
+    - plugin/commands/quarry.md
+    - plugin/commands/quarry-dev.md
+    - CHANGELOG.md
+success_criteria:
+    - grep -rE 'mcp__plugin_quarry_quarry__' plugin/commands/ returns zero matches after the change
+    - 'grep -rE ''mcp__quarry(-dev)?__'' plugin/commands/ returns the same count of MCP tool references that used to exist under the plugin_quarry namespace (currently 11: 3 in ingest.md + 1 in remember.md + 1 in learn.md + 1 in explain.md + 1 in source.md + 3 in quarry.md + 1 in find.md — verify with a pre-count grep)'
+    - The -dev twins must reference mcp__quarry-dev__* (the dev-plugin's tool namespace), NOT mcp__quarry__*; bare commands reference mcp__quarry__*
+    - help.md and help-dev.md remain untouched (they are static tables, no MCP references — but confirm the twin table's slash-command listing is still correct)
+    - 'CHANGELOG.md under ## [Unreleased] gets a Fixed entry noting the slash-command namespace repair, referencing quarry-ydym'
+    - Commit incrementally — one commit per logical step (bare twins group, -dev twins group, CHANGELOG). Each commit must pass make check. Do not accumulate more than 30 minutes of uncommitted changes.
+    - make check passes at the end
+budget:
+    rounds: 2
+    reflection_after_each: false
+current_round: 1
+round_decisions:
+    version: 1
+    entries: []
+context: |
+    Discovered during integration testing (see .tmp/integration-report/C-slash.md).
+
+    The native quarry MCP server was renamed from `plugin:quarry:quarry` (via mcp-proxy)
+    to a native `quarry` server. Tool names moved from `mcp__plugin_quarry_quarry__*` to
+    `mcp__quarry__*`. The dev variant is `mcp__quarry-dev__*`.
+
+    Every quarry slash command in plugin/commands/*.md still references the old
+    disconnected namespace. When a user types /find, Claude Code loads the command's
+    Task section which says "Call mcp__plugin_quarry_quarry__find" — but that tool no
+    longer exists. Assistants currently infer the new name (I verified in-session);
+    a cheaper model would hard-fail.
+
+    This is a mechanical fix — a sed across the 14 command files (7 bare + 7 dev twins).
+    help.md/help-dev.md have no MCP references and don't need editing.
+
+    Do NOT modify:
+      - .claude/agents/*.md (ambient session state; not yours to touch)
+      - .punt-labs/vox/vox.md (same)
+      - src/ (not in scope; this is a plugin-only fix)
+
+    Verify before committing:
+      grep -rE 'mcp__plugin_quarry_quarry__' plugin/commands/  # must be empty
+      grep -rE 'mcp__quarry(-dev)?__' plugin/commands/  # must show all migrated references
+
+    A CI lint to fail on the stale prefix reappearing is IN SCOPE if you can wire it
+    cleanly into an existing make target (make lint or make check). If it doesn't fit
+    cleanly, file a follow-up bead and leave a note in the mission result.

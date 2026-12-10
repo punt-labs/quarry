@@ -1,0 +1,58 @@
+results:
+    - mission: m-2026-08-30-011
+      round: 1
+      created_at: "2026-08-30T15:23:04Z"
+      author: rmh
+      verdict: pass
+      confidence: 0.9
+      files_changed:
+        - path: docs/design/quarry-gx4c-session-start-marker-gate.md
+          added: 356
+          removed: 0
+      evidence:
+        - name: design doc committed at d1fd15c (docs/design/quarry-gx4c-session-start-marker-gate.md)
+          status: pass
+        - name: verified hooks.py:201-315 does not import or call EnabledMarker; gate placement identified at :217-225
+          status: pass
+        - name: verified enable.py:disable_project:207-210 calls client.deregister BEFORE Enablement.disable() at :230 — bead's claim of no-deregister is out of date; real defect is ordering
+          status: pass
+        - name: verified enablement.py:92-121 is pure marker+import under one FileLock; layering rationale for leaving deregister at orchestrator seam
+          status: pass
+        - name: verified enabled_marker.py:51 is_present() is the exact predicate; symlink-safe via SafeRepoPath; no code change needed
+          status: pass
+        - name: verified sync_registry.py:222-267 deregister_directory handles keep_data and returns document names; no schema change needed
+          status: pass
+      prose: |
+        Design mission delivered. Four sections named in the contract criteria are
+        present: state machine table (§2, eight rows over marker × covering-registration ×
+        daemon-reachability, four actions A/A′/B/C — Path A′ preserves the current
+        daemon-unreachable defer at hooks.py:265-282); Path B and Path C
+        additionalContext strings (§3), each naming quarry enable, and Path C also
+        naming quarry deregister; quarry disable step ordering (§4) with the
+        quarry-specific deregister-collection step placed AFTER Enablement.disable()
+        per § 2.11 (marker as commit point) and § 2.9 (registration is runtime state
+        that must transition with the marker to keep the dormant-state promise);
+        unit-test expectations (§5) naming the three SessionStart path tests
+        (TestSessionStartMarkerGate::test_path_a_marker_and_registration_runs_active_flow,
+        ::test_path_b_no_marker_no_registration_nudges_enable,
+        ::test_path_c_no_marker_registration_exists_surfaces_drift) and the disable
+        regression (TestDisableProjectOrdering::test_deregister_runs_after_marker_removal
+        plus a fail-closed companion asserting deregister never fires if
+        Enablement.disable raises); write set for the implementation mission (§6 —
+        hooks.py, enable.py, enablement.py docstring, tests/test_hooks.py,
+        tests/test_enablement.py). § 7 names the OO-ratchet payments the
+        implementation mission owes on both edited source files (SessionStartContext
+        extraction in hooks.py; step-helper extraction in disable_project) so the
+        ratchet is not a limbo bar.
+
+        Substantive deviation from the bead — flagged for leader review before
+        implementation dispatch. The bead asserts "Currently quarry disable leaves
+        the collection registered." Verification against enable.py:207-210 shows
+        disable_project already calls client.deregister. The real defect is that
+        it runs FIRST (before Enablement.disable at :230), which under mid-op
+        failure leaves the § 2.11 forbidden state: marker + import present, but
+        no functional collection. The design specifies the reorder (§ 4 table
+        rows 3 and 4). If the leader has additional context suggesting the
+        deregister should also be moved INTO Enablement, that decision needs to
+        be ratified before implementation dispatches — § 6 states the layering
+        reason for leaving it at the orchestrator.

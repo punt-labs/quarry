@@ -1,0 +1,51 @@
+mission_id: m-2026-08-30-018
+status: closed
+type: implement
+created_at: "2026-08-30T16:01:35Z"
+updated_at: "2026-08-30T18:06:38Z"
+closed_at: "2026-08-30T18:06:38Z"
+leader: claude
+worker: rmh
+evaluator:
+    handle: kpz
+    pinned_at: "2026-08-30T16:01:35Z"
+    hash: 02e9ed19319b070f1fb6e2f34d26a3e2c6e422a7329bb5af677cb8b57c0b0560
+inputs:
+    ticket: quarry-8kdo
+write_set:
+    - src/quarry/retrieval/config.py
+    - src/quarry/retrieval/fusion.py
+    - src/quarry/mcp_server.py
+    - src/quarry/__main__.py
+    - src/quarry/api.py
+    - src/quarry/daemon/routes/search.py
+    - src/quarry/daemon/routes/ingestion.py
+    - src/quarry/doctor.py
+    - src/quarry/config.py
+    - src/quarry/settings.py
+    - src/quarry/ethos_handle.py
+    - src/quarry/doctor_memory.py
+    - tests/test_fusion.py
+    - tests/test_mcp_server.py
+    - tests/test_doctor.py
+    - tests/test_daemon_routes.py
+    - tests/test_ethos_handle.py
+    - tests/test_doctor_memory.py
+success_criteria:
+    - Wire decay knob per design §D1. RetrievalConfig.decay_rate default = 0.000963 (30-day half-life). Settings.retrieval_decay_rate override read at SearchRoutes.search call site (daemon/routes/search.py:40). At daemon boot, a query with a non-empty agent_handle applies decay; a query with empty agent_handle does not.
+    - 'Fix the D1a fusion bug. src/quarry/retrieval/fusion.py:73-81 currently gates decay on memory_type only. AND the guard on both empty agent_handle AND empty memory_type. Regression test: a chunk with empty agent_handle but non-empty memory_type does NOT decay.'
+    - 'Wire remember routing per design §D2. Silent server-side empty-string sentinel: change collection defaults from ''default'' to '''' in RememberRequest, MCP remember tool signature, CLI remember command. Single rule in daemon/routes/ingestion.py._remember_job: collection='''' + non-empty agent_handle -> memory-<agent_handle>; else ''default''. Auto-create on first write. Bug class 3 equivalence test: CLI and MCP land at the same collection given the same inputs.'
+    - Create src/quarry/ethos_handle.py with a copy of hooks.py:377-408's _read_ethos_agent_handle logic (renamed to a proper API — 'read_agent_handle' or similar). Do NOT modify hooks.py in this mission. Add tests/test_ethos_handle.py covering the file-read path and the missing-file fallback.
+    - Add doctor_memory.py per design §D4. MemoryDiagnostics class with .corpus() (per-agent-handle counts, per memory_type counts, per collection counts) and .identity_active(cwd, db). Register the diagnostic in doctor.py's suite. Unit tests cover both methods.
+    - 'Commit incrementally: decay wiring, D1a fusion fix, remember routing, ethos_handle.py, doctor_memory.py + registration, CHANGELOG. make check per commit; if it fails on onnxruntime env drift (bead quarry-e48q), run ''uv run --extra dev pytest <file>'' for touched files instead.'
+    - 'OO ratchet: real improvements on each touched file. mcp_server.py, __main__.py, and daemon/routes/ingestion.py all benefit from method extraction where routing logic lands. New files (ethos_handle.py, doctor_memory.py) start clean per PY-OO-* rules. Do not blanket-rebaseline .oo-baseline.json.'
+    - Sparse comments. No bead IDs. No phase / step / round references. No comment novels. Docstrings only where a WHY is non-obvious.
+    - 'CHANGELOG entry under ## [Unreleased] naming the activated memory subsystem: decay half-life default, per-agent routing rule, doctor check. Note the hooks.py migration as a known follow-up. Cross-surface note: CLI, MCP, and HTTP all honor the empty-collection sentinel.'
+budget:
+    rounds: 3
+    reflection_after_each: true
+current_round: 1
+round_decisions:
+    version: 1
+    entries: []
+context: 'Implementation of the design at docs/design/quarry-8kdo-memory-activation.md (committed 61a3ed6 on branch feat/8kdo-memory-activation). Leader accepted all four design decisions including D3 (PreCompact continues to write <repo>-captures) and the D1a side finding (fusion.py must AND on both empty memory_type AND empty agent_handle for the decay-exemption axis). Design''s §6 names the write set; this contract implements it MINUS hooks.py — Unit 1 (gx4c) has hooks.py checked out for the marker-gate change and will land first. Create the new ethos_handle helper as a fresh module; hooks.py will migrate to it in a small follow-up bead after Unit 1 lands. This is a KNOWN, TEMPORARY duplication — do NOT touch hooks.py in this mission. Reference: bd show quarry-8kdo; docs/design/quarry-8kdo-memory-activation.md for every implementation detail. Standing operator directive: sparse code comments; no bead IDs or phase references in comments; no comment novels; only comment when the *why* is non-obvious. You work on an isolated worktree — cd into the fresh worktree the tool assigns you and do ''git fetch origin && git merge origin/feat/8kdo-memory-activation'' as your first command to bring in the design commit.'

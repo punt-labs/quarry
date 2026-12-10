@@ -1,0 +1,42 @@
+results:
+    - mission: m-2026-08-31-006
+      round: 1
+      created_at: "2026-08-31T13:09:00Z"
+      author: mdm
+      verdict: pass
+      confidence: 0.85
+      files_changed:
+        - path: docs/design/quarry-b6p-quarry-learn.md
+          added: 873
+          removed: 0
+      evidence:
+        - name: Read precedent design docs (quarry-lqup-nmev-proactive-triggers.md, quarry-afg-new-hook-handlers.md) to match depth/quality bar
+          status: pass
+        - name: 'Read quarry-8kdo-memory-activation.md (merged PR #483, c821f0a) and verified its D1a agent_handle+memory_type decay gate is live in src/quarry/retrieval/fusion.py:73-89 -- learn''s decay-exemption reuses this shipped gate'
+          status: pass
+        - name: 'Read source: api/ingestion.py, daemon/routes/ingestion.py, daemon/ingest_jobs.py, captures_collection.py, client/client.py, mcp_server.py, cli_ingest.py, retrieval/{config,fusion,hybrid}.py, config.py, doctor_memory.py, results.py, ethos_handle.py, plugin command/hook files -- grounded every decision in current code, not assumption'
+          status: pass
+        - name: Discovered fusion.py's (document_name, chunk_index, page_number) RRF dedup key would silently collide two distinct short lessons sharing a caller-supplied name -- forced the always-unique generated document_name design (D6)
+          status: pass
+        - name: Discovered doctor_memory.py's _tally gates the type breakdown on non-empty agent_handle, making every lesson (empty handle by design) invisible to quarry doctor -- fixed in D9
+          status: pass
+        - name: 'Resolved all five required design questions: collection/memory_type/agent_handle routing (D1), retrieval-preference mechanism as an RRF-derived fusion-time multiplier (D2), atomic single-route write (D5), topic/name semantics (D4), decay interaction (D3)'
+          status: pass
+        - name: Wrote a WRITE SET table (18 source/plugin files + 6 test files) and an OO-expectations section per this repo's mission-contract convention
+          status: pass
+      open_questions:
+        - Whether the boundary-sentence propagation to remember/ingest's existing 6 description surfaces (CLI+MCP+slash x2 verbs) is in scope, or whether the mission intended only learn's own 3 new surfaces. I read C1-C3's parenthetical rationale ("this is what keeps the three capture verbs from blurring") as requiring symmetry across all three verbs and included it in the write set; this is cheap to trim if the leader intended the narrower reading.
+        - Whether LessonsCollection should reach into CapturesCollection._covering_collection (protected, cross-class) or whether that walk should be promoted to a shared free function first -- left as an implementation-time call since this is only the second consumer (PY-RF-3's extraction threshold is the third occurrence).
+      prose: |
+        Design doc at docs/design/quarry-b6p-quarry-learn.md. No code written --
+        design only, per the mission's write-set (docs/design). All three operator
+        constraints (C1 atomic write, C2 same-shape-everywhere, C3 thin slash door)
+        are honored explicitly, with one flagged, low-risk deviation from C2's
+        literal `None` defaults (see evidence). The core mechanical insight: because
+        "retrieval preference" is designed as a fusion-time multiplier keyed purely
+        on the memory_type column value (D2), and because learn deliberately never
+        sets agent_handle (D1), atomicity (C1) and decay-pinning (mission criterion
+        e) both fall out for free from the single ScrubbedIngestJob write -- no
+        preference table, no second call, no new decay special-case. The design
+        reuses 8kdo's already-shipped agent_handle+memory_type decay gate verbatim
+        rather than adding a parallel mechanism.

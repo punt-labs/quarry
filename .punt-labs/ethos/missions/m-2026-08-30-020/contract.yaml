@@ -1,0 +1,33 @@
+mission_id: m-2026-08-30-020
+status: closed
+type: design
+created_at: "2026-08-30T19:46:04Z"
+updated_at: "2026-08-30T19:55:49Z"
+closed_at: "2026-08-30T19:55:49Z"
+leader: claude
+worker: rmh
+evaluator:
+    handle: djb
+    pinned_at: "2026-08-30T19:46:04Z"
+    hash: 19095bb477fb03f170676196565c083685e3346baca4f3aabae4314b6bec37c0
+inputs:
+    ticket: quarry-afg
+write_set:
+    - docs/design/
+extract_into:
+    - docs/design/
+success_criteria:
+    - 'For each of the four new hook handlers (SessionEnd, PostToolUse:WebSearch, PostToolUse:Read, SubagentStop), specify: (a) exact payload shape received from Claude Code (research the actual JSON payload each event carries — grep the Claude Code plugin docs or the existing PostToolUse:WebFetch payload for shape reference); (b) what to capture from that payload; (c) collection routing (per-repo captures or memory-<handle> per Unit 3''s 8kdo design); (d) scrub rules (PostToolUse:Read may see file paths that shouldn''t be indexed — think .env, SSH keys, tokens); (e) error handling on daemon-unreachable; (f) an example scenario showing the hook firing end-to-end.'
+    - 'Specify the plugin/hooks/hooks.json entries: exact matcher patterns, shell dispatchers, timeout values. Match the shape of the existing WebFetch entry. Verify that hooks.json''s schema supports all four events (SessionEnd, PostToolUse with matchers WebSearch/Read, SubagentStop — read Claude Code docs to confirm).'
+    - 'Specify the src/quarry/_hook_entry.py dispatcher additions: exact function names, event name mapping, and how the dispatcher table extends. Preserve the existing pattern.'
+    - Specify hooks.py handler function signatures and integration with existing scrub/capture infrastructure (scrub.py, capture.py, CaptureWriter). Reuse — do not duplicate. The design mission's output IS the write set.
+    - Cite file:line for every claim about current code. Read _hook_entry.py, hooks.py, plugin/hooks/hooks.json end-to-end before designing. If the current dispatcher structure changes the design, name it and adjust.
+    - Name the write set for the implementation mission that will follow. New src/quarry/ modules if any. Test files (one per handler). Plugin file changes.
+budget:
+    rounds: 2
+    reflection_after_each: true
+current_round: 1
+round_decisions:
+    version: 1
+    entries: []
+context: 'Bead quarry-afg: add four new hook handlers (SessionEnd, PostToolUse:WebSearch, PostToolUse:Read, SubagentStop). Full bead via ''bd show quarry-afg''. Motivating diagnosis: docs/investigations/2026-08-30-agent-integration-gap.md causes 6, 7. Current hook dispatcher: src/quarry/_hook_entry.py:64-69. Current plugin/hooks/hooks.json for Claude Code hook registration. Design mission output is a document, not code — write to docs/design/quarry-afg-new-hook-handlers.md. Standing operator directive: sparse code comments; no bead IDs or phase references in comments; no comment novels; only comment when the *why* is non-obvious.'

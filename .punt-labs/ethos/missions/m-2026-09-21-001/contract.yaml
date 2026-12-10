@@ -23,8 +23,8 @@ inputs:
         - src/quarry/enablement.py
         - src/quarry/guidance.py
         - CLAUDE.md
-        - /home/jfreeman/.agents/skills/qodo-codebase-wisdom/SKILL.md
-        - /home/jfreeman/.agents/skills/qodo-review/SKILL.md
+        - ~[redacted-user]/.agents/skills/qodo-codebase-wisdom/SKILL.md
+        - ~[redacted-user]/.agents/skills/qodo-review/SKILL.md
 write_set:
     - plugin/skills/quarry-recall/SKILL.md
     - plugin/skills/quarry-recall/references/failure-modes.md

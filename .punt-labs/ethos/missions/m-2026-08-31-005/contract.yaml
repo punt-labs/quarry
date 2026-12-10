@@ -1,0 +1,43 @@
+mission_id: m-2026-08-31-005
+status: closed
+type: implement
+created_at: "2026-08-31T11:25:14Z"
+updated_at: "2026-08-31T14:47:32Z"
+closed_at: "2026-08-31T14:47:32Z"
+leader: claude
+worker: rmh
+evaluator:
+    handle: djb
+    pinned_at: "2026-08-31T11:25:14Z"
+    hash: 19095bb477fb03f170676196565c083685e3346baca4f3aabae4314b6bec37c0
+inputs:
+    ticket: quarry-rabf
+write_set:
+    - src/quarry/hooks.py
+    - src/quarry/hooks_agent.py
+    - src/quarry/daemon_capture.py
+    - src/quarry/db/chunk_catalog.py
+    - src/quarry/daemon/routes
+    - src/quarry/api
+    - src/quarry/client/client.py
+    - tests
+    - CHANGELOG.md
+extract_into:
+    - src/quarry
+    - src/quarry/daemon/routes
+    - tests
+success_criteria:
+    - 'Implement bead quarry-rabf: on every PostToolUse:WebFetch, quarry checks whether the fetched URL is already indexed under <repo>-captures; if yes, the hook returns additionalContext of the form ''You already fetched <url> earlier — use find with query about X to retrieve it instead of re-fetching next time.'' Structure: the hook handler queries the daemon for URL-presence (either via a new route bounded to the captures collection + URL match, or by extending an existing route); the daemon reads the URL from CaptureRoutes'' underlying storage. Bug class 3 applies — matching HTTP contract test for the URL-lookup route required.'
+    - 'The URL-presence check is a NEW local↔remote boundary crossing. Add a GET route (e.g. /v1/captures/lookup?url=<url>&collection=<repo>-captures) with matching CapturesLookupResponse wire model + QuarryClient.captures_lookup(). Response is a simple {matched: bool, document_name?: str} shape. Assert on both paths (HTTP contract test + hook integration test).'
+    - 'The additionalContext string must be operational — the message should teach the agent what to grep for. Include the URL, a suggested find query pattern (e.g. quoting the last URL path segment or the domain), and the document_name if the daemon returned one so the agent can find/show it directly. Fail-open: if the daemon is unreachable OR the lookup errors, the hook returns {} silently (no additionalContext at all). Do NOT block WebFetch.'
+    - Every commit passes make check-oo, check-coupling, check-suppressions, make lint. Zero suppressions. Commit incrementally — no more than 30 minutes of uncommitted changes.
+    - 'Tests: one HTTP contract test asserting /v1/captures/lookup reads the url and collection query params and returns the schema; one hook integration test asserting handle_post_web_fetch returns additionalContext when the daemon reports matched=true; one daemon-unreachable test asserting the hook returns {} without raising when the client errors; one no-match test asserting {} on matched=false. Cover: URL with query string / URL with fragment / URL that differs only in trailing slash — the lookup semantics on those variations should be either exact-match or documented normalization.'
+    - Make a real OO improvement on hooks.py or hooks_agent.py sized to the opportunity — not minimal ratchet-clearing. Unit 6 left both files healthier; keep them that way.
+budget:
+    rounds: 3
+    reflection_after_each: true
+current_round: 1
+round_decisions:
+    version: 1
+    entries: []
+context: 'Branch: feat/rabf-webfetch-loop-closer off main. Unit 6 (afg) just merged (44b54f4) — hooks_agent.py now has the HookAgent class holding four static handlers (session_end, post_web_search, post_read, subagent_stop); handle_post_web_fetch still lives in hooks.py. Bead quarry-afg''s DaemonCaptureSender + SessionTranscriptCapture pattern is available for reuse. Unit 7 sequence: rabf ships first (this mission), then b6p as a separate standard mission with ratified constraints. Verification: make check-oo/check-coupling/check-suppressions locally, full-suite make check deferred to CI due to pre-existing venv contamination.'
