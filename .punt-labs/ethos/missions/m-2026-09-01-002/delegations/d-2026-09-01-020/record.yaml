@@ -1,7 +1,0 @@
-id: d-2026-09-01-020
-tier: B
-mission: m-2026-09-01-002
-parent_session: 304fdeb9-9e2b-4146-b9fd-23965db33ce6
-agent_type: feature-dev:code-reviewer
-created_at: "2026-09-01T13:04:19Z"
-verdict: open

@@ -1,8 +1,0 @@
-id: d-2026-09-01-018
-tier: B
-mission: m-2026-09-01-004
-parent_session: 304fdeb9-9e2b-4146-b9fd-23965db33ce6
-agent_type: pr-review-toolkit:silent-failure-hunter
-created_at: "2026-09-01T12:46:16Z"
-closed_at: "2026-09-02T15:15:56Z"
-verdict: aborted
