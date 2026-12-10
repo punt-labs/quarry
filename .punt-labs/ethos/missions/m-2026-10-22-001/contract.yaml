@@ -4,7 +4,7 @@ type: implement
 created_at: "2026-10-22T06:54:20Z"
 updated_at: "2026-10-22T07:16:10Z"
 closed_at: "2026-10-22T07:16:10Z"
-repo: /home/jfreeman/Coding/punt-labs/quarry
+repo: ~[redacted-user]/Coding/punt-labs/quarry
 leader: claude
 worker: rmh
 evaluator:

@@ -74,7 +74,7 @@ current_round: 2
 context: |
     Beads quarry-x7ja.2 + quarry-x7ja.3 (epic quarry-x7ja). Branch
     feat/recall-telemetry (already created off main); work in the main checkout
-    /home/jfreeman/Coding/punt-labs/quarry on that branch. Do NOT create branches,
+    ~[redacted-user]/Coding/punt-labs/quarry on that branch. Do NOT create branches,
     push, or open PRs — the leader owns all git/GitHub ops beyond local commits.
 
     GOAL: quarry has no telemetry. We cannot tell whether the agent-memory/recall

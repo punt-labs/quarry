@@ -4,7 +4,7 @@ type: implement
 created_at: "2026-09-18T14:39:33Z"
 updated_at: "2026-09-18T23:01:50Z"
 closed_at: "2026-09-18T23:01:50Z"
-repo: /home/jfreeman/Coding/punt-labs/quarry/.claude/worktrees/agent-memory-loop
+repo: ~[redacted-user]/Coding/punt-labs/quarry/.claude/worktrees/agent-memory-loop
 leader: claude
 worker: rmh
 evaluator:
