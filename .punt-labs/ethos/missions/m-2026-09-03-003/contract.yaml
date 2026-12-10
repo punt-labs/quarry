@@ -1,0 +1,59 @@
+mission_id: m-2026-09-03-003
+status: closed
+type: implement
+created_at: "2026-09-03T14:37:09Z"
+updated_at: "2026-09-03T14:42:39Z"
+closed_at: "2026-09-03T14:42:39Z"
+repo: ~/Coding/punt-labs/team
+leader: claude
+worker: adb
+evaluator:
+    handle: djb
+    pinned_at: "2026-09-03T14:37:09Z"
+    hash: df993891ca0c525df743eb9dd5318504fa32455a9117a6621104ab1e05ef4bde
+inputs:
+    files:
+        - ~/Coding/punt-labs/team/teams/engineering.yaml
+        - ~/Coding/punt-labs/lux/.punt-labs/ethos/teams/lux.yaml
+write_set:
+    - teams/quarry.yaml
+    - teams/engineering.yaml
+success_criteria:
+    - teams/quarry.yaml exists with exactly the 8 members and roles listed, name quarry, repositories [punt-labs/quarry], and a reports_to graph mirroring the house style.
+    - teams/engineering.yaml diff is exactly one removed line (- punt-labs/quarry).
+    - Repo quality gate passes; one clean commit on feat/quarry-team; no push, no branch creation, no other files touched.
+budget:
+    rounds: 2
+    reflection_after_each: false
+current_round: 1
+round_decisions:
+    version: 1
+    entries: []
+context: |
+    Bead: quarry-teuk (quarry repo). Part 1 of 2 — canonical team-registry
+    change that bounds quarry's ethos vendor closure.
+
+    PROBLEM: teams/engineering.yaml claims punt-labs/quarry in its
+    repositories list, so `ethos vendor` in quarry pulls all 29 engineering
+    identities instead of quarry's 8-member roster. quarry needs its own team
+    file (the lux pattern), and engineering must stop claiming the repo.
+
+    WORK (on the existing branch feat/quarry-team in
+    ~/Coding/punt-labs/team — do NOT create branches, push, or
+    open PRs; the leader owns git/GitHub operations):
+
+    1. Create teams/quarry.yaml in the house style of teams/engineering.yaml
+       and lux's teams/lux.yaml: name: quarry;
+       repositories: [punt-labs/quarry]; members with roles copied exactly
+       from engineering.yaml:
+         jfreeman/ceo, claude/coo, rmh/python-specialist,
+         gvr/python-language-design, kpz/ml-specialist, djb/security-engineer,
+         mdm/cli-specialist, adb/infra-engineer.
+       Collaborations: coo reports_to ceo; each specialist reports_to coo.
+       Brief section comments (like lux.yaml) explaining each specialist's
+       quarry domain are welcome.
+    2. Edit teams/engineering.yaml: remove ONLY the `- punt-labs/quarry`
+       repositories line. Nothing else changes in that file.
+    3. Run the repo's quality gate (check for a Makefile; otherwise
+       markdownlint/yamllint config present in the repo). Commit both files in
+       one commit with a conventional message referencing quarry-teuk.

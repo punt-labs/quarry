@@ -1,0 +1,115 @@
+mission_id: m-2026-09-03-004
+status: closed
+type: implement
+created_at: "2026-09-03T14:44:57Z"
+updated_at: "2026-09-03T15:17:32Z"
+closed_at: "2026-09-03T15:17:32Z"
+repo: <repo>
+leader: claude
+worker: adb
+evaluator:
+    handle: djb
+    pinned_at: "2026-09-03T14:44:57Z"
+    hash: 28db2aed288edd6db93a5468ca83ae0f15d02fb154427a0d2919181eed971931
+inputs:
+    files:
+        - ~/Coding/punt-labs/team/teams/engineering.yaml
+        - ~/Coding/punt-labs/lux/.punt-labs/ethos/teams/lux.yaml
+        - ~/Coding/punt-labs/lux/.gitignore
+        - ~/Coding/punt-labs/ethos/.punt-labs/ethos.yaml
+        - <repo>/.gitignore
+write_set:
+    - .punt-labs/ethos.yaml
+    - .punt-labs/ethos/**
+    - .gitignore
+success_criteria:
+    - quarry's .punt-labs/ethos/ holds a pruned 8-identity vendored copy (lux/cryptd shape, no .vendor.yaml) with teams/quarry.yaml as the only team file; .punt-labs/ethos.yaml pins agent claude + team quarry (+ resolution repo-only if it validates; otherwise the fallback is documented with the exact failing output).
+    - ethos whoami and ethos doctor pass from the quarry repo root against the pruned copy; actual output pasted in the result.
+    - make check green in quarry; commits contain only in-scope files; no protected working-tree modifications staged.
+    - Commit incrementally — one commit per logical step (file group, single concern, or single PR-equivalent slice). Each commit must pass make check. Do not accumulate more than 30 minutes of uncommitted changes.
+budget:
+    rounds: 2
+    reflection_after_each: false
+current_round: 1
+round_decisions:
+    version: 1
+    entries: []
+context: |
+    Bead: quarry-teuk. Config/data work only — no runnable quarry code.
+
+    PROBLEM: quarry has nothing committed at .punt-labs/ethos/ — the path is
+    blanket-gitignored (/.punt-labs/ethos/) and identity resolution falls back
+    to the global ~/.punt-labs/ethos/. Org standard is a vendored,
+    locally-optimized ethos configuration (../lux and ../cryptd show the
+    bounded pruned pattern; ../ethos shows a full `ethos vendor` snapshot).
+    KNOWN FACT (leader verified empirically — do not re-litigate):
+    `ethos vendor <8 seeds> --dry-run` plans 29 identities even now, because
+    the tool's closure is membership-connected (the 8 seeds belong to
+    `engineering`, so it pulls all engineering members regardless of
+    repositories claims; `--team quarry` seeding plans the same 29). The
+    bounded standard is therefore vendor-then-PRUNE, matching lux (12
+    identities, no .vendor.yaml) and cryptd (4, no .vendor.yaml).
+
+    PRECONDITION (already done before this mission dispatches): the canonical
+    team registry gained teams/quarry.yaml, engineering.yaml no longer claims
+    punt-labs/quarry, and both files are synced into the global
+    ~/.punt-labs/ethos/teams/. You only work inside the quarry repo.
+
+    STEPS (branch chore/vendored-ethos already exists — do NOT create
+    branches, push, or open PRs; the leader owns git/GitHub operations;
+    commit locally per step):
+
+    3. In quarry (branch chore/vendored-ethos):
+       a. .gitignore: replace the `/.punt-labs/ethos/` blanket ignore with
+          runtime-state carve-outs modeled on ../lux/.gitignore:
+          .punt-labs/ethos/missions/, .punt-labs/ethos/missions.jsonl,
+          .punt-labs/ethos/sessions/, .punt-labs/ethos/.biff. Keep quarry's
+          .gitignore structure/comments intact.
+       b. Run `ethos vendor claude jfreeman rmh gvr kpz djb mdm adb --apply`
+          from the quarry root (it will write the 29-identity closure — that
+          is expected; the prune comes next).
+       c. PRUNE the vendored copy at .punt-labs/ethos/ down to the
+          quarry-team closure, exactly the lux/cryptd shape:
+          - Keep the 8 roster identities' files under identities/ (including
+            their ext/ subfiles); delete the other 21 identities.
+          - Read the 8 kept identity YAMLs plus the 8 role YAMLs they bind
+            (ceo, coo, python-specialist, python-language-design,
+            ml-specialist, security-engineer, cli-specialist, infra-engineer)
+            and collect every personality, writing-style, talent, and role
+            they reference; delete every file in personalities/,
+            writing-styles/, talents/, roles/ NOT referenced by the kept set.
+            Derive the reference list by parsing the kept files — do not
+            guess from filenames.
+          - teams/: keep quarry.yaml ONLY; delete engineering.yaml,
+            formal-methods.yaml, website.yaml and any others.
+          - Delete .vendor.yaml (the tool's completeness manifest describes
+            the 29-identity closure; a pruned copy must not carry it — lux
+            and cryptd carry none).
+          - Keep the pre-existing deposited docs (CLAUDE.md, ETHOS-SETUP.md,
+            enabled) in place.
+       d. Set .punt-labs/ethos.yaml to exactly three keys:
+          agent: claude / team: quarry / resolution: repo-only
+          (convention from ../ethos/.punt-labs/ethos.yaml).
+       e. Verify: run `ethos whoami` and `ethos doctor` from the quarry root;
+          both must resolve claude against the pruned vendored copy with no
+          errors attributable to this change. If repo-only resolution fails
+          BECAUSE of the prune (e.g. it demands the dropped teams or
+          identities), capture the exact error, remove the `resolution:
+          repo-only` line (lux parity — lux ships agent+team only), re-run
+          both commands, and report which shape validated with actual output
+          pasted either way. Known context: `ethos team show quarry` reads a
+          registered-team database, not working-tree YAML, and may say "team
+          not found" — that alone is not a failure of this mission; whoami +
+          doctor are the gates.
+       f. Run `make check` in quarry; must pass.
+       g. Stage and commit ONLY: .gitignore, .punt-labs/ethos.yaml, and new
+          .punt-labs/ethos/ files — explicit paths, no `git add -A`/`git add .`.
+          NEVER stage the pre-existing working-tree modifications
+          (.claude/agents/*.md, CLAUDE.md, .github/workflows/biff-notify.yml,
+          .punt-labs/vox/*) or the untracked .punt-labs/beadle/.
+
+    INVARIANTS: the committed copy contains exactly the 8 roster identities
+    and only attributes they reference (derived by parsing, not guessed); no
+    .vendor.yaml in the committed copy; no protected files staged; commit
+    incrementally — one commit per logical step, each quarry commit passes
+    make check, never more than 30 minutes uncommitted.

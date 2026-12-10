@@ -1,0 +1,129 @@
+mission_id: m-2026-10-21-004
+status: closed
+type: implement
+created_at: "2026-10-21T08:20:58Z"
+updated_at: "2026-10-21T09:34:07Z"
+closed_at: "2026-10-21T09:34:07Z"
+repo: /home/jfreeman/Coding/punt-labs/quarry
+leader: claude
+worker: rmh
+evaluator:
+    handle: gvr
+    pinned_at: "2026-10-21T08:20:58Z"
+    hash: ed20d20c9609dcca26ab5de3f72ded0c9b2233fbe4162dd9333796be232b874e
+inputs:
+    files:
+        - src/quarry/db/optimizer.py
+        - src/quarry/db/connection.py
+        - src/quarry/db/schema.py
+        - src/quarry/sync_finalize.py
+        - src/quarry/daemon/finalize_job.py
+        - src/quarry/doctor.py
+        - DESIGN.md
+        - CLAUDE.md
+write_set:
+    - .tmp/missions/results/70zm-optimize-overflow-design.md
+success_criteria:
+    - Design doc at .tmp/missions/results/70zm-optimize-overflow-design.md with sections a-g.
+    - Root cause established by measured evidence from the live DB (column, sizes, offending documents, ingestion path with file:line), not by assumption; the arxiv-PDF lead is explicitly proven or refuted.
+    - Every proposed lancedb call exists in locked lancedb 0.36.0 without pylance, verified by inspecting the installed package.
+    - Prevent, resilience, repair, and visibility fixes are each specified with exact behavior on CLI, MCP, HTTP, and hook surfaces, and local/remote parity.
+    - Precise CREATE/MODIFY write-set with OO improvement per touched file (no doctor.py growth without extraction) and a test plan including a failing-first overflow regression test and invalid, missing-dependency, and boundary cases.
+    - Commit the design doc locally, one commit, passing make check. Do not push or touch PRs.
+    - Evaluator gvr accepts the design as directly implementable with no substantive gaps.
+budget:
+    rounds: 2
+    reflection_after_each: false
+current_round: 2
+context: |
+    Bead: quarry-70zm (P1). DESIGN MISSION ONLY. Produce the design doc at the
+    write_set path. Do NOT write production code. The design's proposed
+    implementation write-set IS the output; a later implementation mission
+    executes it. Commit the design doc when complete; do not push, do not touch
+    PRs. The leader owns all git/GitHub operations beyond your local commit.
+
+    SYMPTOM (verified 2026-10-21 on the operator's machine, pembroke):
+      - Every daemon sync ends in SyncFinalizer._optimize -> TableOptimizer.optimize
+        -> table.optimize(cleanup_older_than=timedelta(hours=1))
+        (src/quarry/db/optimizer.py:108). Since ~2026-09-27 that call fails with
+        an Arrow offset overflow:
+          lancedb 0.36.0 / lance-encoding 9.0.0 (the LOCKED version):
+            "Error decoding batch: LanceError(Arrow): Offset overflow error:
+             2163154924 ... previous/encodings/logical/struct.rs:594"
+          newer lancedb (lance-encoding 12.0.0, an unpinned tool env):
+            "Offset overflow error: 2183329107 ... array_encoding/logical/struct.rs:594"
+            (intermittent there: a fresh process succeeded for many cycles)
+        Both values are just over 2^31-1: some string/binary/struct column, when
+        compaction materialises a batch, exceeds i32 offsets.
+      - Because cleanup runs INSIDE the same optimize() call, a compaction failure
+        means cleanup never runs. Each failed compaction leaves ~525 MB of
+        uncommitted output on disk. data/ reached 1.2 TB for a table whose live
+        total_bytes is ~3.0 GB (109k rows, 777 small fragments). The leader has
+        already reclaimed that space one-off with the daemon stopped
+        (optimize(cleanup_older_than=1h, delete_unverified=True)).
+      - The failure is logged as "Background sync failed" every ~5 min and is
+        otherwise invisible: quarry doctor reports nothing.
+      - Search returns chunks from https://arxiv.org/pdf/2506.08702 with
+        source_format text/inline whose text is raw binary PDF bytes. A PDF
+        captured as text is a STRONG LEAD for the oversized values, but it is NOT
+        proven. Prove or refute it.
+
+    INVESTIGATION REQUIRED BEFORE DESIGNING (read-only against the live DB at
+    ~/.punt-labs/quarry/data/default/lancedb, table "chunks"; never write to it,
+    never stop or restart the daemon; use the repo venv via uv run):
+      1. Identify the column(s) and row(s) responsible. Measure per-column byte
+         sizes (max and p99 value length per string/binary/struct column, and the
+         largest rows by total size). Report the exact numbers in the doc.
+      2. Determine how those values got in: which ingestion path (web capture,
+         WebFetch PostToolUse hook, ingest URL, sitemap, remember) let a binary
+         PDF or other oversized payload be stored as text, and whether there is
+         any per-chunk or per-document size bound today.
+      3. Determine why compaction overflows on a 3 GB table: how lance
+         compaction batches rows (target rows per fragment / batch size) and
+         which lancedb/lance optimize options bound the batch.
+
+    WHAT THE DESIGN MUST PRODUCE (sections a-g):
+      a. Root cause, with the investigation evidence (numbers, row ids/doc names,
+         code paths with file:line).
+      b. Fix 1, prevent: the ingestion-side guard so binary/oversized content can
+         never be stored as chunk text again (content-type/binary detection and/or
+         a hard size bound at the single choke point every write goes through).
+         State the behavior for a rejected payload on every surface (CLI, MCP,
+         HTTP, hook): fail loudly with a reason, never silent truncation without a
+         log line.
+      c. Fix 2, resilience: decouple cleanup from compaction so a compaction
+         failure can never block cleanup again, and bound compaction so a single
+         batch cannot exceed i32 offsets. Specify the exact lancedb API calls,
+         available in the LOCKED lancedb 0.36.0 (no pylance; it is not a
+         dependency).
+      d. Fix 3, repair: how the existing bad rows are removed or re-ingested on
+         the operator's DB (a one-shot repair command or a doctor --fix action),
+         with a pre/post verification.
+      e. Fix 4, visibility: quarry doctor must report a failing finalize/optimize
+         (and orphaned-file bloat: data/ size versus table total_bytes) instead of
+         the failure living only in the daemon log.
+      f. Implementation write-set: exact CREATE/MODIFY files with one-line
+         responsibilities and projected line counts, the OO improvement each
+         touched file gets (the ratchet is debt amortisation; doctor.py is over
+         the 500-line cap, so any doctor change must extract, not grow it), and
+         the test plan: a regression test that reproduces the overflow class
+         (oversized value -> optimize) and fails before the fix, tests for the
+         ingestion guard on every surface, the decoupled cleanup, and the doctor
+         check. Cover invalid input, missing dependency, and boundary (exactly at
+         the size limit).
+      g. Rollback coherence: one revertible PR. Note anything that must be an ADR
+         in DESIGN.md (DES-###), e.g. the size/binary policy.
+
+    HARD INVARIANTS:
+      1. Database facade convention (CLAUDE.md): ingestion functions take
+         database: Database, not the raw LanceDB.
+      2. Remote/local parity (bug class 3): the ingestion guard and any new
+         doctor field behave identically on the local and HTTP paths.
+      3. Exception boundaries (bug class 2): a finalize/optimize failure must
+         never crash the daemon and must never be swallowed silently; it is
+         logged once per cycle with the cause and surfaced in doctor.
+      4. OO idiom: from __future__ import annotations, exact types, no Any,
+         __new__ not __init__ (PY-CC-1), frozen slotted value objects, no
+         # noqa / type: ignore to pass checks.
+      5. No data loss beyond the provably-bad rows; the repair must be reversible
+         or preceded by a manifest backup.

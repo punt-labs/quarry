@@ -1,0 +1,114 @@
+mission_id: m-2026-09-11-010
+status: closed
+type: implement
+created_at: "2026-09-11T04:39:37Z"
+updated_at: "2026-09-11T05:39:55Z"
+closed_at: "2026-09-11T05:39:55Z"
+repo: /home/jfreeman/Coding/punt-labs/quarry
+leader: claude
+worker: rmh
+evaluator:
+    handle: gvr
+    pinned_at: "2026-09-11T04:39:37Z"
+    hash: b7a6195a8b089b7031d604494a7fc3e7312277b4ae7444d3ac6778a836b38119
+inputs:
+    files:
+        - .tmp/missions/results/hb9u-hooks-design.md
+        - src/quarry/hooks.py
+        - src/quarry/_hook_trace.py
+        - src/quarry/_stdlib.py
+        - tests/test_hooks.py
+write_set:
+    - src/quarry/hooks.py
+    - src/quarry/sync_lock.py
+    - src/quarry/session_start_templates.py
+    - tests/**
+    - .oo-baseline.json
+    - .oo-audit.jsonl
+    - .oo-coupling-baseline.json
+    - .oo-coupling-audit.jsonl
+    - .suppression-baseline.json
+    - .suppression-audit.jsonl
+success_criteria:
+    - sync_lock.py (SyncLock) and session_start_templates.py (SessionStartTemplates) created as genuinely stateful classes clearing all absolute OO thresholds; hooks.py reduced per Variant A with _SessionStartContext retained and _as_str/_as_dir deleted; _hook_entry.py unchanged.
+    - make check passes (lint, type, tests, three ratchets) on every commit; the authorized scoped --relax applied for hooks.py efferent_coupling and avg_complexity with audited justification; regenerated baselines+audits staged; no suppressions beyond the design's disclosure.
+    - SyncLock concurrency semantics preserved exactly (single background sync, stale-lock detection, atomic acquire, no widened TOCTOU); Database facade honored; no CWE-532 URL leak in any hooks.py log/output.
+    - The §e patch-relocation table applied correctly across test_hooks.py (and any other test files); make test green with no misrouted patches; new test files added; pytest --co strictly higher; no behavior change on session-start/post-web-fetch/pre-compact.
+    - Evaluator gvr accepts the implementation as faithful to the design with no substantive findings.
+    - Commit incrementally — one commit per logical step. Each commit passes make check. Do not accumulate more than 30 minutes of uncommitted changes.
+budget:
+    rounds: 3
+    reflection_after_each: false
+current_round: 2
+context: |
+    Bead: quarry-hb9u (P1), SECOND HALF. IMPLEMENTATION mission. The design at
+    .tmp/missions/results/hb9u-hooks-design.md (closed as pass; Variant A ratified;
+    round-2 coupling fix accepted) is the AUTHORITATIVE spec. Implement it
+    faithfully. Branch refactor/hooks-decomp already exists — do NOT create
+    branches, push, or open PRs; the leader owns git/GitHub. Commit locally per step.
+
+    GOAL: decompose src/quarry/hooks.py (783 lines) per the design's §c write-set,
+    with NO behavior change on the session-start, post-web-fetch, and pre-compact
+    hook surfaces.
+
+    EXECUTE THE DESIGN'S §c WRITE-SET (Variant A):
+      CREATE src/quarry/sync_lock.py — SyncLock class (owns lockfile path + acquired
+        fd across is_held/acquire/launch_background_sync). GENUINELY STATEFUL class,
+        real instance state — NOT a class of @staticmethods. Constructor path
+        injection (SyncLock(path=...)) replaces the 6 patch("quarry.hooks._sync_lockfile")
+        test sites with dependency injection.
+      CREATE src/quarry/session_start_templates.py — SessionStartTemplates
+        (verbatim move of the existing _SessionStartTemplates class; rename off the
+        underscore as it becomes a public module symbol, per the design).
+      MODIFY src/quarry/hooks.py — keep _SessionStartContext IN hooks.py, absorbing
+        its single-caller free helpers (_resolve_settings, _daemon_chunk_collections,
+        _session_coverage) as private methods on that REAL stateful class. Keep the
+        three handlers (handle_session_start, handle_post_web_fetch,
+        handle_pre_compact) as the module's entry points. DELETE _as_str/_as_dir and
+        switch callers to HookPayload.as_str/as_dir (from _hook_trace).
+      _hook_entry.py needs ZERO changes (design verified).
+
+    HARD INVARIANTS (evaluator gvr + leader will check; djb gets a concurrency pass):
+      1. SyncLock CONCURRENCY: preserve the file-lock semantics EXACTLY — single
+         background sync, stale-lock detection, atomic acquire, no widened TOCTOU.
+         Encapsulate lock state so the invariant is verifiable. (Leader will run a
+         djb adversarial pass on SyncLock before acceptance.)
+      2. PATCH-RELOCATION TABLE (§e) — highest-risk step, apply it exactly. Every
+         test that patches a relocated symbol must retarget to where the CALLER now
+         resolves the bare name (a wrong target silently no-ops — the #512 lesson):
+         quarry.hooks._resolve_settings → quarry.hooks._SessionStartContext._resolve_settings (~20);
+         _daemon_chunk_collections → _SessionStartContext._daemon_chunk_collections (5);
+         _session_coverage → _SessionStartContext._session_coverage (4);
+         quarry.hooks._sync_in_background → quarry.hooks.SyncLock.launch_background_sync (~24);
+         _is_sync_running/_sync_lockfile patches → removed, replaced by SyncLock(path=...) injection (6);
+         `from quarry.hooks import _as_dir` → HookPayload (TestAsDir, ~6 assertions).
+         After edits, run `make test` and treat any newly-erroring/behavior-changed
+         test as a misrouted patch, not a flake.
+      3. CWE-532 (verify — design says CaptureUrl.for_web_fetch already handles the
+         post-web-fetch URL path): confirm no hooks.py log/output/error site emits a
+         raw URL; if any does, redact via CaptureUrl (guard to real http/https).
+      4. Database facade; OO idiom (from __future__ import annotations, exact types,
+         Protocol at boundaries, frozen slotted value objects, __new__ not __init__
+         per PY-CC-1); NO fake-OO staticmethod-shell classes; NO suppressions to
+         pass checks.
+      5. Tests: new files get their own test files (tests/test_sync_lock.py,
+         tests/test_session_start_templates.py per PL-PL-3). EXACT assertions
+         (list/dict equality), NOT substring-in-URL (CodeQL). Any caplog assertion
+         raises the level + adds a positive presence check (no vacuous caplog).
+         `pytest --co -q` count strictly higher; coverage not decreased.
+
+    QUALITY GATE: `make check` passes before EVERY commit — lint, type, tests, and
+    the THREE merge-base ratchets (check-oo, check-coupling, check-suppressions).
+    The coupling ratchet WILL flag hooks.py efferent_coupling 6→8 — this is the
+    leader-authorized scoped relax (decomposition fan-out): apply it via the
+    audited `--relax` with the design's §f justification, and stage the coupling
+    baseline+audit. Do the SAME scoped relax for the design's disclosed oo
+    avg_complexity regression on hooks.py. After checks pass run make update-oo /
+    update-coupling and stage baselines. Do NOT hand-edit baselines; do NOT add
+    suppressions beyond what the design discloses — if something unexpected needs a
+    relax, STOP and report to the leader.
+
+    Commit incrementally — one commit per logical step, each make check green,
+    never >30 min uncommitted. Suggested order: (1) sync_lock.py + its test; (2)
+    session_start_templates.py + its test; (3) hooks.py rewrite (absorb helpers,
+    delete _as_str/_as_dir) + test patch-relocations; (4) baseline refresh.

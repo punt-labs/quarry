@@ -1,0 +1,508 @@
+results:
+    - mission: m-2026-09-18-002
+      round: 1
+      created_at: "2026-09-18T18:26:34Z"
+      author: rmh
+      verdict: pass
+      confidence: 0.86
+      files_changed:
+        - path: src/quarry/memory_types.py
+          added: 77
+          removed: 0
+        - path: src/quarry/ethos_tree.py
+          added: 131
+          removed: 0
+        - path: src/quarry/ethos_ext_block.py
+          added: 165
+          removed: 0
+        - path: src/quarry/ethos_ext_scan.py
+          added: 73
+          removed: 0
+        - path: src/quarry/subagent_report.py
+          added: 111
+          removed: 0
+        - path: src/quarry/subagent_capture.py
+          added: 84
+          removed: 0
+        - path: src/quarry/mcp_guard.py
+          added: 49
+          removed: 0
+        - path: src/quarry/mcp_missions.py
+          added: 65
+          removed: 0
+        - path: src/quarry/mission_round_parts.py
+          added: 108
+          removed: 0
+        - path: src/quarry/mission_records.py
+          added: 123
+          removed: 0
+        - path: src/quarry/mission_store.py
+          added: 142
+          removed: 0
+        - path: src/quarry/mission_sync_types.py
+          added: 52
+          removed: 0
+        - path: src/quarry/mission_memory.py
+          added: 226
+          removed: 0
+        - path: src/quarry/cli_missions.py
+          added: 77
+          removed: 0
+        - path: src/quarry/__main__.py
+          added: 10
+          removed: 37
+        - path: src/quarry/api/capture_ingest.py
+          added: 7
+          removed: 0
+        - path: src/quarry/cli_ingest.py
+          added: 52
+          removed: 47
+        - path: src/quarry/client/client.py
+          added: 28
+          removed: 10
+        - path: src/quarry/client/errors.py
+          added: 5
+          removed: 0
+        - path: src/quarry/daemon/routes/base.py
+          added: 9
+          removed: 19
+        - path: src/quarry/daemon/routes/captures.py
+          added: 3
+          removed: 2
+        - path: src/quarry/daemon/routes/ingestion.py
+          added: 8
+          removed: 15
+        - path: src/quarry/daemon_capture.py
+          added: 19
+          removed: 10
+        - path: src/quarry/data/repo-guide.md
+          added: 4
+          removed: 0
+        - path: src/quarry/doctor_ethos.py
+          added: 75
+          removed: 142
+        - path: src/quarry/doctor_memory.py
+          added: 9
+          removed: 14
+        - path: src/quarry/enable.py
+          added: 8
+          removed: 14
+        - path: src/quarry/enable_report.py
+          added: 22
+          removed: 14
+        - path: src/quarry/ethos_handle.py
+          added: 28
+          removed: 26
+        - path: src/quarry/ethos_memory.py
+          added: 68
+          removed: 60
+        - path: src/quarry/hooks.py
+          added: 5
+          removed: 13
+        - path: src/quarry/hooks_agent.py
+          added: 29
+          removed: 62
+        - path: src/quarry/ingestion/ingest_context.py
+          added: 4
+          removed: 4
+        - path: src/quarry/lesson.py
+          added: 22
+          removed: 1
+        - path: src/quarry/mcp_server.py
+          added: 46
+          removed: 52
+        - path: src/quarry/retrieval/fusion.py
+          added: 3
+          removed: 6
+        - path: src/quarry/session_transcript.py
+          added: 54
+          removed: 35
+        - path: src/quarry/transcript_reader.py
+          added: 68
+          removed: 26
+        - path: src/quarry/web_search_capture.py
+          added: 40
+          removed: 0
+        - path: plugin/commands/quarry.md
+          added: 2
+          removed: 1
+        - path: plugin/commands/quarry-dev.md
+          added: 2
+          removed: 1
+        - path: plugin/commands/remember.md
+          added: 2
+          removed: 0
+        - path: plugin/commands/remember-dev.md
+          added: 2
+          removed: 0
+        - path: plugin/skills/recall/SKILL.md
+          added: 8
+          removed: 0
+        - path: CHANGELOG.md
+          added: 56
+          removed: 0
+        - path: README.md
+          added: 7
+          removed: 2
+        - path: .oo-baseline.json
+          added: 368
+          removed: 186
+        - path: .oo-audit.jsonl
+          added: 28
+          removed: 0
+        - path: .oo-coupling-baseline.json
+          added: 138
+          removed: 33
+        - path: .oo-coupling-audit.jsonl
+          added: 23
+          removed: 0
+        - path: .suppression-baseline.json
+          added: 5
+          removed: 8
+        - path: .suppression-audit.jsonl
+          added: 3
+          removed: 0
+        - path: tests/conftest.py
+          added: 29
+          removed: 0
+        - path: tests/mission_fixtures.py
+          added: 104
+          removed: 0
+        - path: tests/test_memory_types.py
+          added: 78
+          removed: 0
+        - path: tests/test_ethos_tree.py
+          added: 181
+          removed: 0
+        - path: tests/test_ethos_ext_block.py
+          added: 134
+          removed: 0
+        - path: tests/test_ethos_ext_scan.py
+          added: 51
+          removed: 0
+        - path: tests/test_doctor_ethos.py
+          added: 300
+          removed: 0
+        - path: tests/test_doctor.py
+          added: 0
+          removed: 201
+        - path: tests/test_daemon_capture.py
+          added: 105
+          removed: 0
+        - path: tests/test_subagent_report.py
+          added: 117
+          removed: 0
+        - path: tests/test_subagent_capture.py
+          added: 159
+          removed: 0
+        - path: tests/test_mcp_guard.py
+          added: 48
+          removed: 0
+        - path: tests/test_mcp_missions.py
+          added: 80
+          removed: 0
+        - path: tests/test_mission_round_parts.py
+          added: 98
+          removed: 0
+        - path: tests/test_mission_records.py
+          added: 106
+          removed: 0
+        - path: tests/test_mission_store.py
+          added: 153
+          removed: 0
+        - path: tests/test_mission_sync_types.py
+          added: 49
+          removed: 0
+        - path: tests/test_mission_memory.py
+          added: 318
+          removed: 0
+        - path: tests/test_cli_missions.py
+          added: 112
+          removed: 0
+        - path: tests/test_agent_memory.py
+          added: 4
+          removed: 4
+        - path: tests/test_cli.py
+          added: 38
+          removed: 0
+        - path: tests/test_client.py
+          added: 30
+          removed: 1
+        - path: tests/test_client_errors.py
+          added: 12
+          removed: 0
+        - path: tests/test_doctor_memory.py
+          added: 13
+          removed: 7
+        - path: tests/test_enable.py
+          added: 32
+          removed: 1
+        - path: tests/test_enable_report.py
+          added: 38
+          removed: 13
+        - path: tests/test_ethos_handle.py
+          added: 86
+          removed: 9
+        - path: tests/test_ethos_memory.py
+          added: 119
+          removed: 15
+        - path: tests/test_hooks.py
+          added: 51
+          removed: 24
+        - path: tests/test_hooks_agent.py
+          added: 84
+          removed: 8
+        - path: tests/test_http_server.py
+          added: 114
+          removed: 0
+        - path: tests/test_lesson.py
+          added: 14
+          removed: 0
+        - path: tests/test_mcp_server.py
+          added: 46
+          removed: 1
+        - path: tests/test_post_web_search_e2e.py
+          added: 1
+          removed: 1
+        - path: tests/test_session_transcript.py
+          added: 59
+          removed: 8
+        - path: tests/test_transcript_reader.py
+          added: 86
+          removed: 0
+        - path: tests/test_web_search_capture.py
+          added: 44
+          removed: 0
+        - path: tests/fixtures/missions/m-2026-09-09-001/contract.yaml
+          added: 23
+          removed: 0
+        - path: tests/fixtures/missions/m-2026-09-09-001/results.yaml
+          added: 33
+          removed: 0
+        - path: tests/fixtures/missions/m-2026-09-09-001/reflections.yaml
+          added: 11
+          removed: 0
+        - path: tests/fixtures/missions/m-2026-09-02-003/contract.yaml
+          added: 21
+          removed: 0
+        - path: tests/fixtures/missions/m-2026-09-02-003/results.yaml
+          added: 26
+          removed: 0
+        - path: tests/fixtures/missions/m-2026-09-02-003/reflections.yaml
+          added: 11
+          removed: 0
+      evidence:
+        - name: 'Seven commits on feat/agent-memory-loop (424423d..6cecc61), one per logical step; every gate other than lint-docs run individually per commit: ruff check, ruff format --check, mypy src/ tests/, pyright src/ tests/, check-oo, check-coupling, check-suppressions, check-imports, check-openapi, full pytest'
+          status: pass
+        - name: 'Full suite at HEAD: 4027 passed, 3 skipped (ranx absent), 0 failed -- up from 3800 at the branch base; no test deleted, TestConfigureEthosExt moved from test_doctor.py to test_doctor_ethos.py and extended'
+          status: pass
+        - name: 'Three merge-base ratchets PASS at HEAD (check-oo: improvements + relaxes, no regressions; check-coupling: no regressions; check-suppressions: 219 -> 209, minus 10)'
+          status: pass
+        - name: 'f.3 parity tests present and green: test_cli_and_mcp_produce_identical_requests (tests/test_mission_memory.py), test_memory_type_rejection_identical_on_three_routes and test_capture_summary_persists_per_chunk (tests/test_http_server.py, the latter through the in-process daemon into LanceDB), test_mission_name_collision_is_error_not_overwrite'
+          status: pass
+        - name: Zero suppressions added; 10 retired (BLE001 in doctor_ethos, PLC0415 in enable, the three PLC0415 pairs in the deleted quarry-hooks sub-app, and the test type-ignores I removed rather than kept)
+          status: pass
+        - name: 'quarry->ethos one-way dependency held: no ethos import or subprocess anywhere in src/quarry; EthosTree reads .punt-labs/ethos.yaml, .punt-labs/ethos/config.yaml, identities/ and missions/ from disk only; make check-imports (import-linter) KEPT both contracts'
+          status: pass
+        - name: 'make check as a whole FAILS at lint-docs on docs/design/agent-memory-loop.md (12 markdownlint findings: MD040 at 423/516/551/973/1010, MD038+MD056 at 614-615, MD032 at 810) -- leader-authored, outside my write set, not fixable by me; every other target in the chain passes'
+          status: fail
+      open_questions:
+        - 'lint-docs: docs/design/agent-memory-loop.md needs the 12 markdownlint fixes listed in evidence before `make check` (and CI) can pass end-to-end on this branch; the leader authors docs/design/.'
+        - 'Relax ledger for ratification (33 audit entries across the two ratchets, every one justified inline as design-cited or re-derived): OO -- cli_ingest module_size 168->170; lesson 72->90 (R6); enable_report 106->113; ethos_memory 93->102; api/capture_ingest 24->29; client/client.py module_size 267->282 + avg_params/avg_complexity (R4, max_complexity 8->5 offsets); client/errors 105->109 (R5); daemon/routes/captures 151->152; daemon_capture 86->94 + avg_params (R3); ethos_handle 60->61 + avg_params (D2); hooks_agent avg_params/avg_complexity (PY-OO-7 move, module_size 272->243); session_transcript 142->156 + classes_per_module 2->3 (R1); transcript_reader 147->180 (R2); web_search_capture 145->179 (receiving side of the PY-OO-7 move); __main__ avg_params/avg_complexity (hooks sub-app deletion, module_size 302->283) and module_size 281->283 (missions wiring); mcp_server avg_params/avg_complexity (guard extraction, module_size 481->477) and 475->477 (twelfth tool registration); mission_round_parts draft entry 2->3 classes. Coupling -- cli_ingest 1->2 (C2); fusion 2->3 (C4); doctor_memory 3->4 (C5); ethos_handle 0->1 (C3); doctor_ethos 1->5; enable 1->2; ethos_memory 1->3 (C7); daemon/routes/captures 6->7 (design said ''unchanged'', it had no quarry.api import); session_transcript efferent 1->2 (C6) + public_names 3->4; transcript_reader LCOM 0.5->0.6 (single read seam, threshold 0.8); web_search_capture public_names 1->2 (module logger); __main__ 12->13 and mcp_server 6->7 (back to their merge-base values); mission_round_parts public_names draft 2->3.'
+        - 'Design-vs-code deltas the leader should carry into DESIGN.md/the design doc: (1) EthosConfig.subagent_handle_at is the D2 method name (design said handle_for_subagent); (2) TranscriptSource lives in session_transcript.py, not a types module, to hold hooks_agent at coupling 7; (3) the mission records split into mission_records.py (contract, round) + mission_round_parts.py (result, reflection, RoundEntry) and the sync''s value types into mission_sync_types.py (SyncOptions, MissionSyncOutcome) to stay under 3 classes per module; (4) MissionMemorySync.for_repo(cwd, client, SyncOptions) is the one entry both surfaces call; (5) mission_store.MissionStore.for_repo returns None for a repo with no sidecar (logged at INFO) rather than raising; (6) the identity check compares the stored page-1 first line after lstrip/strip -- verified against the in-process daemon (test_header_read_back_from_a_real_daemon_matches).'
+        - 'Test side effect fixed at the root, please note for other worktrees: `quarry enable <tmp project>` tests walked up out of tmp_path into this repo and rewrote the eight vendored .punt-labs/ethos/identities/*.ext/quarry.yaml files. I restored them with a scoped `git restore -- .punt-labs/ethos/identities` (they are regenerable via `quarry enable .`) and stamped a `.git` marker on the pytest tmp base in conftest.pytest_configure plus an `unpinned_root` fixture so EthosTree''s ancestor walk stops at the repository boundary; HEAD''s suite leaves the vendored files byte-identical.'
+        - '`make update-oo`/`update-coupling` scope to tracked files: a new module must be `git add`ed before the update or it is silently left out of the in-tree baseline. Commit 3deaa3a (Loop 3) therefore shipped without subagent_capture/subagent_report in .oo-baseline.json; 822743b adds them. The merge-base check in CI is unaffected (it scores the PR head), but a `HEAD~1` tripwire on that one commit would report ''touched file not in baseline''.'
+        - 'Demo gate not run by me: I did not build/install the wheel or restart the operator''s daemon (leader-owned). The real entry points are `quarry missions sync --dry-run` in this checkout (expected: ''would file N'' lines for every closed mission under .punt-labs/ethos/missions/, errors 0), then without --dry-run, then again (expected: all skipped), and a SubagentStop from a vendored identity (expected: two rows -- session capture + subagent-<id8>-report in memory-<handle> -- and a `capture:distilled` breadcrumb in quarry.log).'
+      prose: |
+        Re-grounded write-set delta (design written against a0a4ac4; branch base b0684cd
+        includes #512 and #518):
+
+        - DROPPED: hooks_compact.py CREATE and its relax -- hooks.py is 409 lines after
+          #518, under the cap, so the extraction does not earn its keep; hooks.py instead
+          takes TranscriptSource + SessionTranscriptCapture.for_session and drops its
+          EthosConfig import (coupling 8 -> 7). `_as_str/_as_dir` deletion was already
+          done by #518.
+        - KEPT: mcp_server.py extraction (mcp_guard.py + mcp_missions.py; the logging
+          call moved to __main__.mcp(); the __main__ block and the hidden `quarry hooks`
+          sub-app deleted).
+        - CORRECTED: the scrub choke point citation is daemon/ingest_jobs.py
+          ScrubbedIngestJob -> ingestion/web_ingest.py WebIngest._scrub_metadata (not
+          pipeline.py); daemon/routes/captures.py had no quarry.api import so the
+          SESSION_ID_PREFIX_LEN import is +1 coupling (relaxed); several "+/-0 with
+          unchanged OO" projections were wrong -- any net +lines regresses module_size,
+          hence the re-derived relaxes in the ledger.
+        - ADDED beyond the design's file list, to stay under the 3-classes-per-module
+          and PY-OO-7 rules: mission_round_parts.py, mission_sync_types.py,
+          ethos_ext_scan.py (split out of doctor_ethos), and RoundEntry/ToolGuard
+          namespace classes; TranscriptSource stays in session_transcript.py.
+
+        What landed, by commit:
+
+        1. 424423d D1 -- one MemoryType StrEnum; 400 with an identical body on
+           remember/ingest/capture for an unknown memory_type; lesson reserved;
+           DECAYABLE_MEMORY_TYPES shared by fusion and doctor_memory; LessonComposer
+           owns MAX_CHARS/check_length.
+        2. 525a4ed -- EthosTree, the read-only sidecar locator (pins ethos.yaml-first,
+           vendored/global identities, missions dir, identity_exists), bounded at the
+           repo's .git and never reading the operator's home; EthosConfig.agent_handle_at
+           walks its pin_files().
+        3. cb38f5f D3 -- memory guide v2 (SessionContextBlock: ABSENT/STALE/CURRENT/
+           CUSTOM), refreshed for the vendored tree on `quarry enable` (reported
+           "commit via PR") and the global tree on install; EnableResult carries an
+           EthosMemoryResult; plugin/guide text carries the five moments.
+        4. 3deaa3a D2 -- SubagentStop files the raw transcript (now with a summary)
+           and, iff agent_type names a vendored/global identity, the final assistant
+           turn as subagent-<id8>-report (observation) in memory-<handle> through
+           DaemonCaptureSender.send_remember with the 5 s cap; general-purpose is
+           unattributed, never the leader's pin. TranscriptReader gets one _records()
+           seam and last_assistant_text(); client.remember(timeout=); await_task's
+           complexity 8 -> 5; HttpError.is_conflict; SESSION_ID_PREFIX_LEN shared by
+           the capture name and the report name. PY-OO-7 paydown: the web-search log
+           helpers moved onto WebSearchPayload.
+        5. 822743b -- ToolGuard extraction; quarry mcp owns logging; hooks sub-app
+           deleted (TestHookCLI -> TestHookEntryDispatch on _hook_entry.main); the
+           remember docstring carries the five moments + attribution sentence.
+        6. 45eac67 Loop 2 -- quarry missions sync / missions_sync / `/quarry missions
+           sync`: MissionStore reads the trio per directory (errors collected, exit 1),
+           MissionMemoryComposer renders Appendix B (reflectionless closed round,
+           resultless round, empty round skipped at INFO), MissionMemorySync files /
+           skips / refuses on collision / --force on a matching key / --dry-run;
+           the header identity check is verified against the in-process daemon.
+        7. 6cecc61 -- CHANGELOG (Added x4, Changed x3) and README.
+
+        Every commit passed every gate in the make check chain except lint-docs, which
+        fails on the leader-authored design doc (details in evidence/open_questions);
+        I ran the remaining targets individually for each commit. Hermetic per DES-047:
+        HOME-redirected, no ONNX, and -- new -- no ancestor walk escapes the pytest tmp
+        base (the `.git` marker + unpinned_root), so no test can touch this repo's
+        vendored ethos tree again.
+    - mission: m-2026-09-18-002
+      round: 2
+      created_at: "2026-09-18T20:42:02Z"
+      author: rmh
+      verdict: pass
+      confidence: 0.9
+      files_changed:
+        - path: src/quarry/mission_memory.py
+          added: 51
+          removed: 34
+        - path: src/quarry/mission_store.py
+          added: 20
+          removed: 11
+        - path: src/quarry/mission_sync_types.py
+          added: 45
+          removed: 1
+        - path: src/quarry/session_transcript.py
+          added: 19
+          removed: 9
+        - path: src/quarry/subagent_capture.py
+          added: 5
+          removed: 3
+        - path: src/quarry/transcript_reader.py
+          added: 22
+          removed: 93
+        - path: src/quarry/transcript_turns.py
+          added: 102
+          removed: 0
+        - path: tests/test_cli_missions.py
+          added: 10
+          removed: 0
+        - path: tests/test_mcp_missions.py
+          added: 12
+          removed: 0
+        - path: tests/test_mission_memory.py
+          added: 105
+          removed: 7
+        - path: tests/test_mission_store.py
+          added: 6
+          removed: 2
+        - path: tests/test_mission_sync_types.py
+          added: 24
+          removed: 1
+        - path: tests/test_session_transcript.py
+          added: 18
+          removed: 10
+        - path: tests/test_subagent_capture.py
+          added: 25
+          removed: 0
+        - path: tests/test_transcript_reader.py
+          added: 8
+          removed: 95
+        - path: tests/test_transcript_turns.py
+          added: 116
+          removed: 0
+        - path: CHANGELOG.md
+          added: 10
+          removed: 6
+        - path: .oo-baseline.json
+          added: 26
+          removed: 13
+        - path: .oo-audit.jsonl
+          added: 9
+          removed: 0
+        - path: .oo-coupling-baseline.json
+          added: 14
+          removed: 7
+        - path: .oo-coupling-audit.jsonl
+          added: 5
+          removed: 0
+      evidence:
+        - name: Four commits on feat/agent-memory-loop after b348137 (a5db3fd fix 1, 11a8b87 fix 2, fae6f93 gap 3 + TurnText split, then the CHANGELOG); `make check` green end-to-end on each of the three code commits -- lint-docs now passes too (the leader fixed the design doc), ruff, mypy, pyright, pytest 4032 / 4035 / 4040 passed (3 skipped, ranx), check-oo PASS, check-coupling PASS, check-suppressions 219 -> 211 (unchanged this round), import-linter 2 kept, openapi check clean
+          status: pass
+        - name: 'DEFECT 1 fixed (bug class 2): MissionMemorySync.run() wraps the existence check AND the remember in one QuarryError boundary per round; a failure is one error line (''<name>: daemon returned HTTP 503: queue full'', or the connection message) and the run continues. The design''s named f.1 test is tests/test_mission_memory.py::TestRun::test_connection_error_on_remember_is_recorded_and_the_run_continues; the evaluator''s repro is the regression test test_http_failure_on_a_later_remember_keeps_the_earlier_tally (first round stays in `filed`); test_daemon_down_on_the_existence_check_is_one_error_per_round covers the show path. gvr''s .tmp/repro_remember_abort.py now fails at ''DID NOT RAISE HttpError''. SyncTally (mission_sync_types.py) is the Builder that holds the dispositions so no path can drop them; TestSyncTally pins arrival order'
+          status: pass
+        - name: 'DEFECT 2 fixed: MissionStore.scan(''<id>'') for a directory that does not exist returns one error ''mission <id> not found under <missions_dir>''; test_unknown_mission_filter_scans_nothing is flipped to test_unknown_mission_filter_is_one_error. End to end: tests/test_cli_missions.py::TestSync::test_unknown_mission_id_exits_one (real store, exit 1, message in output) and tests/test_mcp_missions.py::TestOptions::test_unknown_mission_id_is_reported. Live with the worktree''s binary from the main checkout (real missions tree): ''would file 0, skipped 0, errors 1 / error: mission no-such-mission not found under .../.punt-labs/ethos/missions'', exit 1; the plain --dry-run lists 16 frozen rounds (gvr''s 15 plus this mission''s own r1, frozen when round 2 opened)'
+          status: pass
+        - name: 'DEFECT 2, second branch: a checkout with NO missions tree at all short-circuited in MissionMemorySync.for_repo before the store could speak, so an explicit --mission there was still ''filed 0'', exit 0 (reproduced live from the worktree, which has no .punt-labs/ethos/missions/). for_repo now records ''mission <id> not found: no .punt-labs/ethos/missions/ above <cwd>'' (test_for_repo_without_a_tree_but_a_mission_id_is_an_error); a repo with no tree and no id stays an empty sync, as before. Live from the worktree: errors 1, exit 1'
+          status: pass
+        - name: 'GAP 3 (optional) done: one SubagentStop now parses the JSONL once. TranscriptReader reads and parses at construction (tests/test_transcript_reader.py::TestReadOnce -- the file is deleted after construction and both extractions still answer); SessionTranscriptCapture takes its reader in __new__ (for_session builds it; _archive drops its parameter); SubagentCapture builds exactly one reader for the report and the raw row (tests/test_subagent_capture.py::TestSingleParse::test_one_reader_serves_both_rows). Residual: SessionArtifacts.from_text still runs once per consumer (regex over the text, not a re-parse) -- left, cheap'
+          status: pass
+        - name: 'OO paydown riding along: the record-to-text extraction (message_text, turn_text, _role, _content_texts, _tool_result_text, _block_text) moved out of the file-I/O reader into transcript_turns.TurnText, a stateless namespace with its own tests (test_transcript_turns.py, +2 edge cases). transcript_reader.py: module_size 147 -> 117 vs merge-base (the round-1 R2 relax, +33, is retired -- now -30), max_complexity 7 -> 6, max_lcom 0.5 -> 0.333'
+          status: pass
+        - name: 'Ledger for this round (every entry --relax with its justification in .oo-audit.jsonl / .oo-coupling-audit.jsonl, flagged ''for leader ratification''): OO -- mission_memory module_size 196->202->210 + avg_params 1.82->1.85 (fix 1 try/except + _sync_round/_describe; fix 2 no-tree branch) offset by max_complexity 8->6; mission_sync_types 41->74 + classes 2->3 + avg_params 0->0.62 (SyncTally) with avg_complexity 2.0->1.38 improved; mission_store 116->124 (the not-found branch + _scan split); session_transcript 156->165 (the injected reader); subagent_capture 70->72 (one reader + the docstring sentence); transcript_reader avg_complexity 3.92->4.00 (averages paradox of moving trivial helpers out) with module_size 180->117 and max_complexity 7->6 improved. Coupling -- transcript_reader efferent 0->1 (the TurnText import) with LCOM 0.5->0.333 improved; mission_memory LCOM 0.0->0.167 and mission_sync_types public_names 2->3 (both bring the in-tree draft entries up to their step-1 scores; the coupling tool has no check-time integrity lock so those two committed behind). Every relaxed file except session_transcript and transcript_reader is NEW vs the merge-base b0684cd, so the CI merge-base gate is unaffected by them; no comment was edited to move any number'
+          status: pass
+        - name: 'Everything gvr accepted is intact: no change to memory_types, routes, ethos_tree/handle/memory, mcp_guard/mcp_missions, the composer, the CLI/MCP wiring, DESIGN.md, docs/WORKFLOW.md, docs/design/. The f.3 parity test (CLI == MCP request sequence) still passes on the new run() path'
+          status: pass
+      open_questions:
+        - Ratify the round-2 relax ledger above (7 OO + 3 coupling entries). The only two on files that exist at the merge-base are session_transcript module_size 142->165 (was 156 after round 1; +9 is the reader slot/param and for_session) and transcript_reader efferent 0->1 / avg_complexity 4.75->4.00-still-IMPROVED; transcript_reader's round-1 module_size relax is retired.
+        - 'Design note for DES-055 (leader-owned): the document name uses the contract''s `repo:` basename, so a mission whose contract records a worktree path files as `mission-agent-memory-loop-<id>-r<n>` (seen live: this mission''s own round 1). Faithful to c.1, but the discriminator is ''where the contract says the checkout is'', not ''the project''; worth one sentence.'
+        - 'gvr: the second branch of defect 2 (no missions tree + explicit --mission -> error) goes one step past your stated fix; I read it as the same silence and made both branches speak. Confirm that matches intent.'
+        - 'Follow-on, out of round-2 scope: artifacts.py still exposes alias shims (`extract_artifacts = SessionArtifacts.from_text`, `format_artifacts_header`, `format_artifacts_frontmatter`) that session_transcript imports lazily; PL-PP-1 says call the class API and delete the aliases. Hoisting the import costs session_transcript one efferent point, so it wants its own small step.'
+        - 'Demo gate (leader-owned): build + install the wheel, restart the daemon, then (a) `quarry missions sync --mission no-such-mission --dry-run` -> ''errors 1'', the not-found line, exit 1; (b) stop the daemon and run `quarry missions sync --dry-run` -> expected: one ''Cannot connect'' error line per frozen round, exit 1, no traceback (before this round it raised); (c) `quarry missions sync --dry-run` with the daemon up -> 16 ''would file'' lines, errors 0.'
+      prose: |
+        Round 2 carries gvr's two MUST-FIX items, the optional single-parse
+        simplification, and the OO paydown the ratchet asked for on the way.
+
+        Fix 1 (class 2, mission_memory.py). run() drove each round through one
+        try/except QuarryError -- the base class, so HttpError (a 503) and
+        QuarryConnectionError both land -- around BOTH the existence check and the
+        remember. A failure is one error line for that round and the loop
+        continues; the rounds already filed stay in the tally and the CLI's exit 1
+        names the ones that did not. The dispositions live in SyncTally, a Builder
+        beside MissionSyncOutcome, so there is no list a `continue` can lose. The
+        design's named f.1 test, the evaluator's repro as a regression test, and a
+        daemon-down-on-show test are in; the repro script now fails at DID NOT
+        RAISE.
+
+        Fix 2 (mission_store.py + mission_memory.py). scan('<id>') for a directory
+        that is not there is one error line, so the CLI exits 1 and the MCP string
+        says so; the pinning test is flipped and CLI + MCP end-to-end tests are
+        added. Driving the real entry point from the worktree showed the same
+        silence on a second branch -- no missions tree at all -- because for_repo
+        returned an empty outcome before the store ran; an explicit id there is now
+        an error too. Verified live from both the main checkout (real tree) and
+        the worktree (no tree).
+
+        Gap 3 (transcript_reader.py, session_transcript.py, subagent_capture.py).
+        TranscriptReader parses at construction; the capture takes its reader
+        explicitly; SubagentCapture builds one reader for both rows. Adding that
+        to a file already carrying a +33 relax was the moment to split it: the
+        record-to-text extraction is now transcript_turns.TurnText, and
+        transcript_reader.py is 30 lines UNDER its merge-base size with a lower
+        max_complexity and LCOM. The regex artifact scan still runs per consumer;
+        the JSON parse -- the cost gvr measured -- is 1x.
+
+        Every commit passed the full `make check` chain, including lint-docs now
+        that the design doc is fixed. Test count 4027 -> 4040. Ten relax entries
+        are audited with justifications and listed above for ratification; none
+        moves a comment, and the round-1 transcript_reader relax is retired.

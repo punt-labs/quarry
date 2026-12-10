@@ -1,0 +1,136 @@
+mission_id: m-2026-09-19-002
+status: closed
+type: implement
+created_at: "2026-09-19T16:13:39Z"
+updated_at: "2026-09-19T17:07:40Z"
+closed_at: "2026-09-19T17:07:40Z"
+repo: /home/jfreeman/Coding/punt-labs/quarry/.claude/worktrees/agent-memory-loop
+leader: claude
+worker: rmh
+evaluator:
+    handle: gvr
+    pinned_at: "2026-09-19T16:13:39Z"
+    hash: b7a6195a8b089b7031d604494a7fc3e7312277b4ae7444d3ac6778a836b38119
+inputs:
+    files:
+        - docs/design/agent-memory-loop.md
+        - DESIGN.md
+        - README.md
+        - CHANGELOG.md
+        - plugin/hooks/hooks.json
+        - src/quarry/mcp_server.py
+        - src/quarry/mcp_missions.py
+        - src/quarry/memory_types.py
+        - src/quarry/ethos_tree.py
+        - src/quarry/cli_missions.py
+        - src/quarry/ingestion/format_strategies.py
+write_set:
+    - docs/architecture.tex
+    - prfaq.tex
+    - docs/smoke-test.md
+    - docs/claude-code-quarry.tex
+    - docs/improving-agent-memory.md
+    - docs/README.md
+    - AGENTS.md
+    - CONTRIBUTING.md
+success_criteria:
+    - All eight docs are updated for DES-055 AND their pre-existing staleness, every figure verified against current code (no restated wrong counts); architecture.tex gets the FULL refresh incl. the test-tier list and http_server→api/daemon references, not just the DES-055 lines.
+    - The .tex files still build (LaTeX compile / z-spec fuzz where applicable) and all .md files pass markdownlint; `make check` is green.
+    - AGENTS.md tools/slash/hooks tables and prfaq.tex tool/hook counts match README.md and the actual hooks.json / mcp_server.py + mcp_missions.py; smoke-test.md gains the three DES-055 checks with consistent totals; docs/README.md indexes the design doc; CONTRIBUTING.md points at format_strategies.py.
+    - Evaluator gvr confirms every changed figure is accurate against current code and no code/tests were modified.
+budget:
+    rounds: 3
+    reflection_after_each: false
+current_round: 2
+context: |
+    DOCUMENTATION REFRESH for the shipped agent-memory-loop feature (DES-055, bead
+    quarry-fbj9) plus pre-existing staleness in the same files. This is a docs-only
+    mission — do NOT touch production code or tests. Verify EVERY factual figure
+    (module names, line counts, tool counts, test counts, hook wiring, extension
+    frozenset location) against the CURRENT code before writing it; a docs refresh
+    that restates a wrong number has failed. Cite the source you checked.
+
+    The authoritative reference for what shipped is docs/design/agent-memory-loop.md
+    and DESIGN.md DES-055. README.md, CHANGELOG.md, DESIGN.md, docs/WORKFLOW.md, and
+    CLAUDE.md are ALREADY CORRECT — do not touch them; use README.md's hooks/tools
+    tables as the known-good pattern to copy.
+
+    GROUND TRUTH: memory_type is a closed server-validated vocabulary
+    (fact/observation/opinion/procedure; lesson reserved for `learn`; unknown → 400)
+    via src/quarry/memory_types.py. `quarry missions sync` is a new verb (CLI +
+    MCP `missions_sync` + slash `/quarry missions sync`; HTTP is /remember) filing
+    ethos mission evaluator feedback per frozen round into memory-<worker>.
+    SubagentStop now distills a subagent's final report into memory-<handle> (+ raw
+    transcript capture). ethos handle resolution reads .punt-labs/ethos.yaml first
+    (legacy .punt-labs/ethos/config.yaml fallback). Decompositions already merged:
+    hooks.py ~471, ingestion/pipeline.py ~138, mcp_server.py ~547; http_server.py is
+    RETIRED (now src/quarry/api/ + src/quarry/daemon/routes/). MCP tool count is 12
+    (was 11). Hooks quarry registers: SessionStart, PostToolUse(WebFetch/WebSearch/
+    Read/quarry-tools), PreCompact, SessionEnd, SubagentStop. Test suite ~4040.
+
+    PER-FILE EDITS (grounded in an audit; re-verify each against code):
+
+    1. AGENTS.md (HIGH): MCP-tools table (~24-35) — add `learn` and `missions_sync`
+       (twelfth tool). memory_type prose (~25,30) — note closed vocabulary + lesson
+       reservation + 400. Slash table (~49-55) — add `/learn` and `/quarry missions
+       sync`. Hooks table (~61-66) — add PostToolUse(WebSearch), PostToolUse(Read),
+       SessionEnd, SubagentStop (copy README.md:236-242). Library sample (~110-111) —
+       fix dead imports: pipeline is quarry.ingestion.pipeline; database.py/search.py
+       are retired (use the current library API — check src/quarry/__init__ or
+       README).
+
+    2. docs/architecture.tex (HIGH) — FULL REFRESH, not just DES-055 lines:
+       - Plugin/Hook table (~1526-1546): add SubagentStop, SessionEnd,
+         PostToolUse(WebSearch), PostToolUse(Read); add a "Subagent Stop Capture"
+         subsection (archive + memory-<handle> report distillation), mirroring the
+         existing Web Fetch / Pre-Compact subsections.
+       - Formal Model enumeration (~1687-1704): add the missing hook coverage.
+       - "eleven tool bodies" (~581, ~738): → twelve; note mcp_missions.py sibling.
+       - Surfaces table Hooks row (~593-596): extend with the new events.
+       - Schema memory_type (~1135): add `lesson`; note closed-vocabulary server-side
+         validation (memory_types.py, 400 on unknown).
+       - Identity tagging (~1144-1145): .punt-labs/ethos.yaml first (legacy fallback).
+       - CLI Commands table (~1589-1620): add `quarry missions sync` and `quarry learn`.
+       - Test count (~1642): "Roughly 1,500 tests" → current (~4040; verify with a
+         real count). Prune/refresh the Tier 1/2/3 file lists (~1655-1673) that
+         reference retired http_server.py etc. — this is the pre-existing refresh the
+         operator explicitly asked to include; make the whole section match the
+         current api/+daemon/ + retrieval/ + db/ decomposition.
+       - Sweep the whole file for any remaining `http_server.py`, stale module names,
+         or pre-decomposition figures and fix them.
+       - The file MUST still compile (run the repo's LaTeX build target, e.g.
+         `make docs` or pdflatex, and confirm no new errors).
+
+    3. prfaq.tex: "11 tools" (~642, ~868) → 12; "three hooks" (~644-647, ~873) → the
+       six registrations; Agent-memory bullet (~877) — add lesson + validation + the
+       write loop (missions sync + SubagentStop distillation), or add a Core-Shipped
+       feature-appendix entry "Agent memory write loop (DES-055)"; optional one-line
+       note at the capture-noise risk FAQ (~792-800) that structured filing +
+       memory_type validation is now shipped mitigation. Confirm the file compiles.
+
+    4. docs/smoke-test.md: add checks for (a) `quarry missions sync --dry-run`,
+       (b) an invalid --memory-type rejected with a 400/non-zero exit, (c) a live
+       SubagentStop distillation observed via `quarry find`/`list` in memory-<handle>.
+       Update the Report Format totals and any check-count figures consistently.
+
+    5. docs/claude-code-quarry.tex (Z spec): SessionEnd is NOW wired (plugin/hooks/
+       hooks.json) — remove the "not yet wired" footnote (~954,964) and the "Not Yet
+       Built" EndSession rows (~1007, ~1027-1040); add SubagentStop (and WebSearch/
+       Read) as built. Must still fuzz/type-check if the z-spec suite covers it.
+
+    6. docs/improving-agent-memory.md: top blockquote — note DES-055 shipped the
+       actual write loop (missions sync + SubagentStop distillation + validated
+       memory_type) and point to docs/design/agent-memory-loop.md; mark the
+       speculative "Agent-Generated Memories" section (~189-207) as superseded/not
+       what shipped; add `lesson` + validation to the memory-type list (~58).
+
+    7. docs/README.md: index docs/design/agent-memory-loop.md; keep the smoke-test
+       count line consistent with edit 4.
+
+    8. CONTRIBUTING.md (~52): SUPPORTED_EXTENSIONS now lives in
+       ingestion/format_strategies.py (re-exported from pipeline.py) — fix the pointer.
+
+    COMMIT DISCIPLINE: commit one logical group at a time (e.g. per file or per
+    closely-related pair); each commit passes `make check` (markdownlint on .md; and
+    the LaTeX/z-spec build targets for the .tex files). No production code or test
+    changes. Do not accumulate more than ~30 minutes uncommitted.

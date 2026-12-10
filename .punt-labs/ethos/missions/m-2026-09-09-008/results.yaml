@@ -1,0 +1,99 @@
+results:
+    - mission: m-2026-09-09-008
+      round: 1
+      created_at: "2026-09-09T06:53:52Z"
+      author: rmh
+      verdict: escalate
+      confidence: 0.95
+      files_changed:
+        - path: src/quarry/ingestion/ingest_context.py
+          added: 62
+          removed: 0
+        - path: src/quarry/ingestion/extracted_document.py
+          added: 36
+          removed: 0
+        - path: src/quarry/ingestion/format_strategies.py
+          added: 173
+          removed: 0
+        - path: tests/test_ingest_context.py
+          added: 68
+          removed: 0
+        - path: tests/test_format_strategies.py
+          added: 206
+          removed: 0
+      evidence:
+        - name: make check on the committed leaf-module slice (ingest_context, extracted_document, format_strategies)
+          status: pass
+        - name: uv run python tools/oo_score.py src/quarry/ --check, staging chunk_store_funnel.py + web_ingest.py + sitemap_ingest.py
+          status: fail
+      open_questions:
+        - 'check-oo''s absolute-threshold path for brand-new files (FileReview._review_new in tools/oo_ratchet/compare.py) has no waiver mechanism: --relax refuses files with no prior baseline entry ("use --update or --reconcile to add a new file"), and --update/--reconcile write the entry without checking absolute thresholds but do NOT change what `check` compares against, because `check` always reads the MERGE-BASE''s committed .oo-baseline.json via `git show <base>:...` (tools/oo_ratchet/ratchet.py Ratchet.check), never the in-tree file. A brand-new file with zero prior baseline entry is therefore held to method_ratio>=0.8, avg_params<=4, class_to_func_ratio>=0.5 unconditionally, with no scoped-rebaseline path available before merge.'
+        - DES-036 requires _chunk_embed_store to move VERBATIM into its own module (same 12-parameter positional+keyword signature, pinned by dozens of existing test mock-patch call sites and by ingest_document/ingest_content/ingest_url's real call sites). A 12-parameter free function alone in a new file cannot satisfy avg_params<=4 no matter how it is wrapped in a class (wrapping in a single-method class fixes method_ratio and class_to_func_ratio to 1.0, confirmed empirically, but avg_params is a per-parameter-count metric independent of function-vs-method status, and reducing the params means abandoning the pinned signature — the design's own §b explicitly rejected bundling these into an IngestContext object because '_chunk_embed_store is never called with the context object's exact field set' and doing so 'would touch ~10 test call sites for a purely cosmetic gain').
+        - 'The same conflict recurs on web_ingest.py (ingest_content: 10 params; ingest_url: 13 params) and sitemap_ingest.py (_bulk_ingest_entries: 15 params, pinned per design; ingest_sitemap: 13; ingest_auto: 10) — all three brand-new files fail method_ratio, avg_params, and class_to_func_ratio identically when scored with `uv run python tools/oo_score.py src/quarry/ --check` (staged but uncommitted; exact numbers in the mission''s chat transcript). format_strategies.py and bulk_ingest.py do NOT have this problem — bulk_ingest.py''s SafeEntrySelector/BulkIngestRunner classes score cleanly, proving the pattern works when the pinned signature threading is genuinely reducible to <=4-param methods. It only fails for chunk_store_funnel.py/web_ingest.py/sitemap_ingest.py because THEIR pinned functions are the load-bearing 10-15-parameter shapes the design explicitly declined to restructure.'
+        - Design §f's own text ('No suppression is added anywhere in this design... none require a scoped rebaseline') is incorrect for these three files specifically — it reasoned about the ratchet as if it always compares against a file's own PRIOR baseline (true for MODIFY-type files like pipeline.py, which is unaffected and passes), but these three files are CREATE-type with zero prior baseline, which check-oo scores against absolute thresholds unconditionally, per tools/oo_ratchet/compare.py FileReview._review_new — this is a mechanical fact about the tool the design review did not verify empirically.
+        - 'Decision needed: (a) grant a one-time pre-authorized suppression/relax path for these three specific files'' method_ratio/avg_params/class_to_func_ratio (analogous to the PLR6301 Null Object exception CLAUDE.md already enumerates), citing this finding; or (b) rule that DES-036''s ''own dedicated module'' requirement is satisfied by a narrower split that keeps these pinned-signature functions inside an ALREADY-BASELINED file (e.g. leave _chunk_embed_store/ingest_content/ingest_url/ingest_sitemap/ingest_auto/_bulk_ingest_entries in the shrunk pipeline.py itself, which is tracked and passes on relative comparison, forgoing the ''one grep, one file'' DES-036 packaging benefit); or (c) accept restructuring these functions'' signatures into <=4-param objects, which requires touching ~30+ existing test mock-patch call sites across test_pipeline.py, test_http_server.py, test_sitemap.py, test_agent_memory.py, test_url_ingestion.py, backfill.py, and daemon/ingest_jobs.py, a materially larger and riskier change than either the design or this mission''s contract anticipated; or (d) rule that a leader-run `make update-oo && merge` sequence establishing these three files'' baseline entries on `main` FIRST (in a docs/scaffolding-only preliminary PR) is acceptable, so this mission''s real PR then compares against a base that already has entries and only needs to hold steady, not clear an absolute-threshold gate cold.'
+      prose: |
+        Completed and committed the clean, check-green third of the design: ingest_context.py
+        (Progress/IngestContext), extracted_document.py (ExtractedDocument/FormatStrategy,
+        split out of format_strategies.py per PY-IC-9 to clear classes_per_module<=3 — a
+        metric the design's §b/§c file layout did not anticipate exceeding), and
+        format_strategies.py (PdfFormatStrategy/ImageFormatStrategy/TextLikeStrategy/
+        resolve_strategy/SUPPORTED_EXTENSIONS), plus test_ingest_context.py and
+        test_format_strategies.py (14 new tests, all passing). make check is green on
+        this slice; .oo-baseline.json and .oo-coupling-baseline.json are updated and
+        committed alongside it (commit e6f5f13).
+
+        Drafted, but held back UNCOMMITTED in the working tree, the remaining three
+        CREATE-type modules the design specifies: chunk_store_funnel.py (_chunk_embed_store
+        moved verbatim, confirmed byte-identical signature and body — DES-036's single
+        convergence point), web_ingest.py (ingest_content/ingest_url/_extract_inline_pages/
+        _scrub_metadata, moved verbatim), sitemap_ingest.py (ingest_sitemap/ingest_auto/
+        _bulk_ingest_entries, rewired to bulk_ingest.py's two classes per §c), and
+        bulk_ingest.py (SafeEntrySelector/BulkIngestRunner — this one DOES score cleanly).
+        tests/test_chunk_store_funnel.py (7 tests, all passing against the drafted module)
+        is also present uncommitted.
+
+        I did not proceed to rewrite pipeline.py, rewire __init__.py/backfill.py/
+        daemon/ingest_jobs.py, or touch the ~30 test patch-target relocations, because
+        doing so commits the codebase to a state where three files cannot pass
+        check-oo under any combination of --update/--relax/--rebaseline available in
+        this repo's tooling (verified empirically, not assumed — see open_questions).
+        Continuing to build on an unresolvable gate would have produced more code to
+        redo once the leader rules, for no compounding benefit. Stopping here per the
+        mission's own instruction: "if a metric genuinely cannot avoid a scoped
+        rebaseline, STOP and report to the leader rather than gaming it."
+
+        I did not invent a workaround (no suppression added, no hand-edited baseline,
+        no signature change, no silent narrowing of DES-036's scope) because every
+        available workaround either violates an explicit "no suppression" policy, or
+        is itself a design decision (restructure signatures / abandon the dedicated-
+        module packaging) big enough that the mission's own process requires operator
+        ratification before code changes, not a sub-agent's unilateral call.
+    - mission: m-2026-09-09-008
+      round: 3
+      created_at: "2026-09-09T09:57:00Z"
+      author: rmh
+      verdict: pass
+      confidence: 0.95
+      files_changed:
+        - path: tests/test_bulk_ingest.py
+          added: 11
+          removed: 0
+      evidence:
+        - name: 'Round-2 evaluator (gvr) Finding 1 closed: tests/test_bulk_ingest.py created'
+          status: pass
+        - name: make check fully green, exit 0 (3727 passed, all three ratchets PASS)
+          status: pass
+        - name: pytest --co -q collected 3717 -> 3728 (strictly higher, +11)
+          status: pass
+        - name: no monkeypatch.setattr on any quarry.ingestion internal (boundary mocks only)
+          status: pass
+      prose: |
+        Round 3 closed the single Finding-1 gap from gvr's round-2 acceptance: the
+        required tests/test_bulk_ingest.py was created (11 tests across TestSelectSafe,
+        TestPartition, TestBulkIngestRunnerRun), covering the SSRF drop, the fail-open
+        unparseable-timestamp branch, overwrite bypassing dedup, and thread-pool
+        failure isolation. Boundaries mocked at getaddrinfo (DNS) and
+        ChunkCatalog.list_documents (DB read) — the established test_sitemap.py pattern.
+        Commit 1b15166. gvr's round-2 verdict was ACCEPT (converging); djb's adversarial
+        funnel/concurrency/SSRF/scrub pass was CLEAN. Leader accepts.

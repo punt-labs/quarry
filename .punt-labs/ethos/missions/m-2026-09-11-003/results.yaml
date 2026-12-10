@@ -1,0 +1,108 @@
+results:
+    - mission: m-2026-09-11-003
+      round: 1
+      created_at: "2026-09-11T04:14:30Z"
+      author: gvr
+      verdict: pass
+      confidence: 0.88
+      files_changed:
+        - path: .tmp/missions/results/hb9u-hooks-design.md
+          added: 595
+          removed: 0
+      evidence:
+        - name: Read src/quarry/hooks.py, _hook_entry.py, _stdlib.py, _hook_trace.py, collection_resolver.py, capture_url.py in full before designing; confirmed the live file is 783 raw / 674 non-blank lines, 2 classes, 14 top-level functions (bead's 2026-08-30 counts unused)
+          status: pass
+        - name: Ran `uv run python tools/oo_score.py src/quarry/hooks.py --json` to record the exact merge-base-equivalent baseline (module_size 674, method_ratio 0.548, class_to_func_ratio 0.125, avg_complexity 2.29) rather than estimating
+          status: pass
+        - name: 'Drafted the full literal contents of sync_lock.py, session_start_templates.py, and two competing residual hooks.py variants (Variant A: keep _SessionStartContext in hooks.py; Variant B: extract it too) under .tmp/, and scored all four with tools/oo_score.py --json to compare candidates by real numbers, not estimation'
+          status: pass
+        - name: Confirmed via `radon cc -s -a` that no individual function's cyclomatic complexity increases in either variant — the avg_complexity regression in Variant A is a population-mean artifact of removing eight cc=1 classmethods, and Variant A's regression (2.29->2.65) is far smaller than Variant B's (2.29->5.0, plus two more regressed metrics)
+          status: pass
+        - name: Grepped src/ and tests/ for every symbol this design moves or deletes (_SessionStartContext, _SessionStartTemplates, _daemon_chunk_collections, _session_coverage, _session_start_output, _resolve_settings, _precompact_target, _sync_lockfile, _is_sync_running, _acquire_sync_lock, _sync_in_background, _as_str, _as_dir) to confirm zero external callers outside hooks.py/test_hooks.py, so _hook_entry.py needs no changes
+          status: pass
+        - name: Read tests/test_hooks.py in full (2336 lines) to enumerate every patch("quarry.hooks....") site by symbol, confirm zero monkeypatch.setattr(module_object, ...) idiom against these symbols (only an unrelated sys.modules poison in TestHookImportsNoEngine), and confirm _SessionStartTemplates/_SessionStartContext are never patched directly
+          status: pass
+        - name: 'Read tools/oo_ratchet/{thresholds,metrics,compare,ratchet,writer}.py in full to verify: (a) new files are held to ABSOLUTE thresholds with no waiver path (quarry-p50s is unmerged, confirmed), (b) the exact --relax mechanics and command needed for hooks.py''s one disclosed regression, (c) that class-attribute patches (unlike bare-function patches) work identically regardless of which module path reaches the class'
+          status: pass
+        - name: Read _hook_trace.py in full and confirmed HookPayload.as_str/as_dir/resolve_jsonl are byte-identical in logic and log-message text to hooks.py's _as_str/_as_dir/_precompact_target's inline resolve, enabling a dedup with zero behavior change instead of a third new module
+          status: pass
+        - name: 'Verified no import cycle: read quarry/results.py''s own imports (quarry._sql only) and confirmed both new modules have zero quarry.* runtime imports (session_start_templates.py''s CoverageCounts/Path references are TYPE_CHECKING-only under from __future__ import annotations)'
+          status: pass
+      open_questions:
+        - Variant A (recommended, one disclosed --relax on hooks.py's avg_complexity) vs Variant B (fully-thin hooks.py, three unwaived regressions, no relax needed on any single one but a strictly worse aggregate) — I recommend A and the design is written against it, but this is the one substantive call I want the leader/operator to ratify before implementation dispatches, per the workspace's design-review protocol for decisions that trade off architecture against a ratchet mechanism.
+      prose: |
+        Design for the hooks.py half of quarry-hb9u (the pipeline.py half shipped
+        in PR #512). Two genuinely stateful classes, zero fake-OO:
+
+        - SyncLock (CREATE sync_lock.py, 115 non-blank lines): owns one lockfile
+          path across is_held/acquire/launch_background_sync. The optional
+          constructor path parameter is a real capability gain — it removes six
+          unittest.mock.patch("quarry.hooks._sync_lockfile", ...) sites in favor of
+          direct dependency injection in the migrated tests/test_sync_lock.py.
+        - SessionStartTemplates (CREATE session_start_templates.py, 142 non-blank
+          lines): verbatim move of the existing _SessionStartTemplates, unedited.
+        - _SessionStartContext stays in hooks.py (renamed to nothing — it was
+          already private and stays private), absorbing four single-caller free
+          functions (_resolve_settings, _daemon_chunk_collections, _session_coverage,
+          _session_start_output) as private @staticmethods. This is the
+          Rationale-backed decision in section b: SessionStartTemplates cannot stay
+          behind in hooks.py once _SessionStartContext moves (PL-MD-1 layering —
+          Core importing Presentation), and neither class alone plus the other
+          left behind fits the 300-line new-file ceiling if merged together, so
+          exactly one of the two classes must leave and the other must stay for
+          hooks.py to keep any class-shaped structure at all.
+        - The "coercion" group (_as_str/_as_dir) is deleted outright, not moved —
+          it duplicates HookPayload.as_str/as_dir, already in _hook_trace.py, which
+          hooks.py already imports. _precompact_target additionally dedups onto
+          HookPayload.resolve_jsonl (byte-identical logic, confirmed by reading
+          both side by side), for a free complexity drop (7->6).
+
+        Both new files clear all 11 absolute OO-ratchet thresholds honestly
+        (verified by running tools/oo_score.py against the literal drafted
+        contents, not estimated). hooks.py itself improves 5 of 6 tracked metrics
+        I compared (module_size 674->423, method_ratio 0.548->0.765,
+        class_to_func_ratio 0.125->0.200, max_complexity 7->6, classes_per_module
+        2->1) and regresses exactly one (avg_complexity 2.29->2.65) — a
+        population-mean artifact of extracting eight cc=1 classmethods, not any
+        function becoming harder to read, requiring one disclosed, justified
+        --relax (command given verbatim in section f) rather than a blanket
+        rebaseline. I drafted and scored the fully-hollowed alternative (Variant
+        B) specifically to make this a data-backed comparison rather than an
+        assertion: B needs three relaxes with larger deltas, including
+        avg_complexity landing exactly at the absolute ceiling (5.0).
+
+        No file in this design uses the #512 @final-class-of-@staticmethods
+        pattern. _hook_entry.py needs zero changes (hooks.py keeps all three
+        handle_* names in the same module). No new import cycle. Test-relocation
+        is a uniform, mechanical patch-string substitution (table in section e) —
+        simpler than #512's cross-module relocation because four of the five
+        moved symbols stay rooted at quarry.hooks (now as class attributes rather
+        than module functions), and the fifth (SyncLock) is a class-attribute
+        patch, which — unlike a bare function import — resolves identically
+        whichever module path reaches it.
+    - mission: m-2026-09-11-003
+      round: 2
+      created_at: "2026-09-11T04:38:07Z"
+      author: gvr
+      verdict: pass
+      confidence: 0.9
+      files_changed:
+        - path: .tmp/missions/results/hb9u-hooks-design.md
+          added: 220
+          removed: 40
+      evidence:
+        - name: check-coupling offset attempt (Sec. d) — audited --relax, not an offset
+          status: pass
+        - name: staged-tree confirmation of efferent_coupling 6->8 and the --relax fix
+          status: pass
+        - name: Sec. f — second required --relax documented alongside round 1's avg_complexity relax
+          status: pass
+        - name: Sec. e accuracy defects fixed — caplog claim, mixin count, patch-relocation table
+          status: pass
+        - name: Sec. f OO score numbers re-verified against a fresh reconstruction
+          status: pass
+      open_questions:
+        - 'Operator/leader ratification requested on the same axis as round 1, now covering two relaxes instead of one: are two disclosed, audited --relax calls on hooks.py (oo_score''s avg_complexity and oo_coupling''s efferent_coupling) an acceptable cost for keeping _SessionStartContext -- and therefore real, non-fake OO structure -- physically inside hooks.py under Variant A? I recommend yes; Variant B trades one clean coupling story for three oo_score regressions while needing the identical coupling relax (both variants create the same two new leaf modules).'
+      prose: |-
+        Round 2 targeted fix per the leader's ruling: Variant A stands unchanged. The blocking check-coupling FAIL (efferent_coupling 6->8) is real and confirmed by running the actual tool against a staged reconstruction of the post-extraction tree, then reverted. No honest import offset is available -- all 6 pre-existing internal imports remain genuinely used by code that stays in hooks.py (verified by reconstructing the literal file and grepping each symbol) -- so the pre-authorized fallback applies: a second, independent, audited --relax on tools/oo_coupling.py's baseline, run in the same commit as the extraction, alongside round 1's oo_score.py avg_complexity relax. Both commands were run for real against a staged copy of src/quarry/ (not committed; git status verified clean afterward) to confirm their mechanics and exact resulting numbers rather than asserting them.
+        Sec. e's three accuracy defects are fixed: caplog does appear in tests/test_hooks.py (20+ hits; none broken by this design, one test's patch targets updated), _ReachableDaemonEmptyCatalog is used by 4 test classes not 5, and a complete patch-relocation table (old string -> new string -> caller-side resolution -> occurrence count/lines) now covers every relocated symbol including the _as_dir -> HookPayload.as_dir import-line rewrite. All Sec. f OO score numbers were re-measured against a fresh reconstruction (round 1's staged files no longer existed) rather than re-asserted; the only material difference is module_size landing at 417 instead of round 1's 423 (a 6-line reconstruction-formatting difference), corrected everywhere it appeared including the Variant A/B comparison table. No changes were made to the SyncLock TOCTOU/CWE-532/dedup/no-cycle findings rmh already verified correct.

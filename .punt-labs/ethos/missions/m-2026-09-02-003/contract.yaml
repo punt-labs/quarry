@@ -1,0 +1,37 @@
+mission_id: m-2026-09-02-003
+status: closed
+type: implement
+created_at: "2026-09-02T12:42:20Z"
+updated_at: "2026-09-02T16:20:06Z"
+closed_at: "2026-09-02T16:20:06Z"
+leader: claude
+worker: rmh
+evaluator:
+    handle: djb
+    pinned_at: "2026-09-02T12:42:20Z"
+    hash: df993891ca0c525df743eb9dd5318504fa32455a9117a6621104ab1e05ef4bde
+inputs:
+    ticket: quarry-0bej
+write_set:
+    - src/quarry
+    - tests
+    - CHANGELOG.md
+    - .oo-baseline.json
+    - .oo-audit.jsonl
+    - .oo-coupling-baseline.json
+    - .oo-coupling-audit.jsonl
+    - .suppression-baseline.json
+    - .suppression-audit.jsonl
+success_criteria:
+    - Watch scheduling prunes ignored directories using the SAME ignore spec as sync discovery (.gitignore at every level, .quarryignore, built-in defaults, hidden-dir rules) via one shared, centralized pruning component — zero duplicated pattern lists or reimplemented matching; watchdog recursive=True on a raw root is replaced by pruned scheduling
+    - Audit every code path that walks, watches, or filters registered directory contents (sync discovery, fs watch scheduling, watch-loop post-debounce submitter filter, ingestion directory walks, doctor checks, shadow repo, hooks auto-index, and anything else found) and route each through the centralized seam or document in the mission result precisely why a path legitimately does not apply, with file:line evidence
+    - A schedule failure (ENOSPC or any OSError) releases every partially-acquired watch for that tree, and remaining registrations still get watched — cover this with a test that injects mid-tree failure
+    - 'TDD: failing tests first; coverage includes happy path, invalid input, boundary (tree exactly at watch budget, empty dir, ignored root), and missing-dependency cases; test count never decreases'
+    - Commit incrementally — one commit per logical step (file group, single concern, or single PR-equivalent slice). Each commit must pass make check. Do not accumulate more than 30 minutes of uncommitted changes
+    - Make a real OO improvement on the files touched, sized to the opportunity (extract a class, split a god module, internalize attributes, cut complexity) — the ratchet is debt amortization, not a limbo bar; update the three baselines via make update-oo/update-coupling/update-suppressions as needed and stage them with the commit
+    - 'Zero suppressions (no noqa, type: ignore, xfail, --no-verify) except classes pre-authorized by punt-kit standards with the rule cited inline'
+budget:
+    rounds: 2
+    reflection_after_each: true
+current_round: 2
+context: 'Covers beads quarry-0bej (watch-time ignore pruning) and quarry-ndrj (partial inotify watch leak on ENOSPC). Problem: the daemon fs watchdog (src/quarry/daemon/fs_watchdog.py WatchdogSource.schedule) calls observer.schedule(root, recursive=True) on the raw registered root. inotify takes one watch per directory including ignored junk (.git, .venv, node_modules, .tmp), so a 206k-dir workspace blows the 65,536 default watch limit (ENOSPC), and the failed schedule leaks its ~55k partially-acquired watches, starving even tiny trees (sorcery 333 dirs, xboing-c 1,133 dirs failed while quarryd held 64,682 watches). Meanwhile sync_discovery.py already implements correct gitignore-semantics pruning via pathspec (.gitignore at every level, .quarryignore at root, scratch/VCS/build/cache defaults, hidden-dir skip) — but the watch layer never uses it; its ignore filter runs post-debounce on events, after watches exist. Operator has ruled: the inotify limit will NOT be raised; the fix must make the watcher fit within the default budget by pruning. With pruning the workspace is roughly 40k watchable dirs. Operator also requires a DRY audit: the ignore/pruning logic must be ONE centralized component consumed by every code path that walks or interprets registered-directory contents — no stray path may carry its own pattern list or bypass the seam. IMPORTANT: the working tree has unrelated pre-existing modifications (.claude/agents/*.md, CLAUDE.md, .punt-labs/vox/*, .github/workflows/biff-notify.yml) — never stage or commit those. Read docs/WORKFLOW.md invariants; do not create branches, push, or open PRs — the leader owns git workflow beyond your local commits on the current branch fix/watch-ignore-pruning.'

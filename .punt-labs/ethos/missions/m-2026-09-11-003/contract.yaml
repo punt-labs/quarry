@@ -1,0 +1,102 @@
+mission_id: m-2026-09-11-003
+status: closed
+type: implement
+created_at: "2026-09-11T03:52:03Z"
+updated_at: "2026-09-11T04:38:58Z"
+closed_at: "2026-09-11T04:38:58Z"
+repo: /home/jfreeman/Coding/punt-labs/quarry
+leader: claude
+worker: gvr
+evaluator:
+    handle: rmh
+    pinned_at: "2026-09-11T03:52:03Z"
+    hash: 0539f8bf81b60a98eeba5626db10ecea2aeb909731ec33b7abf74624a5cc7aed
+inputs:
+    files:
+        - src/quarry/hooks.py
+        - src/quarry/_hook_entry.py
+        - src/quarry/_stdlib.py
+        - DESIGN.md
+        - CLAUDE.md
+write_set:
+    - .tmp/missions/results/hb9u-hooks-design.md
+success_criteria:
+    - Design doc at .tmp/missions/results/hb9u-hooks-design.md with sections a-g, grounded in the CURRENT 783-line/2-class hooks.py.
+    - Target class model uses genuinely stateful classes (SyncLock etc.), NOT fake-OO staticmethod shells, with a ratchet-honest per-file OO projection showing new files clear absolute method_ratio/class_to_func_ratio; every module < 500 lines; precise CREATE/MODIFY/DELETE write-set.
+    - Preserves SyncLock concurrency semantics and the Database facade; specifies CaptureUrl redaction at every hooks.py log/output site where a URL can appear (CWE-532); no import cycle introduced.
+    - Behavior-equivalence test plan names the session-start/post-web-fetch/pre-compact tests, uses exact (non-substring) assertions and non-vacuous caplog, and shows coverage will not decrease.
+    - Evaluator rmh accepts the design as directly implementable with no substantive gaps.
+budget:
+    rounds: 2
+    reflection_after_each: false
+current_round: 2
+context: |
+    Bead: quarry-hb9u (P1) — SECOND HALF. The pipeline.py decomposition shipped in
+    PR #512; this mission designs the hooks.py decomposition. DESIGN MISSION ONLY —
+    produce the design doc at the write_set path; do NOT write production code or
+    touch hooks.py. The design's proposed implementation write-set IS the output; a
+    later implementation mission executes it.
+
+    PROBLEM (verified against current main — do NOT trust the bead's stale
+    2026-08-30 counts): src/quarry/hooks.py is 783 lines with only 2 classes
+    (_SessionStartTemplates, _SessionStartContext) and ~15 module-level functions —
+    over the 500-line cap (CLAUDE.md Code Quality). Groups:
+      - Sync-lock (CONCURRENCY): _sync_lockfile, _is_sync_running,
+        _acquire_sync_lock, _sync_in_background — a file-lock guard that ensures a
+        single background sync runs. Real stateful concept → a SyncLock class.
+      - Session-start: _SessionStartTemplates (class), _resolve_settings,
+        _daemon_chunk_collections, _session_coverage, _session_start_output,
+        handle_session_start, _SessionStartContext (class). The largest cluster.
+      - Post-web-fetch: handle_post_web_fetch (auto-ingests fetched URLs).
+      - Pre-compact: _precompact_target, handle_pre_compact.
+      - Coercion helpers: _as_str, _as_dir.
+    Note the afg hook handlers (session-end/post-web-search/post-read/subagent-stop)
+    and the dispatch table live in _hook_entry.py + capture modules
+    (daemon_capture.py, web_search_capture.py, session_transcript.py,
+    hooks_agent.py) — NOT in hooks.py; map how hooks.py relates to them but the
+    write-set is hooks.py and its extractions.
+
+    WHAT THE DESIGN MUST PRODUCE (sections a-g, same rigor as the pipeline design):
+      a. Current-state map: the ~17 functions/2 classes grouped by responsibility.
+      b. Target class model with concrete names/responsibilities. Favor GENUINELY
+         STATEFUL classes (this is the key lesson from #512): SyncLock (owns the
+         lockfile path + acquired fd), a session-start service/context (build on the
+         existing _SessionStartContext/_SessionStartTemplates), a CollectionResolver
+         or coverage helper if state warrants. Do NOT produce fake-OO classes of
+         all-@staticmethod with zero instance state — the OO ratchet's new-file fix
+         (quarry-p50s) is NOT yet merged, so new files are still scored against
+         ABSOLUTE method_ratio/class_to_func_ratio thresholds; the ONLY honest way
+         to pass is real classes with cohesive instance state. Show projected
+         per-file OO metrics; every module < 500 lines.
+      c. Implementation write-set: exact CREATE/MODIFY/DELETE files with one-line
+         responsibilities and projected line counts. hooks.py's residual role
+         (thin handler entry points, or removed) stated precisely.
+      d. Import-graph note: confirm no new import cycle (hooks.py imports _stdlib,
+         db facade, capture modules); show the after-graph.
+      e. Behavior-equivalence test plan: NO behavior change on the session-start,
+         post-web-fetch, and pre-compact surfaces (same additionalContext output,
+         same capture side effects, same sync-lock semantics). Name the tests that
+         pin each. Coverage must not decrease. Tests must use EXACT assertions
+         (list/dict equality), NOT substring-in-URL checks (CodeQL
+         py/incomplete-url-substring-sanitization), and any caplog assertion must
+         raise the level and add a positive presence check (no vacuous caplog).
+      f. Ratchet-honest OO metric projection per touched/created file.
+      g. Rollback coherence: one revertible PR.
+
+    HARD INVARIANTS the design must honor:
+      1. SyncLock CONCURRENCY: the file-lock semantics (single background sync,
+         stale-lock detection via _is_sync_running, atomic acquire) must be
+         preserved exactly. This is concurrency-class work — the implementation
+         will get a djb adversarial pass; design it so that pass can verify the
+         lock invariant cleanly (state encapsulated, no TOCTOU widened).
+      2. CWE-532 (lesson from #512): hooks emit additionalContext and auto-ingest
+         fetched URLs (handle_post_web_fetch) + capture transcripts. Any URL that
+         reaches a log line, progress/output string, or error must be redacted via
+         CaptureUrl (guard: only redact real http/https URLs, non-URL verbatim).
+         Audit hooks.py's log/output sites in the design and specify redaction
+         where a URL can appear.
+      3. Database facade convention; OO idiom (from __future__ import annotations,
+         exact types no Any, Protocol at boundaries, frozen slotted value objects,
+         __new__ not __init__ per PY-CC-1, no # noqa/type:ignore to pass checks).
+      4. No behavior change on any hook surface.
+    Commit the single design doc when complete.

@@ -1,0 +1,49 @@
+results:
+    - mission: m-2026-10-21-004
+      round: 1
+      created_at: "2026-10-21T08:46:26Z"
+      author: rmh
+      verdict: pass
+      confidence: 0.8
+      files_changed:
+        - path: .tmp/missions/results/70zm-optimize-overflow-design.md
+          added: 633
+          removed: 0
+      evidence:
+        - name: 'root cause: one arxiv PDF stored as text, 831 rows x 4,547,696 B page_raw_text (3.78 GB); read of page_raw_text at batch_size 1024/512 fails with Offset overflow, 256/128 pass (live table, read-only)'
+          status: pass
+        - name: 'copy of live table (version 70322): table.optimize(cleanup_older_than=1h) FAILED with 2163154924; after deleting the 831 rows optimize OK in 5.6 s, data/ 23.75 GB to 1.48 GB with delete_unverified'
+          status: pass
+        - name: 'lancedb 0.36.0 API audit: no cleanup-only or compaction-option API without pylance (cleanup_old_versions and compact_files raise ImportError); stats, delete, restore, to_batches verified'
+          status: pass
+        - name: make check exit 0 (4358 passed, ruff, mypy, pyright, ratchets, openapi)
+          status: pass
+        - name: compaction itself not reproduced on synthetic scratch tables (480 to 831 oversized rows compact fine); trigger and fix proven on the live-shaped copy only
+          status: skip
+      open_questions:
+        - Is Lance compaction decode batch 1024 rows? Measured for scans only; design uses a 2x safety factor.
+        - Should the two storage doctor checks be required=True (doctor and install verification exit 1 on a degraded store)?
+        - The design file lives under .tmp/ which the repo ignores via the *.tmp pattern, so it was force-added for the required local commit; the leader may drop that commit before implementation.
+      prose: |
+        Design doc submitted at .tmp/missions/results/70zm-optimize-overflow-design.md,
+        sections a-g. No production code written. Proposed write-set is in section f:
+        15 new modules and about 25 modified files, plus tests and docs.
+    - mission: m-2026-10-21-004
+      round: 2
+      created_at: "2026-10-21T09:30:05Z"
+      author: rmh
+      verdict: pass
+      confidence: 0.85
+      files_changed:
+        - path: .tmp/missions/results/70zm-optimize-overflow-design.md
+          added: 238
+          removed: 99
+      evidence:
+        - name: make check exit 0 (4358 passed, lint-imports kept, openapi check)
+          status: pass
+        - name: verified chunk_index is renumbered document-globally at streaming.py:64, so L1 keys on page-first chunk and get_page_text uses page_raw_text <> ''
+          status: pass
+        - name: probe batch_size=16 scans the live table (109,399 rows) in 3 s, read-only
+          status: pass
+      prose: |
+        Round 2 revision of the design doc closing L1, L2 and G1-G13. See the commit 348f3e0.

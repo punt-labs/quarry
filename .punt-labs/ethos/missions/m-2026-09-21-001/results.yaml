@@ -1,0 +1,80 @@
+results:
+    - mission: m-2026-09-21-001
+      round: 2
+      created_at: "2026-09-21T03:33:12Z"
+      author: adb
+      verdict: pass
+      confidence: 0.9
+      files_changed:
+        - path: plugin/skills/quarry-recall/SKILL.md
+          added: 101
+          removed: 0
+        - path: plugin/skills/quarry-recall/references/failure-modes.md
+          added: 78
+          removed: 0
+        - path: plugin/skills/quarry-recall/references/scoping.md
+          added: 46
+          removed: 0
+        - path: plugin/skills/quarry-capture/SKILL.md
+          added: 82
+          removed: 0
+        - path: plugin/skills/quarry-capture/references/memory.md
+          added: 49
+          removed: 0
+        - path: plugin/skills/recall/SKILL.md
+          added: 0
+          removed: 93
+        - path: src/quarry/enablement.py
+          added: 136
+          removed: 6
+        - path: src/quarry/skills_install.py
+          added: 237
+          removed: 0
+        - path: src/quarry/cli_skills.py
+          added: 118
+          removed: 0
+        - path: src/quarry/mcp_guard.py
+          added: 41
+          removed: 7
+        - path: src/quarry/cli_search.py
+          added: 1
+          removed: 0
+        - path: src/quarry/mcp_server.py
+          added: 4
+          removed: 5
+        - path: src/quarry/session_start_templates.py
+          added: 10
+          removed: 11
+        - path: src/quarry/ethos_ext_block.py
+          added: 3
+          removed: 0
+        - path: src/quarry/__main__.py
+          added: 3
+          removed: 0
+        - path: tests/test_skills_install.py
+          added: 506
+          removed: 0
+        - path: tests/test_cli_skills.py
+          added: 266
+          removed: 0
+        - path: tests/test_mcp_guard.py
+          added: 69
+          removed: 0
+      evidence:
+        - name: make check green (4303 passed, 3 skipped; oo/coupling/suppressions/import-linter/openapi all pass)
+          status: pass
+        - name: 'adb round-2 ACCEPT: the round-1 destructive-disable hazard is closed by two independent guards — identity (pyproject name==punt-quarry) + manifest-ownership (_remove_one refuses dirs lacking valid .quarry-skill.json)'
+          status: pass
+        - name: 10 safety regression tests exercise the adjacent-repo (lux-style), no-pyproject, foreign-manifest, nested-non-ancestor, and retraction-failure-isolation hazards
+          status: pass
+        - name: 'UnicodeDecodeError hardening: _is_own_checkout except widened to ValueError so an invalid-UTF-8 pyproject fails safe (returns False), never crashes disable(); tested (commit 7d91b66)'
+          status: pass
+        - name: '_deposit hardened: temp cleaned on any failure, backup inside guarded swap, chained SkillDepositError naming backup, non-pid orphan sweep; new failure-injection tests'
+          status: pass
+        - name: two CLI-driven skills (quarry-recall/quarry-capture) with references/ progressive disclosure; mcp_guard actionable daemon-down hint; guidance de-duplicated to skill pointers; surface=cli stamped
+          status: pass
+        - name: quarry skills install/status deposits to detected harnesses (pi/opencode/codex; Claude Code none), idempotent via content-hash manifest, verified in a scratch HOME; harness paths machine-verified
+          status: pass
+      open_questions:
+        - 'skills_source.py (new module, the SkillSource extraction) was directed by the round-2 instructions but is outside the recorded write_set; omitted from files_changed above — leader ruling: authorized as instructed.'
+        - MEMORY_GUIDE_HEADER not bumped past v2 (test_enable.py hardcodes it, out of scope); $CODEX_HOME override deferred; opencode skill path confirmed via binary strings + live state, not published docs.

@@ -1,0 +1,8 @@
+id: d-2026-09-11-020
+tier: B
+mission: m-2026-09-11-003
+parent_session: ff7be877-0ab2-417e-a48b-f9298a2b58ed
+agent_type: rmh
+created_at: "2026-09-11T04:15:54Z"
+closed_at: "2026-09-11T04:38:58Z"
+verdict: pass

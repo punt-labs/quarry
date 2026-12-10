@@ -1,0 +1,163 @@
+mission_id: m-2026-09-21-001
+status: closed
+type: implement
+created_at: "2026-09-21T00:03:41Z"
+updated_at: "2026-09-21T03:33:12Z"
+closed_at: "2026-09-21T03:33:12Z"
+repo: punt-labs/quarry
+leader: claude
+worker: mdm
+evaluator:
+    handle: adb
+    pinned_at: "2026-09-21T00:03:41Z"
+    hash: e175b679f8216e45135a6856dd16af0626c7a474e4db30fd42a0ccc2e81c8380
+inputs:
+    files:
+        - plugin/skills/recall/SKILL.md
+        - src/quarry/mcp_guard.py
+        - src/quarry/mcp_server.py
+        - src/quarry/session_start_templates.py
+        - src/quarry/ethos_ext_block.py
+        - src/quarry/cli_search.py
+        - src/quarry/cli_sync.py
+        - src/quarry/enablement.py
+        - src/quarry/guidance.py
+        - CLAUDE.md
+        - /home/jfreeman/.agents/skills/qodo-codebase-wisdom/SKILL.md
+        - /home/jfreeman/.agents/skills/qodo-review/SKILL.md
+write_set:
+    - plugin/skills/quarry-recall/SKILL.md
+    - plugin/skills/quarry-recall/references/failure-modes.md
+    - plugin/skills/quarry-recall/references/scoping.md
+    - plugin/skills/quarry-capture/SKILL.md
+    - plugin/skills/quarry-capture/references/memory.md
+    - plugin/skills/recall/SKILL.md
+    - src/quarry/mcp_guard.py
+    - src/quarry/mcp_server.py
+    - src/quarry/session_start_templates.py
+    - src/quarry/ethos_ext_block.py
+    - src/quarry/cli_search.py
+    - src/quarry/skills_install.py
+    - src/quarry/cli_skills.py
+    - src/quarry/__main__.py
+    - src/quarry/enablement.py
+    - src/quarry/config.py
+    - tests/test_mcp_guard.py
+    - tests/test_skills_install.py
+    - tests/test_cli_skills.py
+    - tests/test_session_start_templates.py
+    - tests/test_hooks.py
+    - README.md
+    - CHANGELOG.md
+    - docs/architecture.tex
+    - .oo-baseline.json
+    - .oo-audit.jsonl
+    - .oo-coupling-baseline.json
+    - .oo-coupling-audit.jsonl
+    - .suppression-baseline.json
+    - .suppression-audit.jsonl
+success_criteria:
+    - plugin/skills/quarry-recall + quarry-capture exist with lean third-person trigger-rich descriptions, references/ progressive disclosure, and CLI-driven (not MCP-tool-name) bodies; the old recall skill is deleted with no shim.
+    - mcp_guard renders actionable recovery guidance (restart hint) for a down/unreachable daemon instead of a bare exception string; tested.
+    - The injected memory guide, MCP instructions, and SessionStart trigger rules are concise nudges pointing to the two skills — no duplicated deep how-to, no drift.
+    - CLI `quarry find` stamps surface=cli into telemetry (query_events.surface).
+    - '`quarry skills install [--agent|--all]` deposits both skills to each detected harness (Claude Code, pi, opencode, codex), version-stamped and idempotent; `quarry skills status` reports state; `quarry disable` removes deposits; the codex mechanism is confirmed and handled.'
+    - '`make check` exits 0 after every commit; markdownlint clean; baselines regenerated + staged; README/CHANGELOG/architecture.tex updated with no magic numbers.'
+budget:
+    rounds: 5
+    reflection_after_each: false
+current_round: 2
+context: |
+    Beads quarry-x7ja.4 (B) + quarry-x7ja.5 (C), epic quarry-x7ja. Branch
+    feat/qodo-skills (already created off main; A/recall-telemetry is merged into
+    main). Work in the main checkout on that branch. Do NOT create branches, push,
+    or open PRs — the leader owns all git/GitHub ops beyond local commits.
+
+    GOAL: give quarry qodo-grade, cross-harness agent skills. We compared quarry to
+    Qodo's Agentic Toolbox; qodo's skills are better-engineered (rich triggers,
+    in-prompt failure taxonomy, output/citation discipline, progressive disclosure)
+    and portable across coding agents. This mission (1) replaces quarry's single
+    broad `recall` skill with TWO narrow skills, (2) makes tool errors actionable,
+    (3) makes the skills work on Claude Code, opencode, pi, AND codex via an
+    installer. Read CLAUDE.md and the two qodo SKILL.md exemplars in inputs first.
+
+    DESIGN CONTEXT (operator-ratified, plan jaunty-hatching-axolotl):
+    - Skills split by PROCEDURE: retrieve vs persist. The three retrieve intents
+      (understand code / recall knowledge / recall memory) are ONE skill (same
+      `find` tool, overlapping triggers) with distinct trigger clusters. Persist
+      (remember/learn/ingest) is the second skill. Management stays CLI, not a skill.
+    - Skills are HARNESS-NEUTRAL and drive the `quarry` CLI (`quarry find "..."`,
+      `quarry remember`, etc.), NOT harness-specific MCP tool names — the CLI is the
+      one stable surface across Claude Code/opencode/pi/codex. Use the qodo
+      tool-schema-decoupling convention ("confirm flags with `quarry <cmd> --help`").
+    - Best practice (Agent Skills): third-person `description` with literal trigger
+      phrases + anti-trigger/skip clause; imperative body <= ~2k words; deep detail
+      in references/. Every skill's metadata loads every turn — keep them lean.
+
+    === PART B — the two skills + actionable errors ===
+    1. plugin/skills/quarry-recall/SKILL.md (retrieve). Trigger clusters:
+       understand code ("how does X work / where is X defined"), recall project
+       knowledge/decisions ("what did we decide about X / why is it this way"),
+       recall memory ("what did I/we learn / gotchas / lessons"). Scoping guidance:
+       `quarry find "q"` (everything) vs `--agent-handle <me>` (own memories) vs
+       `--collection`; when to prefer grep (symbols) over find (meaning). Output/
+       citation discipline: cite [document p.N]; empty != not-true; memory-as-of-
+       date caveat; don't attribute reasoning to quarry; no branded headings.
+       references/failure-modes.md (progressive disclosure), each entry
+       recognize -> one next action -> explicit do-NOT: daemon-down (`quarry doctor`;
+       `systemctl --user restart quarry` / `launchctl kickstart`), empty/no-results
+       (narrow once then stop; never blind-retry), remote/local mode, stale index
+       (`quarry sync`), collection-not-found, unauthorized. references/scoping.md for
+       the deeper scoping/decay detail.
+    2. plugin/skills/quarry-capture/SKILL.md (persist): remember/learn/ingest with
+       the five-moments timing, the verb taxonomy (remember=durable fact,
+       learn=distilled lesson, ingest=URL/file), and the agent_handle discipline (a
+       sub-agent passes its OWN handle). references/memory.md: memory types + 30-day
+       decay + lessons-outrank.
+    3. Delete the old plugin/skills/recall/SKILL.md (replaced; no back-compat shim,
+       PL-PP-1).
+    4. src/quarry/mcp_guard.py — make ToolGuard.wrap render RECOVERY guidance, not a
+       bare `Error: QuarryConnectionError`: connection error -> "quarryd unreachable
+       — restart: systemctl --user restart quarry (or launchctl kickstart); no
+       results this call." Add tests/test_mcp_guard.py.
+    5. Reconcile the injected guidance so there is no drift: the memory guide
+       (ethos_ext_block.py), the MCP `instructions` (mcp_server.py), and the
+       SessionStart `_TRIGGER_RULES` (session_start_templates.py) become CONCISE
+       timed nudges that POINT TO the two skills; the deep how-to lives in the
+       skills + references/. Keep the single-source-of-truth pattern.
+    6. Provenance: set surface="cli" on the CLI find path (src/quarry/cli_search.py)
+       — the deferred piece from the telemetry work — so CLI searches attribute
+       correctly to query_events.surface.
+
+    === PART C — cross-harness distribution ===
+    7. src/quarry/skills_install.py — deposit the two canonical skills (from
+       plugin/skills/) to each DETECTED harness location, harness-neutral content:
+       Claude Code (plugin/skills/, already present), pi (~/.pi/agent/skills/<skill>/
+       and/or the shared ~/.agents/skills/<skill>/), opencode (its skills dir),
+       codex. CONFIRM codex's real mechanism before building it (it has no SKILL.md
+       auto-discovery — inspect ~/.agents/skills, ~/.codex, or AGENTS.md; mirror how
+       qodo `agents install --agent codex` deposits; if uncertain, deposit to the
+       shared ~/.agents/skills/ and note the codex specifics). Version-stamp each
+       deposit (content hash + version); idempotent re-run upgrades.
+    8. src/quarry/cli_skills.py — `quarry skills install [--agent <id>|--all]` and
+       `quarry skills status` (what's installed where); mount in __main__.py. Remove
+       deposits on `quarry disable` (enablement.py). Config knob(s) in config.py if
+       needed.
+    9. Tests: deposit to a temp HOME per target; idempotent re-run; version-stamp
+       bump; `--all` detects only installed harnesses; codex path writes its actual
+       surface. tests/test_skills_install.py + tests/test_cli_skills.py.
+
+    === Quality / discipline ===
+    - Every commit passes `make check` (lint + type + test + the three ratchets),
+      zero suppressions; commit per logical step (skills; mcp_guard; guidance
+      reconcile; cli surface; installer; cli command; tests; docs), each green; no
+      more than 30 min uncommitted. Real OO improvement on scored files touched.
+      Regenerate + stage the three baseline/audit pairs (new modules must enter the
+      coupling baseline; `make audit-oo`). markdownlint clean for the SKILL/refs.
+    - README (`quarry skills install`), CHANGELOG (Added: two skills + installer;
+      Changed: recall skill split), docs/architecture.tex (skills/distribution row).
+      No magic numbers in docs.
+    - When done, write .tmp/missions/results/qodo-skills.yaml (schema: mission,
+      round, author, verdict, confidence, files_changed [path/added/removed],
+      evidence [name/status], open_questions) — list files ONLY within the write_set.
+      Note the codex mechanism you found and anything noticed-but-not-fixed.

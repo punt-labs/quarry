@@ -1,0 +1,8 @@
+id: d-2026-09-09-068
+tier: B
+mission: m-2026-09-09-008
+parent_session: ff7be877-0ab2-417e-a48b-f9298a2b58ed
+agent_type: pr-review-toolkit:silent-failure-hunter
+created_at: "2026-09-09T09:56:40Z"
+closed_at: "2026-09-09T09:57:00Z"
+verdict: pass

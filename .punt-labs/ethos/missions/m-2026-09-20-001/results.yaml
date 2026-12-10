@@ -1,0 +1,54 @@
+results:
+    - mission: m-2026-09-20-001
+      round: 1
+      created_at: "2026-09-20T02:41:37Z"
+      author: gvr
+      verdict: pass
+      confidence: 0.95
+      files_changed:
+        - path: src/quarry/doctor_sync.py
+          added: 36
+          removed: 116
+        - path: src/quarry/doctor.py
+          added: 0
+          removed: 1
+        - path: tests/test_doctor.py
+          added: 0
+          removed: 175
+        - path: tests/test_doctor_sync.py
+          added: 0
+          removed: 41
+        - path: docs/smoke-test.md
+          added: 1
+          removed: 2
+        - path: docs/quarry-lux-search-applet-prd.tex
+          added: 7
+          removed: 7
+        - path: CHANGELOG.md
+          added: 6
+          removed: 0
+        - path: .oo-baseline.json
+          added: 16
+          removed: 16
+        - path: .oo-audit.jsonl
+          added: 1
+          removed: 0
+        - path: .suppression-baseline.json
+          added: 8
+          removed: 5
+        - path: .suppression-audit.jsonl
+          added: 1
+          removed: 0
+      evidence:
+        - name: make check exits 0 (4163 passed, 3 skipped; check-oo/coupling/suppressions all PASS; import-linter + OpenAPI clean)
+          status: pass
+        - name: SyncRecency, _STALE_SECONDS, SyncDiagnostics.recency fully removed; registration dropped from doctor.py; grep across src/tests/docs returns nothing but the CHANGELOG Removed note
+          status: pass
+        - name: directories() refactor behavior-preserving (evaluator + code-reviewer + silent-failure-hunter all confirmed identical CheckResult names/messages and the except boundary still wraps registry open + list_registrations + result)
+          status: pass
+        - name: SyncDiagnostics.enable_status byte-identical to origin/main; directories/enable_status still registered and passing
+          status: pass
+        - name: 'docs (smoke-test.md, PRD tex) drop recency references with no magic numbers introduced; CHANGELOG ### Removed under [Unreleased]'
+          status: pass
+      open_questions:
+        - enable_status is not fail-closed against a broken registry (pre-existing, unchanged here) — filed as quarry-us61

@@ -1,0 +1,114 @@
+mission_id: m-2026-10-22-005
+status: closed
+type: implement
+created_at: "2026-10-22T07:20:03Z"
+updated_at: "2026-10-22T09:07:42Z"
+closed_at: "2026-10-22T09:07:42Z"
+repo: /home/jfreeman/Coding/punt-labs/quarry
+leader: claude
+worker: rmh
+evaluator:
+    handle: gvr
+    pinned_at: "2026-10-22T07:20:03Z"
+    hash: ed20d20c9609dcca26ab5de3f72ded0c9b2233fbe4162dd9333796be232b874e
+inputs:
+    files:
+        - .tmp/missions/results/70zm-optimize-overflow-design.md
+        - .tmp/missions/results/70zm-pages-table-design.md
+        - CLAUDE.md
+        - DESIGN.md
+write_set:
+    - src/quarry
+    - tests
+    - docs/openapi.json
+    - .importlinter
+    - .oo-baseline.json
+    - .oo-audit.jsonl
+    - .oo-coupling-baseline.json
+    - .oo-coupling-audit.jsonl
+    - .suppression-baseline.json
+    - .suppression-audit.jsonl
+success_criteria:
+    - All six scope items implemented per the ratified design, nothing from later PRs.
+    - Failing-first tests demonstrably fail on main and pass on the branch; boundary, invalid-input, missing-dependency, HTTP 400, sync per-file, and equivalence tests present.
+    - Commit incrementally, one commit per logical step (file group, single concern, or single PR-equivalent slice). Each commit must pass make check. Do not accumulate more than 30 minutes of uncommitted changes.
+    - Real OO improvement on every touched scored file, ratchets green, baselines updated in the same commits; zero old-path callers for every extraction.
+    - Evaluator gvr accepts with zero substantive findings.
+budget:
+    rounds: 3
+    reflection_after_each: false
+current_round: 3
+context: |
+    Bead: quarry-70zm (P1). IMPLEMENTATION MISSION, PR 1 of 4 ("prevent").
+    Branch fix/70zm-content-guard (checked out in the main worktree; do not
+    create or switch branches).
+
+    The ratified design is the pair of docs in inputs, read in full including
+    both "Leader amendment" sections. Where they conflict, the pages-table
+    design (and its amendment) wins over the original. Operator rulings: the
+    page_raw_text first-chunk dedupe is REJECTED (normalization ships in PR 3);
+    quarry is upgrade-only, so build no downgrade or restore machinery; doctor
+    storage checks are required=True (PR 4).
+
+    PR 1 SCOPE: the ingestion-side guard, so binary or oversized content can
+    never be stored again. Exactly:
+      1. Neutral top-level quarry/content_guard.py (stdlib only): BinaryContent
+         with DOCUMENT-level classification (magic bytes after an optional
+         media_type marker, aggregate U+FFFD and C0-control ratio > 0.25), plus a
+         per-page check only for pages of LARGE_PAGE_CHARS (64 KiB) or more, a
+         named and documented constant carrying the measurement. Also the sampled
+         sniff() for request bodies, and UnindexableContentError(ValueError).
+         Note the z-manual.pdf page-163 finding (0.341 on a 677-character page):
+         a per-page check on small pages is wrong.
+      2. Media-type allow-list checked BEFORE the body is read in
+         WebFetcher.fetch_body (FetchedBody and MediaTypePolicy extracted per
+         the design), UnsupportedContentError with the URL-free "content
+         rejected:" prefix added to _SAFE_FETCH_ERROR_PREFIXES (CWE-532).
+      3. PageChunker in ingestion/chunker.py replacing the free functions:
+         split pages over the 1 MiB budget at the best boundary (never
+         truncate), hard-wrap overlong sentences so chunk text <= max_chars,
+         and call the classifier. page_raw_text is STILL written per chunk in
+         this PR (PR 3 moves it), but it is now bounded by the page split.
+      4. RowBudget (db/row_budget.py) with the encoded 2^31 invariant, enforced
+         in ChunkTable.build_records as the backstop: page_raw_text <= 1 MiB
+         and chunk text <= 64 KiB per the pages-table design's two limits.
+         Raise, never truncate.
+      5. Surface behavior from the design's b.3 table: HTTP remember, capture,
+         and learn reject with 400 and the exact reason via BinaryContent.sniff
+         before a job is built; URL ingest fails the task with the reason, a
+         single WARN with a redacted URL, and no traceback; CaptureIngestJob
+         _refetch handles the rejection; directory sync reports a per-file error
+         and indexes the other files; the hook never blocks. CLI and MCP get
+         the same error text (equivalence test, bug class 3).
+      6. Extractions the design assigns to these files (FetchedBody,
+         CapturedBodyIngest, DocumentRef if build_records' module needs it).
+         Every extraction deletes the old path and rewires all callers in the
+         same commit, with zero old-name hits and no aliases (PL-PP-1). No
+         stateless fake-OO classes.
+    OUT OF SCOPE here (later PRs): finalize resilience and ledger, queueing of
+    optimize and delete, the pages table, migration, get_page_text, repair,
+    probe, /health.finalize, doctor checks.
+
+    TESTS (tests lead; failing-first where real): the design's failing-first
+    group for the guard: PDF capture stores nothing; a 3 MiB heading-less page
+    splits with every row <= 1 MiB and concatenation reproducing the input; a
+    422,780-character unpunctuated run wraps. Boundaries: page of exactly
+    1,048,576 bytes accepted and 1,048,577 rejected at build_records;
+    multi-byte characters measured in bytes; ratio exactly 0.25 passes; small
+    NUL-bearing PDF pages pass. Invalid input; missing dependency (fetch error);
+    HTTP 400 tests; sync per-file error; equivalence test.
+
+    QUALITY BAR: make check passes before EVERY commit, with the full output
+    read and never piped. The three merge-base ratchets (oo, coupling,
+    suppressions) pass, then run make update-oo, update-coupling, and
+    update-suppressions and stage the baselines. Make a REAL OO improvement on
+    every touched file, sized to the opportunity: chunker.py goes procedural to
+    PageChunker; web_fetch.py and ingest_jobs.py get their extractions. No
+    # noqa, type: ignore, or --no-verify. OO idiom per org rules: from
+    __future__ import annotations, __new__ not __init__, frozen slotted value
+    objects, no Any. Database facade convention.
+
+    GIT: commit and push your feature branch only when asked; do NOT create or
+    touch PRs, do not merge, do not touch main. The leader does all of that.
+    Do not git add -f anything under .tmp/. The leader writes CHANGELOG.md,
+    DESIGN.md (DES-057), and README.md; do not edit them.

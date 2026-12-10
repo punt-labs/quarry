@@ -1,0 +1,165 @@
+mission_id: m-2026-09-09-006
+status: closed
+type: implement
+created_at: "2026-09-09T05:52:38Z"
+updated_at: "2026-09-09T06:44:42Z"
+closed_at: "2026-09-09T06:44:42Z"
+repo: /home/jfreeman/Coding/punt-labs/quarry
+leader: claude
+worker: rmh
+evaluator:
+    handle: kpz
+    pinned_at: "2026-09-09T05:52:38Z"
+    hash: 89a1ea10eb0ab90aabe03766738e8a9e3186e4ffbd8c3462091eb18caf695682
+inputs:
+    files:
+        - src/quarry/hooks_agent.py
+        - src/quarry/hooks.py
+        - src/quarry/ethos_handle.py
+        - src/quarry/session_transcript.py
+        - src/quarry/daemon/routes/ingestion.py
+        - src/quarry/daemon/routes/base.py
+        - src/quarry/daemon/routes/captures.py
+        - src/quarry/lesson.py
+        - src/quarry/retrieval/fusion.py
+        - src/quarry/mcp_server.py
+        - src/quarry/scrub.py
+        - src/quarry/capture.py
+        - DESIGN.md
+        - CLAUDE.md
+        - docs/WORKFLOW.md
+write_set:
+    - .tmp/missions/results/agent-memory-loop-design.md
+success_criteria:
+    - A self-consistent design document exists at .tmp/missions/results/agent-memory-loop-design.md with all sections a-h, grounded in current code with file:line citations (not assumptions), and explicitly notes zero memory-*/*-lessons collections exist today.
+    - The design covers all three loops (persist+attribution, evaluator-feedback→memory, capture distillation), resolves the cwd-vs-subagent-handle attribution mismatch concretely, and keeps agent memory cross-project (no project scoping added).
+    - The evaluator-feedback loop keeps the quarry→ethos one-way dependency intact (trigger on the quarry side or as a leader workflow step, never an ethos code change) and reads a real mission-JSONL shape; the capture-distillation loop respects DES-041 (scrub-before-store, no per-hook engine).
+    - A precise CREATE/MODIFY/DELETE implementation write-set with per-module line projections (<500 each), four-surface parity points, and a test plan mapped to the five bug classes; coverage does not decrease and the OO projection is ratchet-honest.
+    - Evaluator kpz accepts the design as directly implementable with no substantive gaps, and confirms the every-surface-or-none and one-way-dependency invariants are met.
+budget:
+    rounds: 2
+    reflection_after_each: false
+current_round: 2
+context: |
+    DESIGN MISSION ONLY — produce a design document at the write_set path. Write
+    NO production code, tests, or ADR edits to DESIGN.md itself; the design's
+    proposed implementation write-set IS the output of this mission. A later
+    implementation mission will execute it. Commit the single design doc when done
+    (one commit; make check need not run for a docs-only .tmp artifact, but the doc
+    must be self-consistent and grounded in current code — cite file:line).
+
+    GOAL (operator-ratified scope): "agents remember the work they do and benefit
+    from it." Recall-on-launch ALREADY WORKS and needs no change — do not redesign
+    it. The dormant half is the WRITE side plus two adjacent loops. Design all three:
+      (1) Persist habit + correct attribution — make agents reliably persist durable
+          memories of their own work, tagged to the right agent.
+      (2) Evaluator feedback → memory — turn ethos mission evaluator/reflection
+          output into retrievable memory for the worker.
+      (3) Capture distillation — turn raw SubagentStop transcript captures into
+          distilled, classified memory instead of unclassified transcript dumps.
+
+    GROUND TRUTH (verified this session — build on it, do not re-derive):
+      - RECALL IS LIVE. The ethos SubagentStart hook (DES-028 L3 in ethos, installed
+        here as ethos@punt-labs 4.18.0) injects each identity's ext
+        `session_context` (from ~/.punt-labs/ethos/identities/<h>.ext/quarry.yaml)
+        as additionalContext at subagent spawn. A probe confirmed a spawned `rmh`
+        subagent receives a "## Memory" block: Collection "memory-rmh", recall via
+        find(collection="memory-rmh", agent_handle="rmh"), persist via
+        remember(collection="memory-rmh", agent_handle="rmh",
+        memory_type=fact|observation|procedure|opinion). NO ethos change is in scope.
+      - WRITE PATHS (src/quarry/daemon/routes/ingestion.py):
+          remember → POST /v1/remember → collection memory-<agent> when agent_handle
+            given (else `default`); agent_handle/memory_type/summary are
+            CALLER-SUPPLIED (no server-side ethos auto-resolve at this call site);
+            memory_type == "lesson" is rejected (base.py RESERVED_MEMORY_TYPE).
+          learn → POST /v1/learn → collection <repo>-lessons, memory_type="lesson"
+            (forced), agent_handle forced EMPTY (project-scoped, non-decaying),
+            collection resolved server-side from cwd (lesson.py). Gets a retrieval
+            boost in retrieval/fusion.py (lesson_boost).
+          ingest → URL ingestion.
+      - memory_type taxonomy: fact/observation/opinion/procedure are agent-owned and
+        DECAYABLE (retrieval/fusion.py _DECAYABLE_TYPES; decay applies only when
+        memory_type in that set AND agent_handle non-empty). "lesson" is reserved and
+        boosted. "" = plain document/capture (never decays, no boost).
+      - CAPTURE: SubagentStop (hooks_agent.py:258-306) captures the subagent's own
+        transcript, tags agent_handle = agent_type (e.g. "rmh") or
+        EthosConfig.agent_handle_at(cwd), routes to <repo>-captures, memory_type=""
+        (raw, unclassified — this is the transcript-dump problem to fix in loop 3).
+        DES-041 collapsed remember+capture onto ONE scrubbing core (ScrubbedIngestJob,
+        fail-closed) and made the capture hook THIN (posts to the resident daemon via
+        QuarryClient, no per-hook engine). Any new write path MUST scrub server-side
+        before embed/store and MUST NOT spawn a per-hook engine (re-read DES-041 and
+        the quarry-lnog incident before proposing a hook that does work).
+      - ATTRIBUTION NUANCE (critical, address explicitly): EthosConfig.agent_handle_at(cwd)
+        (ethos_handle.py) walks up from cwd reading .punt-labs/ethos/config.yaml's
+        `agent:` — for a subagent this yields the REPO DEFAULT (claude), NOT the
+        subagent's true handle (rmh). The subagent knows its true handle only from the
+        injected session_context. So cwd-based auto-resolve is WRONG for subagent
+        memories. The design must reconcile: how does an rmh memory get tagged
+        agent_handle=rmh, not claude? (SubagentStop already prefers agent_type — reuse
+        that insight; but interactive remember/learn calls from within a subagent have
+        no such signal except the injected instruction telling the agent to pass its
+        own handle.)
+
+    HARD CONSTRAINTS the design MUST honor and explicitly address:
+      1. One-way dependency (ethos DES-001 sidecar; quarry DES-008/DES-019): quarry
+         MAY read ethos artifacts on the filesystem (mission JSONL at
+         .punt-labs/local/ethos/missions/<id>.jsonl, sealed copies under
+         .punt-labs/ethos/); ethos MUST NOT call quarry. Any "evaluator feedback →
+         memory" trigger therefore lives on the quarry side (a quarry command / reader
+         / hook) OR is a leader workflow step (docs/WORKFLOW.md) — NEVER an ethos code
+         change. State which, and why, with rejected alternatives.
+      2. Every-surface-or-none (Invariant 8; bug class 3): any new query param or
+         response field, and any new verb, must exist on CLI, MCP, HTTP, and (where
+         relevant) plugin simultaneously, with an equivalence test. If a loop only
+         makes sense on one surface, document which and why.
+      3. Scrub-before-store, fail-closed (DES-041): all three loops write content that
+         may contain secrets/PII (evaluator prose, transcript text). Reuse the single
+         ScrubbedIngestJob core; a raised scrub writes zero chunks and deletes nothing.
+      4. Cross-project/cross-machine recall is INTENDED (operator-ruled): memory-<agent>
+         has no project dimension and find defaults to whole-DB. Do NOT add project
+         scoping to agent memory. (Capture noise is a separate, deferred concern — do
+         not solve it here.)
+      5. OO rules (../.claude/rules/python-oo-*.md) and the merge-base ratchets: the
+         implementation write-set you propose must be OO-honest (real classes, single
+         responsibility, frozen dataclasses for threaded args, Protocol at boundaries,
+         no # noqa/# type: ignore to pass checks) and must project a real improvement
+         on touched files, not cosmetic ratchet-clearing.
+      6. No behavior change to existing recall, remember, learn, or capture routing
+         beyond what the three loops deliberately add.
+
+    WHAT THE DESIGN DOCUMENT MUST PRODUCE (sections):
+      a. Current-state map: the recall (works) vs write (dormant) split, the three
+         write paths, the memory_type taxonomy + decay/boost, the capture path, and
+         the attribution nuance — each with file:line. State plainly that zero
+         memory-*/*-lessons collections exist today (the loop has never run).
+      b. Loop 1 (persist + attribution): decide whether the fix is (i) pure guidance
+         already delivered by the ext session_context (agents just need to call
+         remember at the right moments — then define WHAT is durable: decisions,
+         gotchas, procedures, NOT transcript noise, and WHEN), (ii) a server-side
+         auto-resolve/validate of agent_handle on remember/learn, or (iii) both.
+         Resolve the cwd-vs-subagent-handle mismatch concretely. Name the collection
+         and memory_type each kind of memory lands in.
+      c. Loop 2 (evaluator feedback → memory): the trigger (quarry-side reader/command
+         vs leader workflow step), the source (which fields of the mission JSONL —
+         verdict, findings, reflection), the destination (memory-<worker> as
+         fact/observation, or a lesson? justify), dedup/idempotency across re-runs,
+         scrub, and every-surface story. Show the exact mission-JSONL shape you rely on
+         (read a real example under .punt-labs/local/ethos/ or .tmp/missions/).
+      d. Loop 3 (capture distillation): how a raw <repo>-captures transcript becomes a
+         classified/summarized memory WITHOUT a per-hook engine (respect DES-041) and
+         without an expensive per-chunk LLM pass unless justified. Decide what carries
+         the distillation (summary field? a memory_type classification? a separate
+         distilled collection?), and preserve the raw archive.
+      e. Implementation write-set: exact files to CREATE / MODIFY / DELETE, one-line
+         responsibility and projected line count each (every module < 500), with the
+         four-surface parity points enumerated. This is what the implementation mission
+         will run — be precise.
+      f. Test plan: map to the five recurring bug classes (esp. class 2 exception
+         boundaries and class 3 remote/local divergence), name the equivalence tests,
+         and confirm coverage will not decrease. Honor the hermetic-suite rules
+         (DES-047 — no real model, HOME redirect).
+      g. Rejected alternatives, and the DES-### addendum plan (which existing ADRs this
+         extends — DES-017/018/019/029/030/041 — and what the new ADR would assert).
+      h. Rollback coherence: confirm the whole change is ONE revertible PR, or propose
+         the minimal ordered split (rollback coherence is the only valid split reason).

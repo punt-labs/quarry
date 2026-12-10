@@ -1,0 +1,560 @@
+results:
+    - mission: m-2026-10-22-005
+      round: 1
+      created_at: "2026-10-22T08:36:39Z"
+      author: rmh
+      verdict: pass
+      confidence: 0.85
+      files_changed:
+        - path: .oo-audit.jsonl
+          added: 7
+          removed: 0
+        - path: .oo-baseline.json
+          added: 138
+          removed: 34
+        - path: .oo-coupling-audit.jsonl
+          added: 6
+          removed: 0
+        - path: .oo-coupling-baseline.json
+          added: 89
+          removed: 26
+        - path: .suppression-audit.jsonl
+          added: 6
+          removed: 0
+        - path: .suppression-baseline.json
+          added: 9
+          removed: 9
+        - path: src/quarry/content_guard.py
+          added: 136
+          removed: 0
+        - path: src/quarry/daemon/captured_body_ingest.py
+          added: 186
+          removed: 0
+        - path: src/quarry/daemon/collection_worker.py
+          added: 1
+          removed: 1
+        - path: src/quarry/daemon/content_jobs.py
+          added: 19
+          removed: 27
+        - path: src/quarry/daemon/ingest_jobs.py
+          added: 31
+          removed: 184
+        - path: src/quarry/daemon/ingest_queue.py
+          added: 1
+          removed: 1
+        - path: src/quarry/daemon/ingest_unit.py
+          added: 1
+          removed: 1
+        - path: src/quarry/daemon/routes/captures.py
+          added: 6
+          removed: 7
+        - path: src/quarry/daemon/routes/content_group.py
+          added: 42
+          removed: 0
+        - path: src/quarry/daemon/routes/ingestion.py
+          added: 11
+          removed: 13
+        - path: src/quarry/db/chunk_store.py
+          added: 9
+          removed: 11
+        - path: src/quarry/db/chunk_table.py
+          added: 29
+          removed: 47
+        - path: src/quarry/db/document_ref.py
+          added: 44
+          removed: 0
+        - path: src/quarry/db/row_budget.py
+          added: 64
+          removed: 0
+        - path: src/quarry/ingestion/__init__.py
+          added: 2
+          removed: 2
+        - path: src/quarry/ingestion/chunk_store_funnel.py
+          added: 3
+          removed: 3
+        - path: src/quarry/ingestion/chunker.py
+          added: 0
+          removed: 114
+        - path: src/quarry/ingestion/fetched_body.py
+          added: 141
+          removed: 0
+        - path: src/quarry/ingestion/file_indexer.py
+          added: 1
+          removed: 1
+        - path: src/quarry/ingestion/page_chunker.py
+          added: 113
+          removed: 0
+        - path: src/quarry/ingestion/page_splitter.py
+          added: 101
+          removed: 0
+        - path: src/quarry/ingestion/sentence_chunker.py
+          added: 98
+          removed: 0
+        - path: src/quarry/ingestion/streaming.py
+          added: 23
+          removed: 33
+        - path: src/quarry/ingestion/web_fetch.py
+          added: 70
+          removed: 87
+        - path: tests/test_agent_memory.py
+          added: 14
+          removed: 13
+        - path: tests/test_captured_body_ingest.py
+          added: 152
+          removed: 0
+        - path: tests/test_chunk_store.py
+          added: 2
+          removed: 18
+        - path: tests/test_chunk_store_funnel.py
+          added: 20
+          removed: 20
+        - path: tests/test_chunker.py
+          added: 0
+          removed: 145
+        - path: tests/test_content_guard.py
+          added: 154
+          removed: 0
+        - path: tests/test_content_jobs.py
+          added: 60
+          removed: 1
+        - path: tests/test_content_routes.py
+          added: 253
+          removed: 0
+        - path: tests/test_daemon_capture.py
+          added: 13
+          removed: 0
+        - path: tests/test_document_ref.py
+          added: 40
+          removed: 0
+        - path: tests/test_fetched_body.py
+          added: 158
+          removed: 0
+        - path: tests/test_http_server.py
+          added: 2
+          removed: 2
+        - path: tests/test_ingest_jobs.py
+          added: 173
+          removed: 1
+        - path: tests/test_ingest_non_html.py
+          added: 16
+          removed: 61
+        - path: tests/test_page_chunker.py
+          added: 188
+          removed: 0
+        - path: tests/test_page_splitter.py
+          added: 92
+          removed: 0
+        - path: tests/test_pipeline.py
+          added: 26
+          removed: 26
+        - path: tests/test_pipeline_images.py
+          added: 10
+          removed: 10
+        - path: tests/test_row_budget.py
+          added: 135
+          removed: 0
+        - path: tests/test_sentence_chunker.py
+          added: 91
+          removed: 0
+        - path: tests/test_sync.py
+          added: 23
+          removed: 0
+        - path: tests/test_web_fetch.py
+          added: 54
+          removed: 1
+      evidence:
+        - name: make check exit 0 at every commit (lint, mypy, pyright, 4551 tests, oo/coupling/suppression ratchets, import-linter, openapi)
+          status: pass
+        - name: 6 behavioural failing-first tests fail on 3dea78b and pass on the branch (scratch worktree, PYTHONPATH=worktree/src)
+          status: pass
+        - name: sync binary-file test fails on 3dea78b (ingested=3, failed=0) and passes on the branch
+          status: pass
+        - name: 371 real repo files (md, tex, py, txt, pdf) chunk with zero guard refusals; every chunk <= max_chars and every page <= 1 MiB
+          status: pass
+        - name: 'pytest -m hook_integration: 4 tests broken on main repaired'
+          status: pass
+      open_questions:
+        - 'PageChunker lives in ingestion/page_chunker.py, not chunker.py: a class-free module cannot gain a class without regressing classes_per_module (0 to 1), so chunker.py was deleted. PRs 2-4 and docs/architecture.tex line 235 should name page_chunker.py.'
+        - Slow-tier tests test_failing_fetches_do_not_leak_real_fds, test_tls_loopback_client_round_trip and test_embedding_backend_loads_real_model_when_cached fail identically on 3dea78b (environment); not touched here.
+        - Working tree carries unrelated edits to .github/workflows/biff-notify.yml and .punt-labs/vox/vox.md that are not mine and were never staged.
+      prose: |
+        PR 1 (prevent) is implemented in six commits on fix/70zm-content-guard: content_guard,
+        fetch allow-list with the CapturedBodyIngest/FetchedBody extractions, PageChunker with
+        RowBudget and DocumentRef extraction, the 400 route guards with the equivalence test,
+        stale-name cleanup, and a repair of four deselected hook_integration tests.
+        Deviations: page_chunker.py instead of chunker.py (ratchet); RowBudgetError and the
+        split INFO log omit the document name (CWE-532, the name is a raw URL for a plain
+        ingest); the sniff runs inline on the event loop (three 32 KiB windows) so
+        _remember_job stays synchronous; sniff also covers the ingest source URL so
+        IngestionRoutes keeps its LCOM; the rejection of a plain (unscrubbed) URL ingest is
+        reported through CapturedBodyIngest.guarded and the task result's rejected key.
+    - mission: m-2026-10-22-005
+      round: 2
+      created_at: "2026-10-22T08:56:49Z"
+      author: rmh
+      verdict: pass
+      confidence: 0.88
+      files_changed:
+        - path: .oo-audit.jsonl
+          added: 12
+          removed: 0
+        - path: .oo-baseline.json
+          added: 153
+          removed: 36
+        - path: .oo-coupling-audit.jsonl
+          added: 8
+          removed: 0
+        - path: .oo-coupling-baseline.json
+          added: 96
+          removed: 26
+        - path: .suppression-audit.jsonl
+          added: 8
+          removed: 0
+        - path: .suppression-baseline.json
+          added: 9
+          removed: 9
+        - path: src/quarry/config.py
+          added: 2
+          removed: 2
+        - path: src/quarry/content_guard.py
+          added: 136
+          removed: 0
+        - path: src/quarry/daemon/captured_body_ingest.py
+          added: 188
+          removed: 0
+        - path: src/quarry/daemon/collection_worker.py
+          added: 1
+          removed: 1
+        - path: src/quarry/daemon/content_jobs.py
+          added: 22
+          removed: 30
+        - path: src/quarry/daemon/ingest_jobs.py
+          added: 31
+          removed: 184
+        - path: src/quarry/daemon/ingest_queue.py
+          added: 1
+          removed: 1
+        - path: src/quarry/daemon/ingest_unit.py
+          added: 1
+          removed: 1
+        - path: src/quarry/daemon/routes/captures.py
+          added: 7
+          removed: 12
+        - path: src/quarry/daemon/routes/content_group.py
+          added: 56
+          removed: 0
+        - path: src/quarry/daemon/routes/ingestion.py
+          added: 15
+          removed: 28
+        - path: src/quarry/daemon/task_outcome.py
+          added: 48
+          removed: 0
+        - path: src/quarry/db/chunk_store.py
+          added: 9
+          removed: 11
+        - path: src/quarry/db/chunk_table.py
+          added: 29
+          removed: 47
+        - path: src/quarry/db/document_ref.py
+          added: 44
+          removed: 0
+        - path: src/quarry/db/row_budget.py
+          added: 70
+          removed: 0
+        - path: src/quarry/ingestion/__init__.py
+          added: 2
+          removed: 2
+        - path: src/quarry/ingestion/chunk_store_funnel.py
+          added: 3
+          removed: 3
+        - path: src/quarry/ingestion/chunker.py
+          added: 0
+          removed: 114
+        - path: src/quarry/ingestion/fetched_body.py
+          added: 141
+          removed: 0
+        - path: src/quarry/ingestion/file_indexer.py
+          added: 1
+          removed: 1
+        - path: src/quarry/ingestion/page_chunker.py
+          added: 113
+          removed: 0
+        - path: src/quarry/ingestion/page_splitter.py
+          added: 101
+          removed: 0
+        - path: src/quarry/ingestion/sentence_chunker.py
+          added: 98
+          removed: 0
+        - path: src/quarry/ingestion/streaming.py
+          added: 23
+          removed: 33
+        - path: src/quarry/ingestion/web_fetch.py
+          added: 70
+          removed: 87
+        - path: tests/test_agent_memory.py
+          added: 14
+          removed: 13
+        - path: tests/test_captured_body_ingest.py
+          added: 152
+          removed: 0
+        - path: tests/test_chunk_store.py
+          added: 2
+          removed: 18
+        - path: tests/test_chunk_store_funnel.py
+          added: 20
+          removed: 20
+        - path: tests/test_chunker.py
+          added: 0
+          removed: 145
+        - path: tests/test_config.py
+          added: 29
+          removed: 0
+        - path: tests/test_content_guard.py
+          added: 154
+          removed: 0
+        - path: tests/test_content_jobs.py
+          added: 60
+          removed: 1
+        - path: tests/test_content_routes.py
+          added: 341
+          removed: 0
+        - path: tests/test_daemon_capture.py
+          added: 13
+          removed: 0
+        - path: tests/test_document_ref.py
+          added: 40
+          removed: 0
+        - path: tests/test_fetched_body.py
+          added: 158
+          removed: 0
+        - path: tests/test_http_server.py
+          added: 2
+          removed: 2
+        - path: tests/test_ingest_jobs.py
+          added: 173
+          removed: 1
+        - path: tests/test_ingest_non_html.py
+          added: 16
+          removed: 61
+        - path: tests/test_page_chunker.py
+          added: 197
+          removed: 0
+        - path: tests/test_page_splitter.py
+          added: 92
+          removed: 0
+        - path: tests/test_pipeline.py
+          added: 26
+          removed: 26
+        - path: tests/test_pipeline_images.py
+          added: 10
+          removed: 10
+        - path: tests/test_row_budget.py
+          added: 135
+          removed: 0
+        - path: tests/test_sentence_chunker.py
+          added: 91
+          removed: 0
+        - path: tests/test_sync.py
+          added: 23
+          removed: 0
+        - path: tests/test_task_outcome.py
+          added: 64
+          removed: 0
+        - path: tests/test_web_fetch.py
+          added: 54
+          removed: 1
+      evidence:
+        - name: make check exit 0 at each round-2 commit (4566 tests, ratchets, import-linter, openapi)
+          status: pass
+        - name: 'F1 gap-binary tests failed first (ERROR record with traceback) and pass: 202, task failed with exact reason, one WARN, exc_info None, nothing stored'
+          status: pass
+        - name: 'F3 Settings and PageChunker boundary tests: 20000 and 16385 raise naming chunk_max_chars, 16384 accepted'
+          status: pass
+      open_questions:
+        - 'F1: handling in task_terminal tripped efferent coupling (0 to 2), module_size and avg_complexity on tasks.py, so the fallback was used: TaskOutcome in daemon/task_outcome.py wraps task_terminal for the two content jobs.'
+        - 'F3: the Settings bound is Field(le=16384) with a test pinning it to RowBudget().max_chunk_bytes // 4, not a validator importing RowBudget, because config.py has efferent coupling 0 and a core-config import of db would invert the layering.'
+      prose: |
+        F1 TaskOutcome; F2 URL sniff reverted, _accept and _reject_binary extractions pay down
+        IngestionRoutes (module_size 199 to 188) and CaptureRoutes; F3 and nits as listed.
+    - mission: m-2026-10-22-005
+      round: 3
+      created_at: "2026-10-22T09:06:53Z"
+      author: rmh
+      verdict: pass
+      confidence: 0.9
+      files_changed:
+        - path: .oo-audit.jsonl
+          added: 13
+          removed: 0
+        - path: .oo-baseline.json
+          added: 153
+          removed: 36
+        - path: .oo-coupling-audit.jsonl
+          added: 9
+          removed: 0
+        - path: .oo-coupling-baseline.json
+          added: 96
+          removed: 26
+        - path: .suppression-audit.jsonl
+          added: 9
+          removed: 0
+        - path: .suppression-baseline.json
+          added: 9
+          removed: 9
+        - path: src/quarry/config.py
+          added: 2
+          removed: 2
+        - path: src/quarry/content_guard.py
+          added: 136
+          removed: 0
+        - path: src/quarry/daemon/captured_body_ingest.py
+          added: 188
+          removed: 0
+        - path: src/quarry/daemon/collection_worker.py
+          added: 1
+          removed: 1
+        - path: src/quarry/daemon/content_jobs.py
+          added: 22
+          removed: 30
+        - path: src/quarry/daemon/ingest_jobs.py
+          added: 31
+          removed: 184
+        - path: src/quarry/daemon/ingest_queue.py
+          added: 1
+          removed: 1
+        - path: src/quarry/daemon/ingest_unit.py
+          added: 1
+          removed: 1
+        - path: src/quarry/daemon/refusal_aware_terminal.py
+          added: 51
+          removed: 0
+        - path: src/quarry/daemon/routes/captures.py
+          added: 7
+          removed: 12
+        - path: src/quarry/daemon/routes/content_group.py
+          added: 56
+          removed: 0
+        - path: src/quarry/daemon/routes/ingestion.py
+          added: 15
+          removed: 28
+        - path: src/quarry/db/chunk_store.py
+          added: 9
+          removed: 11
+        - path: src/quarry/db/chunk_table.py
+          added: 29
+          removed: 47
+        - path: src/quarry/db/document_ref.py
+          added: 44
+          removed: 0
+        - path: src/quarry/db/row_budget.py
+          added: 70
+          removed: 0
+        - path: src/quarry/ingestion/__init__.py
+          added: 2
+          removed: 2
+        - path: src/quarry/ingestion/chunk_store_funnel.py
+          added: 3
+          removed: 3
+        - path: src/quarry/ingestion/chunker.py
+          added: 0
+          removed: 114
+        - path: src/quarry/ingestion/fetched_body.py
+          added: 141
+          removed: 0
+        - path: src/quarry/ingestion/file_indexer.py
+          added: 1
+          removed: 1
+        - path: src/quarry/ingestion/page_chunker.py
+          added: 113
+          removed: 0
+        - path: src/quarry/ingestion/page_splitter.py
+          added: 101
+          removed: 0
+        - path: src/quarry/ingestion/sentence_chunker.py
+          added: 98
+          removed: 0
+        - path: src/quarry/ingestion/streaming.py
+          added: 23
+          removed: 33
+        - path: src/quarry/ingestion/web_fetch.py
+          added: 70
+          removed: 87
+        - path: tests/test_agent_memory.py
+          added: 14
+          removed: 13
+        - path: tests/test_captured_body_ingest.py
+          added: 152
+          removed: 0
+        - path: tests/test_chunk_store.py
+          added: 2
+          removed: 18
+        - path: tests/test_chunk_store_funnel.py
+          added: 20
+          removed: 20
+        - path: tests/test_chunker.py
+          added: 0
+          removed: 145
+        - path: tests/test_config.py
+          added: 29
+          removed: 0
+        - path: tests/test_content_guard.py
+          added: 154
+          removed: 0
+        - path: tests/test_content_jobs.py
+          added: 60
+          removed: 1
+        - path: tests/test_content_routes.py
+          added: 341
+          removed: 0
+        - path: tests/test_daemon_capture.py
+          added: 13
+          removed: 0
+        - path: tests/test_document_ref.py
+          added: 40
+          removed: 0
+        - path: tests/test_fetched_body.py
+          added: 158
+          removed: 0
+        - path: tests/test_http_server.py
+          added: 2
+          removed: 2
+        - path: tests/test_ingest_jobs.py
+          added: 173
+          removed: 1
+        - path: tests/test_ingest_non_html.py
+          added: 16
+          removed: 61
+        - path: tests/test_page_chunker.py
+          added: 197
+          removed: 0
+        - path: tests/test_page_splitter.py
+          added: 92
+          removed: 0
+        - path: tests/test_pipeline.py
+          added: 26
+          removed: 26
+        - path: tests/test_pipeline_images.py
+          added: 10
+          removed: 10
+        - path: tests/test_refusal_aware_terminal.py
+          added: 64
+          removed: 0
+        - path: tests/test_row_budget.py
+          added: 135
+          removed: 0
+        - path: tests/test_sentence_chunker.py
+          added: 91
+          removed: 0
+        - path: tests/test_sync.py
+          added: 23
+          removed: 0
+        - path: tests/test_web_fetch.py
+          added: 54
+          removed: 1
+      evidence:
+        - name: make check exit 0 (4566 passed, ratchets green)
+          status: pass
+      open_questions:
+        - docs/architecture.tex is outside the contract write_set, so it is committed but not declared; rebuild docs/architecture.pdf.
+      prose: |
+        Renamed the daemon TaskOutcome to RefusalAwareTerminal, docstring note, architecture.tex refs.

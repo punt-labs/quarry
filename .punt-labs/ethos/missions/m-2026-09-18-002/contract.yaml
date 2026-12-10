@@ -1,0 +1,133 @@
+mission_id: m-2026-09-18-002
+status: closed
+type: implement
+created_at: "2026-09-18T14:39:33Z"
+updated_at: "2026-09-18T23:01:50Z"
+closed_at: "2026-09-18T23:01:50Z"
+repo: /home/jfreeman/Coding/punt-labs/quarry/.claude/worktrees/agent-memory-loop
+leader: claude
+worker: rmh
+evaluator:
+    handle: gvr
+    pinned_at: "2026-09-18T14:39:33Z"
+    hash: b7a6195a8b089b7031d604494a7fc3e7312277b4ae7444d3ac6778a836b38119
+inputs:
+    files:
+        - docs/design/agent-memory-loop.md
+        - src/quarry/hooks.py
+        - src/quarry/hooks_agent.py
+        - src/quarry/session_transcript.py
+        - src/quarry/transcript_reader.py
+        - src/quarry/ethos_handle.py
+        - src/quarry/ethos_memory.py
+        - src/quarry/doctor_ethos.py
+        - src/quarry/doctor_memory.py
+        - src/quarry/daemon_capture.py
+        - src/quarry/daemon/routes/ingestion.py
+        - src/quarry/daemon/routes/base.py
+        - src/quarry/daemon/routes/captures.py
+        - src/quarry/retrieval/fusion.py
+        - src/quarry/lesson.py
+        - src/quarry/mcp_server.py
+        - src/quarry/cli_ingest.py
+        - src/quarry/__main__.py
+        - src/quarry/enable.py
+        - CLAUDE.md
+write_set:
+    - src/quarry
+    - tests
+    - plugin
+    - CHANGELOG.md
+    - README.md
+    - .oo-baseline.json
+    - .oo-audit.jsonl
+    - .oo-coupling-baseline.json
+    - .oo-coupling-audit.jsonl
+    - .suppression-baseline.json
+    - .suppression-audit.jsonl
+success_criteria:
+    - 'A re-grounded write-set delta against b0684cd opens the result, then all three loops are implemented per the ratified design: MemoryType enum + 400-on-unknown (D1), SubagentStop identity-validated attribution + unattributed non-identities (D2), quarry enable vendored-ext refresh (D3), guide v2 block, quarry missions sync (CLI+MCP+slash), SubagentStop distilled report.'
+    - Every commit passes `make check` including the three merge-base ratchets; only the re-derived, audited OO relaxes are used (R7 withdrawn); zero suppressions added; the touched files are OO-cleaner than found.
+    - Four-surface parity holds with the equivalence tests from design f.3 (CLI==MCP request sequences for missions sync; identical 400 body for unknown memory_type across /remember /ingest /capture; capture summary persists per chunk); test count rises, coverage does not decrease; hermetic per DES-047.
+    - quarry->ethos one-way dependency intact (no ethos import/call, no daemon path-read); DES-041 honored (scrub-before-store, thin hook, bounded third door); agent memory remains cross-project.
+    - Evaluator gvr accepts the implementation as complete and faithful to the ratified design, with the five bug classes checked.
+budget:
+    rounds: 3
+    reflection_after_each: false
+current_round: 2
+context: |
+    IMPLEMENTATION MISSION for bead quarry-fbj9 — the agent-memory write/feedback/
+    distillation loop. The operator has RATIFIED the design (2026-09-18). Build it.
+
+    THE SPEC is the ratified design at docs/design/agent-memory-loop.md (in this
+    worktree, committed). Read it end to end; sections b–h are the plan, e.1/e.2/e.3 are the
+    CREATE/MODIFY/DELETE write-set, f is the test plan. Implement all three loops:
+    (1) persist habit + attribution (versioned "## Memory (quarry guide v2)" block,
+    single MemoryType enum, 400 on unknown type, subagent passes own handle);
+    (2) evaluator feedback -> memory-<worker> via leader-run idempotent
+    `quarry missions sync` reading the ethos mission YAML trio; (3) SubagentStop
+    files the subagent's final report as an `observation` (no LLM, no per-hook
+    engine).
+
+    ** RE-GROUND FIRST (mandatory). ** The design was written against HEAD a0a4ac4;
+    current main is b0684cd. Two decomposition PRs landed since and moved the code
+    the design cites:
+      - #512 decomposed ingestion/pipeline.py (1475 -> 138 lines). The DES-041
+        scrub choke point the design references at "pipeline.py:450-456" HAS MOVED
+        into the new ingestion modules (chunk_store_funnel.py / progressive.py /
+        etc.). Find the current single scrub-before-store choke point and cite it
+        correctly; do NOT reintroduce a pipeline.py line reference.
+      - #518 decomposed hooks.py (783 -> 479 lines), extracting
+        session_start_templates.py and sync_lock.py. hooks.py is now UNDER the 500
+        cap, so the design's "extract handle_pre_compact to hooks_compact.py to get
+        under 500" is NO LONGER REQUIRED to clear the cap. Only extract if it still
+        earns its keep on its own merits; otherwise drop relax R-for-hooks and the
+        hooks_compact.py split, and re-derive the module_size/coupling relaxes
+        against the ACTUAL current sizes. mcp_server.py is still 553 (>500), so its
+        extraction (mcp_missions.py + mcp_guard.py, NOT growth) still stands.
+    Before writing code, produce a short re-grounded write-set delta (what in the
+    design's e.1/e.2/e.3 changed against b0684cd) as the first section of your
+    result, then implement to it.
+
+    RATIFIED DECISIONS (implement exactly):
+      D1 - unknown memory_type returns 400 on /remember, /ingest, /capture via one
+           shared validator over a single MemoryType enum (replace the three
+           hand-copied vocabularies in fusion.py / doctor_memory.py / base.py).
+      D2 - SubagentStop: resolve the handle as agent_type IFF it is a registered
+           ethos identity (identities/<handle>.yaml exists under the nearest
+           vendored .punt-labs/ethos/identities/ or global), after regex-validating
+           agent_type (^[a-z0-9-]{1,64}$) so it can never become a path segment;
+           else "" (unattributed, no distilled memory). Read-only filesystem check
+           via the new EthosTree locator; call NO ethos code.
+      D3 - `quarry enable` refreshes the vendored .ext/quarry.yaml guide blocks
+           (refresh-only, never creating); install keeps the global tree; doctor
+           stays read-only. Produces a working-tree diff (committed via PR).
+      D4+C7 - the scoped OO relaxes are pre-authorized, but RE-DERIVED against
+           current sizes (R7 is withdrawn; the hooks.py relax is likely moot now).
+           Each relax names file+metric+why-unavoidable and is offset by another
+           metric improving in the same file. Anything beyond the audited list is
+           escalated to the leader, not self-approved.
+
+    HARD CONSTRAINTS:
+      - quarry -> ethos ONE-WAY dependency: read ethos sidecar files on disk;
+        NEVER import or call ethos code; no daemon path-read route (Loop 2 reads
+        the mission YAML client-side and posts content via /remember).
+      - Every-surface-or-none: memory_type validation and the missions verb exist
+        on CLI + MCP + (HTTP is /remember) + slash simultaneously, with the
+        equivalence tests named in design f.3.
+      - DES-041: scrub-before-store, fail-closed; capture hook stays thin (no
+        per-hook engine); the new SubagentStop distilled write is a third
+        DaemonCaptureSender door, bounded (5 s), returns {} on every path.
+      - Agent memory stays cross-project (no project scoping added).
+      - LEADER-AUTHORED, OUT OF YOUR WRITE-SET (do not touch): DESIGN.md,
+        docs/WORKFLOW.md, docs/design/. The leader writes DES-055, relocates the
+        design doc to docs/design/, and adds the WORKFLOW line. You own src/quarry,
+        tests, plugin, CHANGELOG.md, README.md, and the baseline files.
+
+    COMMIT DISCIPLINE: Commit incrementally — one commit per logical step (the
+    design's h "internal commit order" is a good spine). Each commit must pass
+    `make check` (lint + type + tests + the three merge-base ratchets). Do not
+    accumulate more than 30 minutes of uncommitted changes. No suppressions
+    (# noqa / # type: ignore / # pyright: ignore / --no-verify / xfail) to pass
+    checks — fix the code or escalate. Make a real OO improvement on the files you
+    touch, sized to the opportunity.

@@ -1,0 +1,61 @@
+results:
+    - mission: m-2026-09-03-003
+      round: 1
+      created_at: "2026-09-03T14:40:07Z"
+      author: adb
+      verdict: pass
+      confidence: 0.97
+      files_changed:
+        - path: teams/quarry.yaml
+          added: 51
+          removed: 0
+        - path: teams/engineering.yaml
+          added: 0
+          removed: 1
+      evidence:
+        - name: teams/quarry.yaml has exactly 8 members, name quarry, repositories [punt-labs/quarry] (manual review + PyYAML parse)
+          status: pass
+        - name: teams/engineering.yaml diff is exactly one removed line (- punt-labs/quarry), verified via git diff
+          status: pass
+        - name: ethos team schema conformance (name/repositories/members/collaborations fields match `ethos team schema` reference)
+          status: pass
+        - name: npx markdownlint-cli2 "**/*.md" (repo's only CI-enforced lint gate; teams/*.yaml is out of its scope, confirmed via .github/workflows/lint.yml)
+          status: pass
+        - name: uv run --with pyyaml python3 -c "yaml.safe_load(...)" on both files
+          status: pass
+        - name: git status --short shows only the two write-set files touched; one clean commit ce5cd61 on feat/quarry-team; no branch created, no push
+          status: pass
+      prose: |
+        Mission contract m-2026-09-03-003 was found stored in quarry's per-repo
+        ethos tree (/home/jfreeman/Coding/punt-labs/quarry/.punt-labs/ethos/missions/m-2026-09-03-003/contract.yaml),
+        not the global tree or the team repo — `ethos mission show m-2026-09-03-003`
+        resolved it correctly regardless of invocation cwd.
+
+        Created teams/quarry.yaml in the house style of teams/engineering.yaml
+        and lux's teams/lux.yaml: 8 members (jfreeman/ceo, claude/coo,
+        rmh/python-specialist, gvr/python-language-design, kpz/ml-specialist,
+        djb/security-engineer, mdm/cli-specialist, adb/infra-engineer) with
+        brief section comments naming each specialist's quarry domain, and a
+        reports_to graph (coo -> ceo; each specialist -> coo) mirroring the
+        house style. No collaborates_with edges were added since the contract's
+        success criteria specified only the reports_to graph.
+
+        Edited teams/engineering.yaml to remove only the `- punt-labs/quarry`
+        repositories line; no other line changed.
+
+        This repo has no Makefile and no yaml linter; the only CI-enforced
+        quality gate is markdownlint on **/*.md (.github/workflows/lint.yml),
+        which passed with 0 issues. Additionally validated both YAML files
+        parse correctly with PyYAML and conform to the `ethos team schema`
+        field reference (name, repositories, members, collaborations).
+
+        `ethos team show quarry` reports "team not found" and `ethos team
+        show engineering` still lists punt-labs/quarry — both commands read
+        from ethos's registered-team database (populated via `ethos team
+        create`), not live from the working tree's teams/*.yaml files. That
+        database was out of scope for this mission's write_set
+        (teams/quarry.yaml, teams/engineering.yaml only) and was not touched.
+
+        Committed both files in one commit (ce5cd61) with a conventional
+        message referencing quarry-teuk. Did not create a branch, push, or
+        open a PR per the contract.

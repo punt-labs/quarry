@@ -1,0 +1,119 @@
+mission_id: m-2026-09-09-001
+status: closed
+type: implement
+created_at: "2026-09-09T05:14:15Z"
+updated_at: "2026-09-09T05:59:01Z"
+closed_at: "2026-09-09T05:59:01Z"
+repo: /home/jfreeman/Coding/punt-labs/quarry
+leader: claude
+worker: gvr
+evaluator:
+    handle: rmh
+    pinned_at: "2026-09-09T05:14:15Z"
+    hash: 0539f8bf81b60a98eeba5626db10ecea2aeb909731ec33b7abf74624a5cc7aed
+inputs:
+    files:
+        - src/quarry/ingestion/pipeline.py
+        - src/quarry/ingestion/text_format.py
+        - src/quarry/ingestion/streaming.py
+        - src/quarry/ingestion/ingest_stats.py
+        - src/quarry/ingestion/__init__.py
+        - src/quarry/results.py
+        - DESIGN.md
+        - CLAUDE.md
+write_set:
+    - .tmp/missions/results/hb9u-pipeline-design.md
+success_criteria:
+    - A design document exists at .tmp/missions/results/hb9u-pipeline-design.md with all seven sections (a-g) above, grounded in the CURRENT pipeline.py (not the bead's stale counts).
+    - The target class model eliminates the repeated ~10-arg context threading and reduces pipeline.py to at most one thin orchestration module (or removes it), every proposed module projected under 500 lines, with a precise CREATE/MODIFY/DELETE implementation write-set.
+    - The design proves (with a before/after import graph) that it does not trip the quarry-w1jr circular-import cycle, and preserves the DES-036 single-funnel overwrite-delete and the Database facade convention.
+    - A behavior-equivalence test plan names the formats and non-file paths to exercise and shows coverage will not decrease; the OO metric projection is ratchet-honest.
+    - Evaluator rmh accepts the design as directly implementable with no substantive gaps.
+budget:
+    rounds: 2
+    reflection_after_each: false
+current_round: 2
+context: |
+    Bead: quarry-hb9u (P1, cluster:standards). DESIGN MISSION ONLY — produce a
+    decomposition design for src/quarry/ingestion/pipeline.py. Do NOT write any
+    production code, tests, or touch pipeline.py. Your single deliverable is the
+    design document at the write_set path. The design's proposed implementation
+    write-set IS the output of this mission; a later implementation mission will
+    execute it.
+
+    PROBLEM (verified against current main, do not trust the bead's stale line
+    counts): pipeline.py is 1133 lines, 0 classes, 20 module-level functions — a
+    procedural god module over the 500-line cap (CLAUDE.md Code Quality) and a
+    textbook PY-OO-7 strategy-pattern trigger. The functions split into:
+      - File dispatch: ingest_document (suffix router) → ingest_pdf / ingest_image
+        / _ingest_text_like(fmt, ...). All thread the SAME ~10-arg context by hand
+        (file_path, database, settings, overwrite, collection, document_name,
+        progress_callback, agent_handle, memory_type, summary).
+      - Non-file paths: ingest_content, ingest_url, ingest_sitemap, ingest_auto,
+        _bulk_ingest_entries — URL/sitemap/bulk flows that ALSO converge on the
+        same store step. The design MUST account for these, not just file formats.
+      - The single funnel: _chunk_embed_store (pages → DocumentStreamer.build_chunks
+        → progressive insert; the overwrite-delete choke point lives here and is
+        gated on chunks existing — a fail-closed invariant that must be preserved).
+      - Helpers: _make_progress, _scrub_metadata, _entry_is_current,
+        _pages_are_deterministic, _extract_pages, _extract_image_pages,
+        _extract_inline_pages, _ingest_multipage_image, plan_file_chunks.
+
+    ALREADY MATURE (do not re-extract; build on these): per-format extraction is
+    already a strategy — TEXT_LIKE_FORMATS maps a suffix to a TextLikeFormat
+    (text_format.py) that owns .extract/.stats/.read_verb/.unit_label; extractors
+    live in quarry/extractors/*; chunk/embed/store is DocumentStreamer
+    (streaming.py). The gap is the ORCHESTRATION layer in pipeline.py, still
+    procedural.
+
+    HARD INVARIANTS the design must honor and explicitly address:
+      1. Database facade convention (CLAUDE.md): functions accept `database:
+         Database`, never a raw LanceDB. Any new class holds/receives the Database
+         facade; do not re-wrap via Database(db).
+      2. DES-036: the CaptureWriter choke point and the single overwrite-delete in
+         _chunk_embed_store are load-bearing. The decomposition must keep exactly
+         ONE convergence point for chunk→embed→store and the gated delete.
+      3. Circular-import trap (related bead quarry-w1jr): the latent cycle is
+         extractors → code_extractor → text_splitter → ingestion/__init__ →
+         pipeline → extractors.code_extractor. ingestion/__init__.py imports
+         pipeline at package import (see the comment at pipeline.py:37). The design
+         MUST show the post-decomposition import graph and PROVE (not assert) that
+         new modules/classes do not deepen or trip this cycle. If the decomposition
+         can also break w1jr cleanly, note it as a welcome adjacent win — but never
+         at the cost of behavior change.
+      4. No behavior change across all 20+ formats and all four non-file paths.
+         Same IngestResult / SitemapResult shapes, same progress messages, same
+         fail-closed delete semantics.
+      5. OO rules (../.claude/rules/python-oo-*.md): from __future__ import
+         annotations; exact type annotations, no Any; Protocol for structural
+         typing at boundaries; @dataclass(frozen=True) for the shared context;
+         single responsibility per class; composition over inheritance; no
+         # noqa / # type: ignore / # pyright: ignore to pass checks.
+
+    WHAT THE DESIGN MUST PRODUCE (the document sections):
+      a. Current-state map: accurate inventory of the 20 functions grouped by
+         responsibility, the shared-context arg set, and the funnel.
+      b. Target class model: concrete names and responsibilities. Candidate shape
+         to evaluate (propose better if warranted): a frozen IngestContext
+         dataclass for the threaded args; a FormatStrategy Protocol (or reuse
+         TextLikeFormat) selected by suffix; an Ingester service that resolves
+         source→strategy and drives extract→_chunk_embed_store; a place for the
+         URL/sitemap/bulk flows (own service or methods on Ingester). Show how the
+         ~10-arg threading collapses.
+      c. Implementation write-set: exact files to CREATE, MODIFY, DELETE, with a
+         one-line responsibility each and projected line counts (every module
+         under 500; pipeline.py's residual role, if any, stated). This is the
+         write-set the implementation mission will run — be precise.
+      d. Import-graph proof re w1jr (section 3 above): before/after graph.
+      e. Behavior-equivalence test plan: how existing tests pin behavior, what new
+         tests assert the class model, and the specific formats/paths that must be
+         exercised (PDF, image incl. multipage, each text-like format, URL,
+         sitemap, bulk, auto). Coverage must not decrease.
+      f. OO metric projection: which of the 11 ratchet metrics improve on the
+         touched files (method_ratio, encapsulation, module_size, class ratios,
+         init/public-attr violations) — ratchet-honest, no cosmetic gaming.
+      g. Rollback coherence: confirm the whole change is ONE revertible PR; if it
+         is not, propose the minimal ordered split.
+
+    Commit the single design doc when complete (one commit; make check need not
+    run for a docs-only .tmp artifact, but the doc must be self-consistent).

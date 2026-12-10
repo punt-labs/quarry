@@ -1,0 +1,125 @@
+results:
+    - mission: m-2026-09-19-002
+      round: 1
+      created_at: "2026-09-19T16:46:56Z"
+      author: rmh
+      verdict: pass
+      confidence: 0.9
+      files_changed:
+        - path: AGENTS.md
+          added: 56
+          removed: 33
+        - path: CONTRIBUTING.md
+          added: 31
+          removed: 17
+        - path: docs/README.md
+          added: 43
+          removed: 3
+        - path: docs/architecture.tex
+          added: 400
+          removed: 119
+        - path: docs/claude-code-quarry.tex
+          added: 52
+          removed: 16
+        - path: docs/improving-agent-memory.md
+          added: 32
+          removed: 3
+        - path: docs/smoke-test.md
+          added: 142
+          removed: 7
+        - path: prfaq.tex
+          added: 118
+          removed: 89
+      evidence:
+        - name: make check (lint-docs, ruff, mypy, pyright, pytest 4040 passed / 3 skipped / 62 deselected, oo + coupling + suppression ratchets, import-linter, openapi)
+          status: pass
+        - name: make docs (pdflatex prfaq + biber, architecture, claude-code-quarry)
+          status: pass
+        - name: fuzz docs/claude-code-quarry.tex (Z type-check, no errors)
+          status: pass
+        - name: MCP tool count verified live — mcp.list_tools() returns 13 (find, ingest, remember, learn, list, show, delete, register_directory, deregister_directory, sync_all_registrations, status, use, missions_sync)
+          status: pass
+        - name: hooks.json verified — SessionStart x2 scripts, PostToolUse (quarry tools, WebFetch, WebSearch, Read), PreCompact, SessionEnd, SubagentStop
+          status: pass
+        - name: test count verified — uv run pytest --collect-only -q sums to 4,041 items in the default selection
+          status: pass
+        - name: SUPPORTED_EXTENSIONS verified at src/quarry/ingestion/format_strategies.py:36, re-exported from pipeline.py and quarry.ingestion
+          status: pass
+        - name: ethos pin order verified — ethos_tree.py _PIN_FILES reads .punt-labs/ethos.yaml then legacy .punt-labs/ethos/config.yaml
+          status: pass
+        - name: AGENTS.md library sample run live against the daemon (TargetResolver.connect + SearchRequest returned 1 hit)
+          status: pass
+        - name: smoke-test 2.20/2.21 outputs captured live — `quarry missions sync --dry-run` prints one line; `remember --memory-type bogus` exits 1 with the daemon's 400 text
+          status: pass
+        - name: no production code or tests modified (git diff --numstat 6587c70..HEAD lists only the eight write-set docs and their rebuilt PDFs)
+          status: pass
+      open_questions:
+        - 'The contract says the MCP tool count is 12; the live server registers 13 (learn was already the twelfth; missions_sync is the thirteenth). The docs now say 13. Two files outside my write set still say twelve: CHANGELOG.md Unreleased (''missions_sync (MCP, the twelfth tool)'') and the comment at tests/test_mcp_server.py:35 (its _EXPECTED_TOOLS set correctly holds 13 names). Leader to correct.'
+        - CLAUDE.md (leader-owned) 'Database facade convention' still names src/quarry/ingestion/url_ingester.py, which no longer exists (web_ingest.py replaced it).
+        - 'prfaq.tex: the prfaq plugin''s PreToolUse prose-lint denies any write while the file holds a tier-1 term, and the pre-existing text had 46 `---` em dashes plus `seam`/`genuinely`. I rewrote every one (colon/semicolon/comma/parenthetical) in the same commit so the file is writable again; this touches operator prose beyond the contract''s line list — please review that commit (95c23ee). Non-blocking rationed warnings (sentences over 30 words in the original prose) remain.'
+        - 'docs/smoke-test.md grew from 43 to 49 checks, not 46: I also added `learn` checks (1.15, 2.19) so the ''exercises every MCP tool'' claim stays true, plus the three contract checks (1.16/2.20 missions sync dry-run, 2.21 unknown memory_type 400, 5.1 live SubagentStop distillation with an unattributed control).'
+        - docs/README.md now indexes every un-indexed doc (design/, the DES-031 v2 set, spec/, openapi.json, the multihost requirements, lux PRDs, investigations/), not only the design doc.
+        - 'docs/claude-code-quarry.tex: probcli is not installed on this host, so only the fuzz type-check ran; no schema was changed, only prose and the validation tables.'
+      prose: |
+        All eight write-set docs refreshed for DES-055 and their pre-existing
+        staleness, one commit per file group (7 commits, ac3d95a..e046432 on
+        feat/agent-memory-loop). Every figure was checked against the working
+        tree before writing: hooks.json, mcp_server.py + mcp_missions.py (13
+        tools, confirmed via mcp.list_tools()), memory_types.py, ethos_tree.py,
+        cli_missions.py, format_strategies.py, `quarry --help`, openapi.json
+        paths, module docstrings for every new table row, wc -l for module
+        sizes, and a real pytest collection (4,041). architecture.tex got the
+        full sweep: test count, tier lists, url_ingester.py/serve/web-captures/
+        session-notes/asyncio.Task/PID-lock/mcp-proxy-config references,
+        thirteen tools, the six additional hook events with subsections, the
+        closed memory_type vocabulary, pin resolution order, a new Agent-Memory
+        Write Loop subsection, and the concurrency matrix (CLI mutating ops are
+        fire-and-forget under daemon-first). make check is green; make docs
+        builds all three PDFs; fuzz type-checks the Z spec.
+    - mission: m-2026-09-19-002
+      round: 2
+      created_at: "2026-09-19T17:06:42Z"
+      author: rmh
+      verdict: pass
+      confidence: 0.95
+      files_changed:
+        - path: AGENTS.md
+          added: 1
+          removed: 1
+        - path: docs/architecture.tex
+          added: 4
+          removed: 3
+        - path: prfaq.tex
+          added: 3
+          removed: 3
+      evidence:
+        - name: 'DEFECT 1 fixed — docs/architecture.tex HTTP table: /v1/captures/lookup GET -> POST; verified docs/openapi.json:831-834 ("post", operationId lookup_v1_captures_lookup_post)'
+          status: pass
+        - name: 'DEFECT 2 fixed — docs/architecture.tex CLI table: `ingest <url>` — URL-only, local files via register + sync; verified src/quarry/cli_ingest.py:3-6 (module docstring), :71 (Argument help ''URL to ingest''), :91-95 (non-URL rejected); now consistent with the concurrency rationale at ~line 2072'
+          status: pass
+        - name: 'DEFECT 3 fixed — AGENTS.md ''Named Databases'': `use` is a per-process override for the session''s `quarry mcp`; each session isolated; only CLI `quarry use` persists; verified src/quarry/mcp_server.py:502 (SELECTION.override), src/quarry/db_pointer.py:139-141 (override is process-local, active() prefers it over persisted()), src/quarry/__main__.py:269-272 (CLI clear/persist)'
+          status: pass
+        - name: 'DEFECT 4 fixed — prfaq.tex:369, :664, :902 all read ''seven hooks'' (dropped ''registrations''); grep for ''hook registrations'' across prfaq.tex, docs/architecture.tex, AGENTS.md returns zero hits; hooks.json re-read: 9 registrations / 5 events, 7 enumerated behaviours'
+          status: pass
+        - name: make check (markdownlint 0 issues, ruff, mypy, pyright, pytest 4040 passed / 3 skipped / 62 deselected, oo ratchet PASS, coupling ratchet PASS, suppression ratchet PASS 219->211, import-linter 2 kept, openapi --check)
+          status: pass
+        - name: make docs (prfaq.pdf, docs/architecture.pdf, docs/claude-code-quarry.pdf all rebuilt)
+          status: pass
+        - name: fuzz docs/claude-code-quarry.tex (Z type-check, no output = clean)
+          status: pass
+        - name: docs only — git diff --numstat HEAD~1..HEAD lists AGENTS.md, docs/architecture.tex, prfaq.tex and the three rebuilt PDFs; no code, no tests; README.md/CLAUDE.md/CHANGELOG.md/DESIGN.md/docs/WORKFLOW.md/docs/design/ untouched
+          status: pass
+      prose: |
+        Round 2 fixes exactly the four factual defects gvr flagged, one commit
+        (9a33ce1 on feat/agent-memory-loop), everything gvr accepted left
+        intact. Each fix was verified against its source before editing:
+        openapi.json for the POST method, cli_ingest.py for URL-only ingest,
+        mcp_server.py + db_pointer.py + __main__.py for the per-process vs
+        persisted `use` semantics, and hooks.json for the hook count. For
+        defect 4 I took gvr's first option — "seven hooks" at all three sites,
+        consistent, since seven is what the surrounding prose enumerates. The
+        AGENTS.md sentence now says what the code does: the MCP `use` tool
+        overrides only the calling session's `quarry mcp` process, sessions are
+        isolated from one another, nothing is written to disk, and the
+        persistent default belongs to the CLI `quarry use`. make check, make
+        docs, and fuzz are all green.

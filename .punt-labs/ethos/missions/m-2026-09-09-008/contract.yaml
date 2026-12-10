@@ -1,0 +1,147 @@
+mission_id: m-2026-09-09-008
+status: closed
+type: implement
+created_at: "2026-09-09T06:01:09Z"
+updated_at: "2026-09-09T09:57:00Z"
+closed_at: "2026-09-09T09:57:00Z"
+repo: /home/jfreeman/Coding/punt-labs/quarry
+leader: claude
+worker: rmh
+evaluator:
+    handle: gvr
+    pinned_at: "2026-09-09T06:01:09Z"
+    hash: b7a6195a8b089b7031d604494a7fc3e7312277b4ae7444d3ac6778a836b38119
+inputs:
+    files:
+        - .tmp/missions/results/hb9u-pipeline-design.md
+        - src/quarry/ingestion/pipeline.py
+        - src/quarry/ingestion/text_format.py
+        - src/quarry/ingestion/streaming.py
+        - src/quarry/ingestion/__init__.py
+        - tests/test_pipeline.py
+write_set:
+    - src/quarry/ingestion/**
+    - src/quarry/backfill.py
+    - src/quarry/sync.py
+    - src/quarry/daemon/ingest_jobs.py
+    - src/quarry/daemon/fs_watchdog.py
+    - src/quarry/daemon/watch_submit.py
+    - tests/**
+    - .oo-baseline.json
+    - .oo-audit.jsonl
+    - .oo-coupling-baseline.json
+    - .oo-coupling-audit.jsonl
+    - .suppression-baseline.json
+    - .suppression-audit.jsonl
+success_criteria:
+    - All six new ingestion modules created and pipeline.py reduced to ~110 lines (ingest_document, plan_file_chunks, _pages_are_deterministic), exactly per the design §c write-set; src/quarry/sitemap.py is NOT modified.
+    - make check passes (lint, type, all tests, and the three merge-base ratchets) on every commit; regenerated .oo/.coupling/.suppression baselines + audit logs are staged; zero suppressions added.
+    - DES-036 preserved (grep shows exactly one _chunk_embed_store def, moved verbatim); the w1jr import-order invariant is enforced in format_strategies.py with a citing comment; `import quarry.ingestion` and `from quarry.ingestion.pipeline import ingest_document` succeed.
+    - The six monkeypatch.setattr(_chunk_embed_store) sites are ELIMINATED (converted to outcome assertions / direct funnel tests / boundary injection), NOT relocated — `grep -rn "monkeypatch.setattr" tests/` shows no setattr on a quarry.ingestion internal; boundary patch() targets are relocated per §c; `make test` is green with no newly-slow/network-touching tests; `pytest --co -q` collected count is strictly higher than before; behavior is unchanged across all formats and the four non-file paths.
+    - Evaluator gvr accepts the implementation as faithful to the design with no substantive findings.
+    - Commit incrementally — one commit per logical step (file group, single concern, or single PR-equivalent slice). Each commit must pass `make check`. Do not accumulate more than 30 minutes of uncommitted changes.
+budget:
+    rounds: 3
+    reflection_after_each: false
+current_round: 3
+context: |
+    Bead: quarry-hb9u (P1). IMPLEMENTATION mission. The design at
+    .tmp/missions/results/hb9u-pipeline-design.md (round 2, closed as pass; leader
+    + evaluator rmh verified) is the AUTHORITATIVE spec. Implement it faithfully.
+    Branch refactor/pipeline-decomp already exists — do NOT create branches, push,
+    or open PRs; the leader owns all git/GitHub operations. Commit locally per step.
+
+    GOAL: decompose src/quarry/ingestion/pipeline.py (1133 lines, 0 classes, 20
+    functions) into the six-module class model in the design's §b/§c, with NO
+    behavior change across all 20+ formats and the four non-file paths.
+
+    EXECUTE THE DESIGN'S WRITE-SET (§c) EXACTLY:
+      CREATE: ingestion/ingest_context.py (Progress, IngestContext),
+        format_strategies.py (ExtractedDocument, FormatStrategy Protocol,
+        PdfFormatStrategy/ImageFormatStrategy/TextLikeStrategy, resolve_strategy,
+        SUPPORTED_EXTENSIONS), chunk_store_funnel.py (_chunk_embed_store + _NO_STATS,
+        MOVED VERBATIM — same signature and body), web_ingest.py (ingest_content,
+        ingest_url, _extract_inline_pages, _scrub_metadata), bulk_ingest.py
+        (SafeEntrySelector, BulkIngestRunner), sitemap_ingest.py (ingest_sitemap,
+        ingest_auto, _bulk_ingest_entries rewired to the two bulk classes).
+      MODIFY: pipeline.py (shrinks to ~110 lines: ingest_document, plan_file_chunks,
+        _pages_are_deterministic), ingestion/__init__.py (re-export per §c — same
+        six names, __all__ unchanged), backfill.py + daemon/ingest_jobs.py (import
+        lines only, per §c).
+      DO NOT TOUCH src/quarry/sitemap.py — the optional SitemapDiscovery addition
+        was dropped by leader ruling; ingest_auto's inline computations stay in
+        sitemap_ingest.py.
+
+    HARD INVARIANTS (evaluator gvr and the leader will check each):
+      1. DES-036: _chunk_embed_store is the ONE convergence point; move it verbatim
+         (byte-identical signature + the fail-closed gated overwrite-delete). After
+         the split, `grep -rn "_chunk_embed_store(" src/` must show exactly one def.
+      2. quarry-w1jr import order: in format_strategies.py the extractors imports
+         (pdf_extractor, image_extractor) MUST appear textually before the
+         text_format import, with an explicit comment citing quarry-w1jr (design §d).
+         Verify `uv run python -c "import quarry.ingestion"` and
+         `from quarry.ingestion.pipeline import ingest_document` still succeed; do
+         NOT attempt to fix w1jr itself (out of scope — a separate bead).
+      3. Database facade convention: no new code takes a raw LanceDB;
+         IngestContext.database is the Database facade.
+      4. THE TEST SEAM IS THE HIGHEST-RISK STEP — and the leader has a firm ruling.
+         LEADER DIRECTIVE (operator preference): DO NOT relocate the six
+         `monkeypatch.setattr(pipeline, "_chunk_embed_store", ...)` sites in
+         tests/test_pipeline.py (lines ~643, 690, 812, 848, 913, 961) to web_ingest.
+         ELIMINATE them. Patching a module-internal attribute is exactly the fragile
+         idiom that created this design's silent-failure risk (a wrong/relocated
+         target no-ops silently), and it violates the project rule "mock at
+         boundaries (I/O, network, database), never internals." Replace each with a
+         cleaner seam that asserts the same behavior WITHOUT setattr on an internal:
+         preferred order — (a) assert on the observable outcome (the returned
+         IngestResult and/or the resulting DB/chunk state) instead of intercepting
+         the funnel; (b) move the funnel-gating assertions to the new
+         test_chunk_store_funnel.py, which tests _chunk_embed_store DIRECTLY (design
+         §e) — so ingest_content/ingest_url tests no longer need to intercept it at
+         all; (c) if a genuine seam is unavoidable, inject a boundary collaborator
+         (e.g. a fake DocumentStreamer/Database), not a module-attribute patch. The
+         goal: after this mission, `grep -rn "monkeypatch.setattr" tests/` shows no
+         setattr on a quarry.ingestion internal (_chunk_embed_store or any moved
+         function). If any single site genuinely cannot be converted without
+         disproportionate rework, STOP and report it to the leader rather than
+         relocating a setattr silently.
+         For the OTHER idiom — unittest.mock.patch("dotted.string") on BOUNDARY
+         dependencies (get_ocr_backend, and ingest_url when it is the external unit
+         under a sitemap/bulk caller) — follow §c's per-symbol, per-calling-context
+         relocation table; those are legitimate boundary patches and only their
+         dotted target moves. DO NOT blindly find/replace "quarry.ingestion.pipeline":
+         a wrong target does NOT raise — the mock silently no-ops, the real function
+         runs, a test may pass for the wrong reason or attempt a real network fetch.
+         After all test edits, run `make test` and treat any newly-slow, newly-
+         erroring, or network-touching test as a MISROUTED/MISSED seam, not a flake —
+         grep the test body to confirm which module the code-under-test's bare name
+         now resolves against.
+      5. Add the four new test files from §e (test_format_strategies.py,
+         test_bulk_ingest.py, test_ingest_context.py, test_chunk_store_funnel.py).
+         `uv run pytest --co -q` must report a STRICTLY HIGHER collected count after
+         than before; coverage must not decrease.
+      6. OO idiom (../.claude/rules/python-oo-*.md): from __future__ import
+         annotations; exact type annotations, no Any; Protocol at boundaries;
+         @dataclass(frozen=True, slots=True); Progress via __new__ (PY-CC-1) not
+         __init__; single responsibility; composition over inheritance. NO
+         suppressions (# noqa / # type: ignore / # pyright: ignore / --no-verify /
+         xfail) to pass checks — fix the code. The design adds none; you add none.
+
+    QUALITY GATE: `make check` must pass before EVERY commit, including the three
+    merge-base ratchets (check-oo, check-coupling, check-suppressions). This
+    decomposition is a real OO improvement (three strategy classes + two bulk
+    classes carry the method_ratio/cohesion gains; pipeline.py improves module_size
+    and complexity) — the ratchet should pass honestly. After all checks pass, run
+    `make update-oo` (and `make update-coupling` if coupling changed) and stage the
+    regenerated baselines + audit logs with your commits. Do not hand-edit baselines
+    to clear the gate; if a metric genuinely cannot avoid a scoped rebaseline, STOP
+    and report to the leader rather than gaming it.
+
+    Commit incrementally — one commit per logical step (file group, single concern,
+    or single PR-equivalent slice). Each commit must pass `make check`. Do not
+    accumulate more than 30 minutes of uncommitted changes. Suggested order: (1) the
+    three leaf modules ingest_context + chunk_store_funnel + format_strategies with
+    their new tests; (2) pipeline.py rewrite + its test patch-target updates; (3)
+    web_ingest + bulk_ingest + sitemap_ingest with new tests + their test
+    patch-target updates + backfill/ingest_jobs import lines; (4) __init__.py
+    re-exports; (5) baseline refresh.

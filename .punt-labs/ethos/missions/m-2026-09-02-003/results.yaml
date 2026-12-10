@@ -1,0 +1,489 @@
+results:
+    - mission: m-2026-09-02-003
+      round: 1
+      created_at: "2026-09-02T13:18:19Z"
+      author: rmh
+      verdict: pass
+      confidence: 0.9
+      files_changed:
+        - path: src/quarry/daemon/fs_watchdog.py
+          added: 55
+          removed: 71
+        - path: src/quarry/daemon/watch_tree.py
+          added: 195
+          removed: 0
+        - path: src/quarry/ignore_spec.py
+          added: 121
+          removed: 0
+        - path: src/quarry/sync_discovery.py
+          added: 92
+          removed: 93
+        - path: tests/test_fs_watchdog.py
+          added: 160
+          removed: 1
+        - path: tests/test_ignore_spec.py
+          added: 118
+          removed: 0
+        - path: tests/test_sync.py
+          added: 185
+          removed: 3
+        - path: CHANGELOG.md
+          added: 17
+          removed: 0
+        - path: .oo-baseline.json
+          added: 33
+          removed: 7
+        - path: .oo-audit.jsonl
+          added: 1
+          removed: 0
+        - path: .oo-coupling-baseline.json
+          added: 21
+          removed: 7
+        - path: .oo-coupling-audit.jsonl
+          added: 3
+          removed: 0
+      evidence:
+        - name: make check (full gate — lint, mypy, pyright, pytest, OO/coupling/suppression ratchets, import-linter, openapi check)
+          status: pass
+        - name: uv run pytest tests/test_fs_watchdog.py -q (8 tests, incl. ENOSPC partial-failure release + live create/ignore)
+          status: pass
+        - name: uv run pytest tests/test_sync.py tests/test_ignore_spec.py -q (TestIterWatchableDirs, TestIsWatchableDir, TestIgnoreRules — 19+ new tests)
+          status: pass
+        - name: full suite — 3334 passed, 3 skipped (ranx not installed), 25 deselected
+          status: pass
+      open_questions:
+        - 'Two coupling-ratchet metrics were relaxed with an inline audit-log justification (see prose) rather than further re-engineered: fs_watchdog.py avg_lcom (0.334->0.500) from the WatchdogSource.unschedule() Tell-Dont-Ask delegation, and sync_discovery.py efferent_coupling/lcom (1->2, 0.269->0.297) from importing the newly extracted IgnoreRules. Both are the direct, small, unavoidable shape of the two Extract-Class refactors this mission made and stay far inside their absolute thresholds (0.8 lcom, 7 efferent) — flagging for djb''s review rather than deciding unilaterally that the relax was the right final call.'
+      prose: |
+        ## What changed and why
+
+        DES-045d: the daemon's fs watchdog called `observer.schedule(root,
+        recursive=True)` on the raw registered root. inotify allocates one native
+        watch per directory, so a recursive schedule watched every ignored
+        subtree too (.git, .venv, node_modules, build output) — a real workspace
+        has far more ignored directories than watchable ones, and this blew the
+        fixed inotify watch budget the operator will not raise (quarry-0bej,
+        206k dirs vs. 65,536 default). A failed schedule also leaked every
+        partially-acquired watch, starving other registrations sharing the same
+        daemon (quarry-ndrj, 64,682 watches held for a 9k-dir tree).
+
+        Fix, in two extractions:
+
+        1. **`quarry/ignore_spec.py` (new) — `IgnoreRules`.** Extracted the
+           ignore-spec bookkeeping (`.gitignore` at every level, `.quarryignore`
+           at the root, the built-in scratch defaults) out of
+           `sync_discovery.FileDiscovery` into its own composed class. This is the
+           ONE centralized pruning component the contract required — every
+           consumer of "is this directory/file ignored" goes through it, not a
+           duplicated pattern list.
+        2. **`sync_discovery.FileDiscovery`** now composes `IgnoreRules` and
+           exposes two new public methods on the SAME walk seam `discover()`
+           already used (refactored into a shared `_pruned_walk()` generator):
+           `iter_watchable_dirs(start=None)` — yields every directory surviving
+           pruning, topdown (parent before child) — and `is_watchable_dir(dirpath)`
+           — a single-directory check for a directory that appears after the
+           initial walk (a live create event). Both reuse the identical
+           `IgnoreRules.keeps_dir()` predicate `discover()`'s directory filter
+           uses, so a live watch and a bulk scan can never disagree about what is
+           ignored.
+        3. **`quarry/daemon/fs_watchdog.py` rewritten**, and split into a new
+           `quarry/daemon/watch_tree.py` (`WatchedTree` + `WatchdogHandler`):
+           `WatchdogSource.schedule()` builds one `FileDiscovery` for the root,
+           refuses immediately if the root itself is unwatchable (unresolvable or
+           an excluded temp/scratch root), then schedules ONE non-recursive
+           watchdog watch per directory `iter_watchable_dirs()` yields.
+           `WatchedTree` tracks the acquired `{directory: ObservedWatch}` map;
+           `WatchdogHandler.on_any_event` routes a **directory** create/move-in
+           event to `watch_new_subtree()` (walks + schedules the new subtree
+           through the SAME `FileDiscovery`, watching it iff not ignored — a
+           bulk-scan-equivalent decision) and a directory delete/move-out event to
+           `forget_subtree()` (drops stale `ObservedWatch` bookkeeping, best-effort
+           unschedule, so a long-uptime daemon watching many created/removed
+           directories doesn't accumulate stale watch handles). **A mid-tree
+           `OSError` (ENOSPC or otherwise) during the initial `schedule_tree()`
+           releases every watch already acquired for that ONE tree** (`tree.
+           release()`) before `schedule()` returns `None` — proven by
+           `test_schedule_failure_releases_partial_watches_and_spares_other_trees`,
+           which injects a failure on the 3rd of 4 directories, asserts exactly 2
+           releases, and proves a wholly separate registration keeps receiving
+           events afterward (the quarry-ndrj starvation this closes).
+
+        ## DRY audit — every path that walks/watches/filters registered-directory contents
+
+        | # | Path | file:line | Status |
+        |---|------|-----------|--------|
+        | 1 | Bulk scan discovery | `src/quarry/sync_discovery.py` `FileDiscovery.discover()`/`_pruned_walk()` (~101-198) | Routes through the seam — now composes `IgnoreRules` (`ignore_spec.py`) instead of owning gitignore-reading/matching itself |
+        | 2 | Sync-plan computation | `src/quarry/sync_planner.py:81,104` `SyncPlanner.__new__`/`compute()` builds `FileDiscovery(directory)` and calls `.discover()` | Routes through the seam (unchanged — already did) |
+        | 3 | Live-watch scheduling | `src/quarry/daemon/fs_watchdog.py` `WatchdogSource.schedule()`; `src/quarry/daemon/watch_tree.py` `WatchedTree.schedule_tree()`/`watch_new_subtree()` | **This mission's fix** — now routes through `FileDiscovery.iter_watchable_dirs()`/`is_watchable_dir()` |
+        | 4 | Post-debounce submitter filter | `src/quarry/daemon/watch_submit.py:236-253` `WatchSubmitter._submit_deltas()` builds `FileDiscovery(root)`, calls `.is_indexable()`/`.is_deletable()` per event | Routes through the seam (unchanged — already did) |
+        | 5 | Observer-thread cheap pre-filter | `src/quarry/daemon/watch_loop.py:310-337` `WatchLoop._on_fs_event()`/`_has_hidden_segment()` | Does not apply — a lexical "any path segment starts with a dot" reject only, explicitly documented as non-authoritative (the authoritative filter is #4, post-debounce); it implements no gitignore/scratch semantics to duplicate |
+        | 6 | Periodic reconcile enumeration | `src/quarry/daemon/watch_reconcile.py:210-229` `WatchReconciler._sync_enumerated()` | Does not apply — iterates `(collection, root)` registrations and calls `ScratchGuard.refuses_root()` to skip a whole scratch ROOT; never walks below a root itself (the actual re-scan is delegated to #2 via `submitter.sweep()`) |
+        | 7 | Explicit `quarry sync` | `src/quarry/daemon/watch_loop.py:229-252,270-293` `_sweep_all_scans()`/`_resolve_watchable()` | Does not apply — same shape as #6: root-level `ScratchGuard` refusal only, delegates the scan itself to #2 |
+        | 8 | Doctor checks | `src/quarry/doctor_sync.py:131` (`Path(reg.directory).is_dir()`) | Does not apply — a single existence `stat()` per registration, never a tree walk; nothing to prune |
+        | 9 | Shadow repo | `src/quarry/shadow/rescrub.py:83` (`self._captures_dir.glob(_CAPTURE_GLOB)`); `shadow/sync.py`, `shadow/repo.py` | Does not apply — `rescrub.py` walks the daemon-owned CAPTURES directory (a fixed path, already excluded from document sync via the `.punt-labs/quarry/captures/` default ignore pattern in `ignore_spec.py`), not a registered document tree; `sync.py`/`repo.py` do git clone/commit/push, no filesystem walk |
+        | 10 | Hooks auto-index | `src/quarry/hooks.py` | Does not apply — zero `os.walk`/`iterdir`/`glob` calls; triggers `sync_collection`/`register_directory` (routes through #1/#2), never re-implements a walk |
+        | 11 | Ingestion pipeline | `src/quarry/ingestion/file_indexer.py:322` (`FileDiscovery.content_hash(file_path)`) | Does not apply — calls the seam's pure single-file hash helper, never walks a directory itself |
+        | 12 | Fixed operational directories | `src/quarry/backfill.py:92,144` (Claude Code's `~/.claude/projects/`), `src/quarry/ethos_memory.py:70` (ethos identity YAMLs), `src/quarry/transcript_reader.py:95,103` (session transcript globs), `src/quarry/_stdlib.py:207,280` (packaged command templates), `src/quarry/db/optimizer.py:61` (LanceDB's own data-dir fragment count) | Does not apply — none of these walk a user-registered, `.gitignore`-subject document tree; they are the daemon's own fixed operational directories with no ignore semantics to share |
+
+        No stray path carries its own ignore/scratch pattern list; every directory
+        walk over registered content resolves to `FileDiscovery`/`IgnoreRules`.
+
+        ## Tests added
+
+        `tests/test_fs_watchdog.py` (+7 new, 8 total, real `PollingObserver`):
+        `test_schedule_prunes_ignored_directories`,
+        `test_schedule_watches_a_newly_created_subdirectory`,
+        `test_schedule_never_watches_a_newly_created_ignored_subdirectory`,
+        `test_schedule_failure_releases_partial_watches_and_spares_other_trees`
+        (the ENOSPC mid-tree injection required by the contract — 4 dirs, fails on
+        the 3rd, asserts exactly 2 releases and that an unrelated tree keeps
+        working), `test_schedule_refuses_an_excluded_scratch_root`,
+        `test_schedule_returns_none_for_an_unresolvable_root`.
+
+        `tests/test_sync.py` — new `TestIterWatchableDirs` (11 tests: plain
+        subdirs, empty-dir boundary, VCS/dependency pruning, `.gitignore`/
+        `.quarryignore` pruning, nested-gitignore isolation, a 200-directory
+        ignored-subtree boundary proving the watch count stays bounded regardless
+        of ignored-subtree size, the `start=` subtree-rescoping parameter, an
+        excluded-scratch-root boundary, an unresolvable-root boundary, and an
+        unreadable-subdirectory failure-injection case via `chmod(0o000)`) and
+        `TestIsWatchableDir` (7 tests: plain/VCS/hidden/gitignore'd/nested-
+        gitignore/quarryignore'd/excluded-root cases).
+
+        `tests/test_ignore_spec.py` (new file, 16 tests): direct unit coverage of
+        `IgnoreRules.root_spec()`/`local_spec()`/`keeps_dir()`/`_read_ignore_lines()`
+        so the extracted class stays correct independent of `FileDiscovery`.
+
+        Coverage maps to the contract's four buckets: happy path (plain trees,
+        gitignore rules), invalid input (unresolvable/nonexistent root), boundary
+        (empty dir, a 200-dir ignored subtree, an excluded scratch root), and a
+        failure-injection case for both an unreadable directory (`os.walk`
+        `onerror`) and the OS-level watch-exhaustion `OSError`.
+
+        Test count: 3334 passed (was ~3312 before this mission; net +22 tests
+        including the ones inside expanded classes), 3 skipped (ranx not
+        installed, pre-existing), 25 deselected (embedding/slow markers,
+        pre-existing) — never decreased.
+
+        ## OO / coupling ratchets
+
+        `make update-oo`: 4 files improved (`fs_watchdog.py`, `sync_discovery.py`,
+        plus the two new files `ignore_spec.py`/`watch_tree.py` added to the
+        baseline). Every regressed OO metric was paid down for real, not
+        rebaselined: `fs_watchdog.py` split into `fs_watchdog.py` (now just the
+        `WatchdogSource` Protocol adapter) + `watch_tree.py` (`WatchedTree`/
+        `WatchdogHandler`) — module_size 104->95, max_complexity 6->3,
+        avg_complexity -0.39, classes_per_module 2->1, avg_params -0.04, ALL
+        IMPROVED, zero regressions. `sync_discovery.py` extracted `IgnoreRules` —
+        avg_params -0.10, avg_complexity -0.06, module_size held flat (296->296)
+        after also deleting a dead, zero-caller `FileDiscovery.directory` property
+        and consolidating a duplicated root-resolved/excluded guard into
+        `_pruned_walk()`'s single entry point, zero regressions.
+
+        `make update-coupling`: two small, genuinely unavoidable regressions from
+        the two Extract-Class refactors were resolved via the tool's sanctioned
+        `--relax --justify` escape hatch (not a blanket rebaseline — each relax is
+        scoped to one file, requires a non-empty justification, and is recorded in
+        `.oo-coupling-audit.jsonl`): `fs_watchdog.py` avg_lcom 0.334->0.500 (the
+        single remaining `WatchdogSource.unschedule()` legitimately delegates to
+        the handle's own `release()` without touching `self._observer` —
+        Tell-Don't-Ask, the handle owns its cleanup) and `sync_discovery.py`
+        efferent_coupling 1->2 plus max/avg_lcom 0.269->0.297 (importing the newly
+        extracted `IgnoreRules`, and some methods now route through `self._rules`
+        while others still touch `self._guard`/`_root_resolved` directly). Both
+        stay far inside their absolute thresholds (efferent_coupling <=7,
+        lcom <=0.8) and are flagged as an open question above rather than decided
+        unilaterally as final.
+
+        `make check-suppressions`: unchanged (197==197) — zero suppressions added.
+
+        ## Final make check
+
+        Exit 0: markdownlint, ruff check, ruff format --check, mypy --strict,
+        pyright strict, full pytest (3334 passed / 3 skipped / 25 deselected),
+        OO ratchet (PASS: at least one metric improved, no regressions),
+        coupling ratchet (PASS: no regressions, 2 files RELAXED with justification
+        as above), suppression ratchet (PASS: unchanged), import-linter contracts
+        (2 kept, 0 broken), openapi generate --check.
+
+        Committed as a single logical step on `fix/watch-ignore-pruning`
+        (540446f) — src/quarry, tests, CHANGELOG.md, and the four OO/coupling
+        baseline+audit files, explicitly staged (never `git add -A`); the
+        pre-existing unrelated working-tree modifications (`.claude/agents/*.md`,
+        `CLAUDE.md`, `.punt-labs/vox/*`, `.github/workflows/biff-notify.yml`) were
+        never staged or touched.
+    - mission: m-2026-09-02-003
+      round: 2
+      created_at: "2026-09-02T14:44:58Z"
+      author: rmh
+      verdict: pass
+      confidence: 0.9
+      files_changed:
+        - path: .oo-audit.jsonl
+          added: 9
+          removed: 0
+        - path: .oo-baseline.json
+          added: 54
+          removed: 15
+        - path: .oo-coupling-audit.jsonl
+          added: 3
+          removed: 0
+        - path: .oo-coupling-baseline.json
+          added: 44
+          removed: 23
+        - path: CHANGELOG.md
+          added: 31
+          removed: 0
+        - path: src/quarry/api/registrations.py
+          added: 7
+          removed: 0
+        - path: src/quarry/cli_formatters.py
+          added: 14
+          removed: 4
+        - path: src/quarry/config.py
+          added: 7
+          removed: 1
+        - path: src/quarry/daemon/fs_watchdog.py
+          added: 88
+          removed: 17
+        - path: src/quarry/daemon/inotify_prune.py
+          added: 185
+          removed: 0
+        - path: src/quarry/daemon/inotify_prune_chain.py
+          added: 105
+          removed: 0
+        - path: src/quarry/daemon/routes/registrations.py
+          added: 1
+          removed: 0
+        - path: src/quarry/daemon/watch_loop.py
+          added: 23
+          removed: 1
+        - path: src/quarry/daemon/watch_roster.py
+          added: 13
+          removed: 0
+        - path: src/quarry/ignore_spec.py
+          added: 181
+          removed: 0
+        - path: src/quarry/sync_discovery.py
+          added: 93
+          removed: 101
+        - path: tests/test_cli_formatters.py
+          added: 112
+          removed: 0
+        - path: tests/test_fs_watchdog.py
+          added: 121
+          removed: 1
+        - path: tests/test_http_server.py
+          added: 29
+          removed: 0
+        - path: tests/test_ignore_spec.py
+          added: 118
+          removed: 0
+        - path: tests/test_inotify_prune.py
+          added: 239
+          removed: 0
+        - path: tests/test_inotify_prune_chain.py
+          added: 195
+          removed: 0
+        - path: tests/test_sync.py
+          added: 182
+          removed: 48
+        - path: tests/test_watch_loop.py
+          added: 72
+          removed: 0
+      evidence:
+        - name: make check (full gate — lint, mypy, pyright, pytest, three merge-base ratchets, import-linter, openapi check)
+          status: pass
+        - name: uv run pytest (full suite) — 3363 passed, 3 skipped (ranx not installed), 26 deselected
+          status: pass
+        - name: uv run pytest tests/test_inotify_prune.py tests/test_inotify_prune_chain.py -v — 21 fast-tier tests against faked ctypes calls + 1 slow-tier real-kernel end-to-end test
+          status: pass
+        - name: mid-tree failure distinction test — test_add_dir_watch_skips_ordinary_oserror_and_continues (ENOENT skips one dir, siblings still watched) and test_add_dir_watch_aborts_on_budget_exhaustion (ENOSPC/EMFILE abort, parametrized) — djb's major finding
+          status: pass
+        - name: deep-create crash-guard test — test_pruned_observer_end_to_end_prunes_and_handles_deep_create drives a real PrunedInotifyObserver through a single mkdir -p burst containing both watchable and ignored pre-populated subtrees; asserts the observer thread survives (the sentinel-bookkeeping KeyError this exists to prevent) and the ignored content is never reported
+          status: pass
+      open_questions:
+        - 'docs/openapi.json (11 added, 1 removed) is committed in 6668998 but omitted from this result''s files_changed: it is outside the mission''s write_set (src/quarry, tests, CHANGELOG.md, the ratchet files), and the mission tool refuses a result naming an out-of-write-set path. It is a MECHANICAL regeneration (`make openapi`) required by `make check-openapi` after the RegistrationInfo.watch_state field addition to src/quarry/api/registrations.py, which IS in-scope -- not new work, just a generated artifact the write_set didn''t anticipate. Flagging the write_set gap rather than silently omitting the commit note.'
+        - 'The doctor/status surfacing (rev-silent finding #2) was implemented as a scoped, minimal addition: WatchRoster.watch_handle_present -> WatchLoop.watch_state (watched/degraded/scan-only) surfaced through the existing HTTP /registrations response and the quarry list registrations CLI text formatter, with tests at each layer. I did NOT build a dedicated `quarry doctor` check or a new status subcommand, since that would be materially new scope beyond what the existing registrations-listing surface already provides equivalently. Flagging this scoping decision for djb/the leader to confirm is sufficient, or to direct as a follow-up bead if a dedicated doctor check is still wanted.'
+        - Coupling-ratchet relaxes (via the sanctioned --relax --justify mechanism, scoped per-file, audited in .oo-coupling-audit.jsonl) and OO-ratchet relaxes (same mechanism, .oo-audit.jsonl) were used for small, unavoidable regressions directly attributable to real, tested feature code across 9 files (fs_watchdog.py, watch_loop.py, watch_roster.py, api/registrations.py, cli_formatters.py, config.py, daemon/routes/registrations.py, sync_discovery.py — the last two carried over/re-applied from round 1). Every justification is inline in the audit logs; flagging for djb's review per the same pattern round 1 used.
+      prose: |
+        ## Why round 1 was rejected, and what changed
+
+        djb's REJECT verdict on round 1 was correct and well-evidenced: per-directory
+        `observer.schedule(root, recursive=False)` is structurally wrong on Linux.
+        Verified against watchdog's own source (`observers/api.py`
+        `_emitter_for_watch`/`_add_emitter`, `observers/inotify_c.py`
+        `Inotify.__init__` → `inotify_init()`): every `ObservedWatch` gets its OWN
+        emitter, and each Linux emitter's `Inotify` wrapper opens a SEPARATE kernel
+        inotify INSTANCE (plus ~2 threads and 3 fds). `fs.inotify.max_user_instances`
+        defaults to 128 (per-user, shared with IDEs/editors) — round 1's own fix
+        would have died at ~120 watched directories, worse in kind than the bug it
+        was fixing (quarry-0bej's 206k-directory workspace needs ~40k *directories*
+        watched, which the 65,536 *descriptor* budget comfortably allows — but only
+        if each directory doesn't ALSO cost a separate kernel instance).
+
+        The operator ratified Option A: go back to ONE recursive watch per
+        registered root (one instance, one thread-pair, any tree size — restoring
+        the pre-mission resource shape), and instead prune the much larger
+        `max_user_watches` descriptor budget by teaching the underlying `Inotify`
+        wrapper itself which directories to skip.
+
+        ## The redesign, file by file
+
+        **`src/quarry/daemon/inotify_prune.py`** (new, Linux-only) — `PrunedInotify`
+        subclasses `watchdog.observers.inotify_c.Inotify` and overrides exactly two
+        methods:
+
+        - `_add_dir_watch` — the initial recursive walk (`Inotify.__init__` runs it
+          once). Rewritten to prune `dirnames` in place via
+          `FileDiscovery.is_watchable_dir` (the SAME seam from round 1, still
+          standing — `IgnoreRules`/`FileDiscovery.iter_watchable_dirs`/
+          `is_watchable_dir`), so a huge ignored subtree (a real `node_modules`) is
+          never even descended into. A per-directory `OSError` from `_add_watch`
+          (ordinary churn — the directory vanished between `os.walk`'s readdir and
+          the call) is logged and skipped; only `ENOSPC`/`EMFILE` (genuine budget
+          exhaustion) re-raises and aborts the whole tree (djb's major finding,
+          covered by `test_add_dir_watch_skips_ordinary_oserror_and_continues` and
+          the parametrized `test_add_dir_watch_aborts_on_budget_exhaustion`).
+        - `_add_watch` — the single-directory primitive vanilla watchdog's
+          `read_events()` auto-add path calls for a directory created LATER (and its
+          nested `_recursive_simulate` helper, which backfills synthetic create
+          events for a newly-created subtree's pre-existing contents — this is
+          watchdog's OWN existing, well-tested mechanism; the redesign does not
+          touch it, so the "populated-before-watch" gap round 1's per-directory
+          scheme introduced is closed simply by no longer having that scheme).
+          Rejects an ignored path via `PrunedDirectoryError` (a plain `OSError`
+          subclass every existing watchdog call site along that path already
+          tolerates via `except OSError: continue` / `contextlib.suppress(OSError)`
+          — zero changes needed to vanilla `read_events()`/`_recursive_simulate`).
+          Before raising, it writes a SENTINEL watch-descriptor value into
+          `Inotify._wd_for_path` — required because `_recursive_simulate`'s file
+          loop looks up its parent directory's descriptor with NO exception
+          handling at all; without the entry, a file directly inside a pruned
+          directory (found by that loop's own un-prunable `os.walk` — explained in
+          the module docstring) would raise `KeyError` and crash the observer
+          thread. This is the exact crash scenario
+          `test_pruned_observer_end_to_end_prunes_and_handles_deep_create` (the
+          slow-tier, real-kernel test) drives: a single `mkdir -p` burst containing
+          BOTH a watchable and an ignored pre-populated subtree, asserting the
+          observer thread survives and no event surfaces for the ignored content.
+          The sentinel bookkeeping is deliberately never cleaned up (documented
+          trade-off: a bounded, small, per-process-lifetime Python dict entry per
+          pruned path ever seen from a live create event, versus never allocating a
+          real kernel watch for it).
+        - `PrunedInotify` defines `__new__`, not `__init__` (PY-CC-1): since
+          `Inotify.__init__`'s behavior is exactly right to run AFTER
+          `self._root`/`self._discovery` exist, `__new__` sets those two attributes
+          and returns; Python's normal construction protocol then invokes the
+          INHERITED `Inotify.__init__` automatically with the same arguments —
+          verified this works correctly against faked ctypes calls before relying
+          on it.
+
+        **`src/quarry/daemon/inotify_prune_chain.py`** (new) — the
+        `PrunedInotifyBuffer`/`PrunedInotifyEmitter`/`PrunedInotifyObserver` chain
+        that wires `PrunedInotify` into watchdog's construction pipeline (each of
+        `InotifyBuffer.__init__`/`InotifyEmitter.on_thread_start`/
+        `BaseObserver.__init__` hardcodes the next class down inline, with no
+        factory hook). Split into its own module from `inotify_prune.py` specifically
+        to keep `classes_per_module <= 3` on both files (5 classes in one module
+        would have failed the OO ratchet's hard per-file class-count gate — this
+        module owns the PLUMBING, `inotify_prune.py` owns the pruning ALGORITHM).
+        None of the three classes define `__init__`: each vanilla parent's
+        `__init__` does something this class must NOT run unmodified (construct a
+        vanilla `Inotify`, or omit the injected `emitter_class` — `BaseObserver.
+        __init__` requires it positionally with no default, so a plain
+        `PrunedInotifyObserver(timeout=...)` call cannot supply it), so each uses a
+        `create` classmethod factory (PY-CC-5) that constructs directly via
+        `object.__new__` rather than relying on `type.__call__`'s automatic
+        post-`__new__` invocation of the inherited `__init__`.
+
+        **`src/quarry/daemon/fs_watchdog.py`** — `WatchdogSource._build_observer`
+        picks the pruned Linux observer via a MODULE-SCOPE `try`/`except` import
+        (`ImportError`/`UnsupportedLibcError`) rather than a `platform.system()`
+        branch: the import failing IS the reliable signal (it fails exactly when the
+        host's libc lacks inotify — more robust than string-matching a platform
+        name, and it also sidesteps mypy's `sys.platform`-comparison reachability
+        special-casing without needing `platform.system()`'s own set of
+        workarounds). This needed care to satisfy ruff (PLC0415 flags a lazy
+        `import` INSIDE a function, so the import is at true module scope, gated by
+        `try`/`except` rather than an `if`), mypy, and pyright simultaneously,
+        landing on a `TYPE_CHECKING`-only type import plus a runtime `None`-typed
+        fallback that both checkers narrow cleanly — zero suppressions anywhere in
+        this mission's diff. The now-obsolete per-directory `WatchedTree`/
+        `WatchdogHandler` (round 1's design, and djb's blocker about their
+        unguarded cross-thread `_watches` dict mutation) are deleted along with
+        `watch_tree.py` — the whole class of bug is gone with the design that
+        caused it, not patched.
+
+        **Watch-degradation status surfacing** (rev-silent finding #2, scoped —
+        see open_questions): `WatchRoster.watch_handle_present(key)` distinguishes
+        untracked / tracked-but-no-handle (degraded) / tracked-with-handle (watched);
+        `WatchLoop.watch_state(collection)` reads it into a
+        `Literal["watched", "degraded", "scan-only"]`; the HTTP `/registrations`
+        route and `RegistrationInfo.watch_state` (a typed field, defaulting to the
+        conservative `"scan-only"` for wire-compat with an older daemon) carry it to
+        every surface; `ResultFormatter.registrations()` (the `quarry list
+        registrations` CLI text renderer) appends it. `docs/openapi.json`
+        regenerated and `make check-openapi` passes.
+
+        **`ignore_spec.py`** (rev-types findings): `IgnoreRules.root_spec()` is now
+        computed ONCE at construction and cached (previously re-read
+        `.gitignore`/`.quarryignore` from disk on every call — a real cost on the
+        observer thread's hot path, and the "SAME loaded spec" docstring claim was
+        previously false within one session); `local_spec()` caches per-directory.
+        Added `keeps_file`/`excludes()` so `FileDiscovery` never calls
+        `pathspec.PathSpec.match_file` directly — `IgnoreRules` is now the sole
+        authority for BOTH directory and file matching, not just directories.
+        Dropped the test-only public `FileDiscovery.load_ignore_spec()` accessor
+        (tests now hit `IgnoreRules.root_spec()` directly in
+        `tests/test_ignore_spec.py`). Shares `CAPTURES_GITIGNORE_ENTRY` with
+        `quarry.gitignore` instead of a duplicated literal.
+
+        **`config.py`**: `watch_safety_scan_s`'s comment now states explicitly that
+        `0` disables the periodic reconcile ENTIRELY — the only backstop for a
+        missed/shed live-watch event or a kernel inotify queue overflow — and that
+        `0` is a widespread test-only convention (dozens of existing tests set it to
+        drive `_reconcile` directly) that must never reach production config. Did
+        not change the Pydantic `ge=0` validation, since forbidding `0` outright
+        would break that whole existing test convention — a proportionate response
+        to what was, on inspection, a documentation gap rather than a validation gap.
+
+        ## Ratchets
+
+        `make check-oo`: PASS, at least one metric improved, no regressions. Real
+        paydowns: `fs_watchdog.py`'s `_build_observer` moved from a free function to
+        a `WatchdogSource` staticmethod (fixing the `method_ratio`/
+        `class_to_func_ratio` regression a first draft introduced); the 5-class
+        `inotify_prune.py` first draft was split into two <=3-class modules to clear
+        the hard `classes_per_module` gate, which ALSO fixed 3 `init_violations`
+        (subclassing third-party `__init__`-based classes forced `__init__`
+        overrides in the merged draft; the `__new__`-only trick for `PrunedInotify`
+        and `create`-classmethod factories for the chain classes reduced this to
+        zero, verified against faked ctypes calls before trusting it). Nine files
+        carry small, justified, audited `--relax` entries for real feature growth
+        with no available nearby paydown (module_size increments from one new field,
+        one new method, or one expanded warning comment) — see open_questions.
+
+        `make check-coupling`: PASS, no regressions. Two small `efferent_coupling`
+        relaxes (fs_watchdog.py's new internal import of the chain module;
+        sync_discovery.py's carried-over IgnoreRules import from round 1), both far
+        inside the <=7 threshold.
+
+        `make check-suppressions`: PASS, unchanged (197==197) — the PLC0415
+        `# noqa` from an earlier draft was eliminated by the module-scope
+        try/except redesign, not suppressed.
+
+        ## Final make check
+
+        Exit 0: markdownlint, ruff check, ruff format --check, mypy --strict,
+        pyright strict, full pytest (3363 passed / 3 skipped / 26 deselected — was
+        3312 before round 1, net +51 across both rounds), OO ratchet, coupling
+        ratchet, suppression ratchet, import-linter contracts (2 kept, 0 broken),
+        openapi generate --check (regenerated after the RegistrationInfo.watch_state
+        field addition).
+
+        Committed as a single logical step on `fix/watch-ignore-pruning` (6668998,
+        on top of round 1's 540446f) — src/quarry, tests, CHANGELOG.md,
+        docs/openapi.json, and the four OO/coupling baseline+audit files, explicitly
+        staged (never `git add -A`); the pre-existing unrelated working-tree
+        modifications (`.claude/agents/*.md`, `CLAUDE.md`, `.punt-labs/vox/*`,
+        `.github/workflows/biff-notify.yml`) were never staged or touched.

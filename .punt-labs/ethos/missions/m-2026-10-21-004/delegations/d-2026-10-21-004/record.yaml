@@ -1,0 +1,9 @@
+id: d-2026-10-21-004
+tier: B
+mission: m-2026-10-21-004
+parent_session: 40db15bc-f47f-44c9-b5ea-dfaff3127609
+agent_type: rmh
+created_at: "2026-10-21T08:21:14Z"
+closed_at: "2026-10-21T09:34:07Z"
+verdict: pass
+bound_via: active_mission_sidecar_dispatch

@@ -1,0 +1,242 @@
+results:
+    - mission: m-2026-09-03-004
+      round: 1
+      created_at: "2026-09-03T15:00:08Z"
+      author: adb
+      verdict: pass
+      confidence: 0.9
+      files_changed:
+        - path: .gitignore
+          added: 9
+          removed: 4
+        - path: .punt-labs/ethos.yaml
+          added: 2
+          removed: 1
+        - path: .punt-labs/ethos/.vendored-manifest
+          added: 3
+          removed: 0
+        - path: .punt-labs/ethos/CLAUDE.md
+          added: 79
+          removed: 0
+        - path: .punt-labs/ethos/ETHOS-SETUP.md
+          added: 127
+          removed: 0
+        - path: .punt-labs/ethos/enabled
+          added: 0
+          removed: 0
+        - path: .punt-labs/ethos/identities/adb.ext/quarry.yaml
+          added: 26
+          removed: 0
+        - path: .punt-labs/ethos/identities/adb.yaml
+          added: 8
+          removed: 0
+        - path: .punt-labs/ethos/identities/claude.ext/quarry.yaml
+          added: 26
+          removed: 0
+        - path: .punt-labs/ethos/identities/claude.yaml
+          added: 12
+          removed: 0
+        - path: .punt-labs/ethos/identities/djb.ext/quarry.yaml
+          added: 26
+          removed: 0
+        - path: .punt-labs/ethos/identities/djb.yaml
+          added: 8
+          removed: 0
+        - path: .punt-labs/ethos/identities/gvr.ext/quarry.yaml
+          added: 26
+          removed: 0
+        - path: .punt-labs/ethos/identities/gvr.yaml
+          added: 11
+          removed: 0
+        - path: .punt-labs/ethos/identities/jfreeman.ext/quarry.yaml
+          added: 26
+          removed: 0
+        - path: .punt-labs/ethos/identities/jfreeman.yaml
+          added: 9
+          removed: 0
+        - path: .punt-labs/ethos/identities/kpz.ext/quarry.yaml
+          added: 26
+          removed: 0
+        - path: .punt-labs/ethos/identities/kpz.yaml
+          added: 7
+          removed: 0
+        - path: .punt-labs/ethos/identities/mdm.ext/quarry.yaml
+          added: 26
+          removed: 0
+        - path: .punt-labs/ethos/identities/mdm.yaml
+          added: 7
+          removed: 0
+        - path: .punt-labs/ethos/identities/rmh.ext/quarry.yaml
+          added: 26
+          removed: 0
+        - path: .punt-labs/ethos/identities/rmh.yaml
+          added: 7
+          removed: 0
+        - path: .punt-labs/ethos/personalities/bernstein.md
+          added: 41
+          removed: 0
+        - path: .punt-labs/ethos/personalities/friendly-direct.md
+          added: 50
+          removed: 0
+        - path: .punt-labs/ethos/personalities/hettinger.md
+          added: 63
+          removed: 0
+        - path: .punt-labs/ethos/personalities/karpathy.md
+          added: 68
+          removed: 0
+        - path: .punt-labs/ethos/personalities/lovelace.md
+          added: 43
+          removed: 0
+        - path: .punt-labs/ethos/personalities/mcilroy.md
+          added: 83
+          removed: 0
+        - path: .punt-labs/ethos/personalities/principal-engineer.md
+          added: 4
+          removed: 0
+        - path: .punt-labs/ethos/personalities/van-rossum.md
+          added: 37
+          removed: 0
+        - path: .punt-labs/ethos/roles/ceo.yaml
+          added: 10
+          removed: 0
+        - path: .punt-labs/ethos/roles/cli-specialist.yaml
+          added: 51
+          removed: 0
+        - path: .punt-labs/ethos/roles/coo.yaml
+          added: 11
+          removed: 0
+        - path: .punt-labs/ethos/roles/infra-engineer.yaml
+          added: 54
+          removed: 0
+        - path: .punt-labs/ethos/roles/ml-specialist.yaml
+          added: 50
+          removed: 0
+        - path: .punt-labs/ethos/roles/python-language-design.yaml
+          added: 51
+          removed: 0
+        - path: .punt-labs/ethos/roles/python-specialist.yaml
+          added: 51
+          removed: 0
+        - path: .punt-labs/ethos/roles/security-engineer.yaml
+          added: 50
+          removed: 0
+        - path: .punt-labs/ethos/talents/engineering.md
+          added: 25
+          removed: 0
+        - path: .punt-labs/ethos/talents/infrastructure.md
+          added: 21
+          removed: 0
+        - path: .punt-labs/ethos/talents/language-design.md
+          added: 9
+          removed: 0
+        - path: .punt-labs/ethos/talents/management.md
+          added: 57
+          removed: 0
+        - path: .punt-labs/ethos/talents/operations.md
+          added: 30
+          removed: 0
+        - path: .punt-labs/ethos/talents/peps.md
+          added: 9
+          removed: 0
+        - path: .punt-labs/ethos/talents/product-development.md
+          added: 34
+          removed: 0
+        - path: .punt-labs/ethos/talents/python.md
+          added: 800
+          removed: 0
+        - path: .punt-labs/ethos/talents/security.md
+          added: 374
+          removed: 0
+        - path: .punt-labs/ethos/talents/typing.md
+          added: 9
+          removed: 0
+        - path: .punt-labs/ethos/teams/quarry.yaml
+          added: 51
+          removed: 0
+        - path: .punt-labs/ethos/writing-styles/bernstein-prose.md
+          added: 31
+          removed: 0
+        - path: .punt-labs/ethos/writing-styles/concise-quantified.md
+          added: 4
+          removed: 0
+        - path: .punt-labs/ethos/writing-styles/direct-with-quips.md
+          added: 32
+          removed: 0
+        - path: .punt-labs/ethos/writing-styles/hettinger-prose.md
+          added: 45
+          removed: 0
+        - path: .punt-labs/ethos/writing-styles/karpathy-prose.md
+          added: 48
+          removed: 0
+        - path: .punt-labs/ethos/writing-styles/lovelace-prose.md
+          added: 34
+          removed: 0
+        - path: .punt-labs/ethos/writing-styles/mcilroy-prose.md
+          added: 42
+          removed: 0
+        - path: .punt-labs/ethos/writing-styles/van-rossum-prose.md
+          added: 43
+          removed: 0
+      evidence:
+        - name: 'ethos vendor claude jfreeman rmh gvr kpz djb mdm adb --apply from quarry root: wrote the expected 29-identity closure (confirmed membership-connected as documented in the contract)'
+          status: pass
+        - name: Pruned down to exactly the 8-identity closure by parsing (not guessing) each kept identity YAML's personality/writing_style/talents fields; verified the 8 role YAMLs (ceo, coo, python-specialist, python-language-design, ml-specialist, security-engineer, cli-specialist, infra-engineer) reference no additional personality/writing-style/talent fields
+          status: pass
+        - name: teams/ carries quarry.yaml only (engineering.yaml, formal-methods.yaml, website.yaml removed); .vendor.yaml deleted; pre-existing deposited docs (CLAUDE.md, ETHOS-SETUP.md, enabled, .vendored-manifest) left in place
+          status: pass
+        - name: .gitignore replaces the /.punt-labs/ethos/ blanket ignore with 4 runtime-state carve-outs (missions/, missions.jsonl, sessions/, .biff), modeled on ../lux/.gitignore; verified via git check-ignore that identities/teams/docs are now trackable while runtime state stays ignored
+          status: pass
+        - name: 'ethos whoami from quarry root: ''Claude Agento (claude)'', exit 0'
+          status: pass
+        - name: 'ethos doctor from quarry root: 11 of 12 checks PASS, 1 WARN (Repo-only completeness: ''8 identities resolve with no global fallback; no .vendor.yaml — extension completeness unverifiable'' — expected for a pruned lux/cryptd-shape copy with no .vendor.yaml), 1 FAIL (Orphaned agent files: ach, adt, ahj, bcs, bne, bwk, csl, dna, edt, ghr, jms, jra, kth, kwb, mcg, rej, rop, rsc, srn, tdt, ylc) — see open_questions, exit 1'
+          status: fail
+        - name: 'Confirmed the orphaned-agent-files FAIL is independent of the resolution: repo-only setting (re-ran ethos doctor with the resolution line removed — same FAIL persists; only the Repo-only-completeness line changes from WARN to PASS/not-applicable), so repo-only is the validated shape per the contract''s step (e)'
+          status: pass
+        - name: 'make check in quarry: 3695 passed, 3 skipped, 62 deselected; oo/coupling/suppression ratchets pass (no scored Python files touched); import-linter contracts kept; openapi check passed — run 3 times, once per commit, all exit 0'
+          status: pass
+        - name: git diff --name-only main..chore/vendored-ethos contains none of the protected pre-existing working-tree modifications (.claude/agents/*.md, CLAUDE.md, .github/workflows/biff-notify.yml, .punt-labs/vox/*) or the untracked .punt-labs/beadle/
+          status: pass
+        - name: 'Three incremental commits on chore/vendored-ethos, each preceded by a green make check: e04fdd9 (.gitignore), bdebfb2 (vendored+pruned .punt-labs/ethos/ tree, 55 files), 8b35a9d (.punt-labs/ethos.yaml activation)'
+          status: pass
+      open_questions:
+        - 'ethos doctor exits 1 because of one FAIL: ''Orphaned agent files (not on any team): ach, adt, ahj, bcs, bne, bwk, csl, dna, edt, ghr, jms, jra, kth, kwb, mcg, rej, rop, rsc, srn, tdt, ylc''. This is NOT a defect in the vendored/pruned copy — ethos whoami resolves claude cleanly (exit 0), and I confirmed by testing (removing resolution: repo-only and re-running doctor) that this FAIL is orthogonal to the resolution mode; it fires purely because .claude/agents/*.md still exists on disk for the 21 identities no longer on quarry''s active team, now that team: quarry replaces team: engineering. Those .claude/agents/*.md files are explicitly listed in the contract as pre-existing working-tree modifications I must never stage, and per quarry''s own CLAUDE.md (''Ethos generates .claude/agents/<handle>.md from team data at SessionStart; restart Claude Code to regenerate them after a team change'') they are expected to self-correct on the next session restart, not something this mission''s write-set can fix. Flagging for djb''s judgment: does this FAIL block acceptance, or is it accepted as an expected, self-resolving side effect outside the write-set?'
+        - 'The global ~/.punt-labs/ethos/identities/claude.yaml had a stale writing_style: plain-technical-prose (no matching file in any writing-styles/ directory), which made the very first `ethos vendor --apply` fail outright with ''writing-styles/plain-technical-prose.md not found in any source layer.'' I corrected it to writing_style: direct-with-quips to match the canonical punt-labs/team/identities/claude.yaml (confirmed via git log -S on the team repo — team''s copy has always said direct-with-quips) before retrying vendor. This is a fix to my own global machine-local ethos state, not a repo file, so it is outside the quarry write-set and not part of any commit — flagging it because every OTHER identity''s global state may have similar drift from the canonical registry that would surface the same way on a future vendor.'
+      prose: |
+        Contract m-2026-09-03-004 resolved correctly from the quarry repo root
+        this time (per the leader's note, the contract lives in quarry's
+        .punt-labs/ethos/missions/m-2026-09-03-004/ tree).
+
+        Executed steps 3a-3g in order:
+        (a) .gitignore: replaced the blanket /.punt-labs/ethos/ ignore with the
+            4 lux-style runtime-state carve-outs.
+        (b) `ethos vendor claude jfreeman rmh gvr kpz djb mdm adb --apply` —
+            blocked once by a stale global identity (see open_questions #2),
+            then wrote the expected 29-identity closure into
+            .punt-labs/ethos/.
+        (c) Pruned to exactly the 8 kept identities (.yaml + .ext/ dir each),
+            the 8 personalities/8 writing-styles/10 talents their YAMLs
+            reference (derived by reading each of the 8 kept identity files'
+            personality/writing_style/talents fields — the 8 kept role YAMLs
+            were also read and confirmed to add no further attribute
+            references), the 8 roster roles, and teams/quarry.yaml only.
+            Deleted .vendor.yaml. Removed files were moved to
+            .tmp/vendor-prune-backup/ during the operation, not deleted
+            outright, per the org's prefer-mv-over-rm convention; nothing in
+            that backup directory is part of any commit or the working tree
+            under .punt-labs/ethos/.
+        (d) .punt-labs/ethos.yaml set to agent: claude / team: quarry /
+            resolution: repo-only.
+        (e) Verified with ethos whoami (pass) and ethos doctor (1 WARN + 1
+            FAIL, see evidence/open_questions above); confirmed repo-only is
+            the validated resolution shape since removing it does not clear
+            the one FAIL and only degrades the WARN to a no-op PASS.
+        (f) make check green, run once per commit (3 total runs, all exit 0).
+        (g) Three incremental commits, each staging only its own explicit
+            path(s) — never git add -A/.: .gitignore alone; the 55 vendored
+            .punt-labs/ethos/ files together (single concern: the pruned
+            closure); .punt-labs/ethos.yaml alone (activation). No commit
+            touched any protected pre-existing working-tree modification or
+            the untracked .punt-labs/beadle/.
+
+        All work is on the existing branch chore/vendored-ethos; no branch
+        created, no push, no PR opened.

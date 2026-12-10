@@ -1,0 +1,127 @@
+results:
+    - mission: m-2026-09-09-001
+      round: 1
+      created_at: "2026-09-09T05:41:37Z"
+      author: gvr
+      verdict: pass
+      confidence: 0.85
+      files_changed:
+        - path: .tmp/missions/results/hb9u-pipeline-design.md
+          added: 772
+          removed: 0
+      evidence:
+        - name: Read pipeline.py (1133 lines, 0 classes, 20 functions) against main
+          status: pass
+        - name: Read text_format.py, streaming.py, ingest_stats.py, ingestion/__init__.py, results.py, DESIGN.md, python-oo-*.md rules
+          status: pass
+        - name: Grepped every caller of pipeline symbols across src/ and tests/ to ground the write-set and the mock-patch relocation table
+          status: pass
+        - name: 'Empirically reproduced the quarry-w1jr cycle: `uv run python -c "import quarry.extractors"` raises ImportError today; `import quarry.ingestion` / `import quarry` / `from quarry.ingestion.pipeline import ingest_document` all succeed'
+          status: pass
+        - name: Traced before/after import graphs by hand against the actual import statements in extractors/*.py and ingestion/*.py
+          status: pass
+      open_questions:
+        - Whether to keep the optional SitemapDiscovery.looks_like_sitemap_url/include_filter_for addition to sitemap.py (design section b/c/g) or drop it for a smaller diff — flagged as separable, non-blocking.
+        - pipeline.py, chunk_store_funnel.py, web_ingest.py, and sitemap_ingest.py stay function-shaped (method_ratio/class_to_func_ratio do not improve on those specific files) because their public functions are pinned by the existing unittest.mock patch surface and external callers. Section f documents this as a disclosed, per-file trade-off within the ratchet's per-file scoring, not a gap — evaluator should confirm this reasoning is accepted before implementation.
+      prose: |
+        Design complete: docs/.tmp/missions/results/hb9u-pipeline-design.md covers
+        all seven required sections (a-g). Key decisions: TextLikeFormat/text_format.py
+        is reused untouched via a TextLikeStrategy adapter; PdfFormatStrategy and
+        ImageFormatStrategy take an injected OcrBackend so get_ocr_backend resolution
+        stays a bare-name, patchable call in format_strategies.py; _chunk_embed_store
+        moves verbatim (byte-identical) to chunk_store_funnel.py to protect the
+        DES-036 single-funnel invariant; SafeEntrySelector/BulkIngestRunner in
+        bulk_ingest.py are where the ~10-arg threading in _bulk_ingest_entries
+        concretely collapses via IngestContext. The import-graph proof for
+        quarry-w1jr is empirical (ran the actual failing import), not just traced,
+        and documents that this design preserves the cycle's exact trigger
+        condition without deepening it — full structural fix is out of scope,
+        recommended as a separate follow-up bead. Section c includes a precise
+        per-symbol, per-calling-context mock.patch relocation table plus an
+        explicit warning against blind find/replace, since a wrong patch target
+        silently fails to intercept rather than raising.
+    - mission: m-2026-09-09-001
+      round: 2
+      created_at: "2026-09-09T05:57:06Z"
+      author: gvr
+      verdict: pass
+      confidence: 0.92
+      files_changed:
+        - path: .tmp/missions/results/hb9u-pipeline-design.md
+          added: 155
+          removed: 102
+      evidence:
+        - name: Grepped tests/test_pipeline.py for both `patch("...")` and `monkeypatch.setattr(module, ...)` idioms; confirmed all six sites at lines 633/643, 676/690, 802/812, 837/848, 907/913, 945/961 by reading each call site in full
+          status: pass
+        - name: Grepped tests/ for the same setattr(pipeline, ...) idiom outside test_pipeline.py — zero hits, confirming the six sites are exhaustive
+          status: pass
+        - name: Read tests/test_integration.py:10 to confirm the exact import line needing the ingest_content/ingest_document split
+          status: pass
+        - name: Re-read the full document end-to-end after all five fixes to confirm section c and section e no longer contradict on test_integration.py, and section f/g no longer reference sitemap.py
+          status: pass
+        - name: Re-verified section e's collected-test-count and new-coverage claims (4 new test files, existing tests unchanged) are independent of the dropped sitemap.py addition — no update needed there
+          status: pass
+      prose: |
+        Round 2 changelog — targeted fixes only, no redesign, no src/ touched:
+
+        1. CRITICAL fix: added the six monkeypatch.setattr(pipeline, "_chunk_embed_store",
+           ...) sites in tests/test_pipeline.py to section c's relocation table (lines
+           633/643, 676/690, 802/812, 837/848, 907/913, 945/961 — confirmed by reading
+           each site, not just grepping). All six retarget to
+           `from quarry.ingestion import web_ingest` /
+           `monkeypatch.setattr(web_ingest, "_chunk_embed_store", ...)`, since the
+           callers under test (ingest_url for the first two, ingest_content for the
+           remaining four) both move to web_ingest.py. Broadened section c's warning
+           to name both idioms explicitly (`patch("dotted.string")` and
+           `monkeypatch.setattr(module_object, name, ...)`) and instructed the
+           implementation mission to grep for both patterns, not just `patch(`.
+
+        2. Fixed the section c / section e contradiction on tests/test_integration.py:
+           section c now agrees with section e's (correct) answer — the file needs its
+           import split into `from quarry.ingestion.pipeline import ingest_document` +
+           `from quarry.ingestion.web_ingest import ingest_content`, since
+           ingest_content moves and ingest_document does not.
+
+        3. Dropped the optional src/quarry/sitemap.py addition (the
+           SitemapDiscovery.looks_like_sitemap_url / include_filter_for static
+           methods) entirely, per leader ruling. ingest_auto's two inline
+           computations stay where they are inside sitemap_ingest.py — that file
+           is ~230 lines, well under the 500-line cap without the move. Removed
+           sitemap.py from the write-set table (section c), from the
+           sitemap_ingest.py narrative (section b), from the OO metric projection's
+           "four new class-bearing files" claim (now three, section f), and from
+           the rollback-coherence "candidate for splitting out" discussion
+           (section g) — replaced with a short note that sitemap.py is untouched
+           and the seven-file rollback-coherence argument is unaffected.
+
+        4. Fixed the section f avg_params framing for pipeline.py: it now states
+           precisely that ingest_document keeps its exact ten-parameter signature
+           verbatim, and the module average improves only because param-heavy
+           functions (ingest_pdf, ingest_image, _ingest_text_like, the
+           _chunk_embed_store call sites inside ingest_content/ingest_url, and
+           _bulk_ingest_entries) leave the file entirely — not because any
+           remaining function's signature got simpler.
+
+        5. Added a "Ratified scope deviation" paragraph to section b recording that
+           the leader has ratified IngestContext's narrower use (bulk/sitemap
+           collaborator classes only, not the file-ingest path), with the reason:
+           forcing it onto ingest_document/ingest_pdf/ingest_image/_ingest_text_like
+           would be cosmetic (rename the threading, not remove it) and would break
+           the _chunk_embed_store mock-patch contract; the file path's actual
+           duplication is fixed differently, by resolve_strategy/ExtractedDocument
+           collapsing the two drifted suffix-dispatch implementations.
+
+        Re-verified after all fixes: section e's "uv run pytest --co -q ... must
+        report a strictly higher collected count" and "4 new files" claims are
+        unaffected by dropping sitemap.py — none of the four new test files
+        (test_format_strategies.py, test_bulk_ingest.py, test_ingest_context.py,
+        test_chunk_store_funnel.py) depended on the dropped SitemapDiscovery
+        static methods, so both claims still hold as written.
+
+        One small correction beyond the five ratified fixes, caught while
+        re-reading section g for internal consistency: "deletes the five new
+        modules cleanly" was an arithmetic error predating round 2 — the actual
+        count is six (ingest_context, format_strategies, chunk_store_funnel,
+        web_ingest, bulk_ingest, sitemap_ingest). Corrected to "six" in place;
+        the surrounding "seven CREATE/MODIFY files" count (six new modules +
+        pipeline.py's rewrite) was already correct and unchanged.

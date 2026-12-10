@@ -1,0 +1,168 @@
+mission_id: m-2026-09-20-007
+status: closed
+type: implement
+created_at: "2026-09-20T16:02:17Z"
+updated_at: "2026-09-20T21:47:38Z"
+closed_at: "2026-09-20T21:47:38Z"
+repo: punt-labs/quarry
+leader: claude
+worker: rmh
+evaluator:
+    handle: djb
+    pinned_at: "2026-09-20T16:02:17Z"
+    hash: 003b7df055dd9dd96a88892d8fcf3876012038cafe85fafad807378a9bd6f858
+inputs:
+    files:
+        - src/quarry/daemon/routes/search.py
+        - src/quarry/daemon/routes/meta.py
+        - src/quarry/daemon/route_table.py
+        - src/quarry/sync_registry.py
+        - src/quarry/sync_schema.py
+        - src/quarry/config.py
+        - src/quarry/scrub.py
+        - src/quarry/client/client.py
+        - src/quarry/cli_sync.py
+        - src/quarry/mcp_server.py
+        - src/quarry/db/schema.py
+        - CLAUDE.md
+        - DESIGN.md
+write_set:
+    - src/quarry/query_log.py
+    - src/quarry/query_log_schema.py
+    - src/quarry/config.py
+    - src/quarry/daemon/routes/search.py
+    - src/quarry/daemon/routes/meta.py
+    - src/quarry/daemon/route_table.py
+    - src/quarry/api/search.py
+    - src/quarry/api/insights.py
+    - src/quarry/api/__init__.py
+    - src/quarry/client/client.py
+    - src/quarry/cli_sync.py
+    - src/quarry/__main__.py
+    - src/quarry/mcp_server.py
+    - src/quarry/doctor.py
+    - src/quarry/doctor_recall.py
+    - tests/test_query_log.py
+    - tests/test_search_telemetry.py
+    - tests/test_insights.py
+    - tests/test_http_server.py
+    - tests/test_cli_sync.py
+    - tests/test_doctor_recall.py
+    - DESIGN.md
+    - CHANGELOG.md
+    - README.md
+    - docs/architecture.tex
+    - docs/retrieval-quality-improvements.md
+    - .oo-baseline.json
+    - .oo-audit.jsonl
+    - .oo-coupling-baseline.json
+    - .oo-coupling-audit.jsonl
+    - .suppression-baseline.json
+    - .suppression-audit.jsonl
+success_criteria:
+    - New QueryLog SQLite store (WAL, daemon-lifetime, idempotent migrations) records one query_events row + N query_hits rows per search, at the daemon/routes/search.py choke point.
+    - Query text is scrubbed via Scrubber before persistence; a seeded secret never appears in query_scrubbed (test proves it).
+    - telemetry_enabled toggle (off => no writes) and telemetry_retention_days (prunes old events) are Settings knobs with in-code defaults; no magic numbers land in docs.
+    - A telemetry write failure never breaks `find` (failure-injection test); no fd/connection leak (resource-invariant test).
+    - '`quarry insights` (CLI), GET /insights (HTTP), and an MCP insights tool all return the same aggregations; local<->remote JSON field names are identical (equivalence test).'
+    - Aggregations include total queries, empty-result rate, p50/p95 latency, per-collection + per-agent recall, and memory-vs-knowledge split.
+    - DESIGN.md has a new DES-### ADR with rejected alternatives; CHANGELOG/README/architecture.tex updated; `make check` exits 0 after every commit; baselines regenerated and staged.
+budget:
+    rounds: 5
+    reflection_after_each: false
+current_round: 2
+context: |
+    Beads quarry-x7ja.2 + quarry-x7ja.3 (epic quarry-x7ja). Branch
+    feat/recall-telemetry (already created off main); work in the main checkout
+    /home/jfreeman/Coding/punt-labs/quarry on that branch. Do NOT create branches,
+    push, or open PRs — the leader owns all git/GitHub ops beyond local commits.
+
+    GOAL: quarry has no telemetry. We cannot tell whether the agent-memory/recall
+    loop (DES-055) pays off. Build recall telemetry: record every search + its
+    returned hits, and expose an insights read surface. This is the operator-
+    ratified design (plan jaunty-hatching-axolotl). Rulings baked in below:
+    record + insights NOW (defer any "was it used" feedback signal); SCRUB query
+    text before persisting; local-only; a disable TOGGLE and a RETENTION window,
+    both Settings knobs (never magic numbers in docs).
+
+    Read DESIGN.md and CLAUDE.md first. This crosses the local/remote boundary, so
+    bug class 3 (remote/local divergence) applies: every field/param must exist on
+    the daemon route, the api model, the client, and the CLI simultaneously.
+
+    === Recording (x7ja.2) ===
+    1. New local SQLite store mirroring sync_registry.py + sync_schema.py:
+       - src/quarry/query_log_schema.py — DDL + idempotent migrations. Tables:
+         query_events(id, ts, surface, agent_handle, collection, filters_json,
+         limit_n, latency_ms, result_count, query_scrubbed, query_len) and
+         query_hits(query_event_id, rank, document_name, collection, chunk_index,
+         score, hit_agent_handle, memory_type) — one row per returned hit.
+       - src/quarry/query_log.py — QueryLog store: WAL, busy_timeout,
+         check_same_thread=False, daemon-lifetime connection, contextlib.closing-
+         safe, composed like SyncRegistry. Methods: record(event, hits),
+         prune(older_than), and read helpers the insights aggregations need.
+    2. Settings (config.py): telemetry_path = <root>/<db>/telemetry.db (add to
+       resolve_db_paths next to registry_path); telemetry_enabled: bool = True;
+       telemetry_retention_days: int with a sensible default IN Settings (doc it as
+       a setting, never a literal in prose).
+    3. Write point (daemon/routes/search.py): time the SearchService.search call;
+       when telemetry_enabled, scrub the query text via Scrubber (scrub.py) and
+       write one query_events row + N query_hits rows from the ranked results. This
+       write is a boundary I/O side effect: wrap it so a telemetry failure logs and
+       is swallowed — search MUST still return results if telemetry write raises.
+       Add a one-line comment citing why this boundary try/except is legitimate
+       (PY-EH boundary I/O, not internal defensive coding).
+    4. Provenance seam: thread an optional `surface` field through SearchRequest /
+       api.search so CLI/MCP/HTTP callers attribute the query (values e.g.
+       "cli"/"mcp"/"http"/"plugin"; default when absent). Faithful proxy on all
+       paths. (Workstream B will set it from the skills later.)
+    5. Retention: prune events older than telemetry_retention_days on daemon start
+       and opportunistically.
+
+    === Insights read surface (x7ja.3) ===
+    6. Mirror the status chain end-to-end (template: MetaRoutes.status ->
+       RouteSpec in route_table.py -> StatusResponse in api/ -> QuarryClient.status
+       -> cli_sync _status): add GET /insights (MetaRoutes) -> RouteSpec ->
+       InsightsResponse (api/insights.py) -> QuarryClient.insights -> CLI
+       `quarry insights` (cli_sync.py, mounted in __main__.py) -> an MCP `insights`
+       tool (mcp_server.py) so an agent can read its own recall stats.
+    7. Aggregations: total queries, empty-result rate, p50/p95 latency, top empty
+       queries (scrubbed), per-collection hit counts, per-agent recall counts,
+       memory-vs-knowledge split (empty agent_handle = knowledge), and hit
+       decay-band from ingestion_timestamp.
+    8. Stretch (do if clean): a doctor "Recall" check — new doctor_recall.py with a
+       RecallDiagnostics class, registered in doctor.py alongside the other
+       *Diagnostics entries, summarizing recent recall activity (required=False).
+
+    === Tests (both) ===
+    - query_log: schema/migration idempotency; record writes event+hits; prune.
+    - telemetry on search: write-on-search; scrub-before-persist (seed a fake
+      secret in the query, assert it never appears in query_scrubbed);
+      toggle-off writes nothing; FAILURE-INJECTION (make the telemetry write raise,
+      assert `find` still returns results); resource-invariant (no fd/connection
+      leak over many searches — see tests/test_resource_invariants.py).
+    - insights: aggregation correctness on seeded events; local<->remote
+      EQUIVALENCE (identical JSON field names local vs remote HTTP, bug class 3);
+      empty-store case; every CLI filter param reaches the DB query.
+
+    === Docs ===
+    - DESIGN.md: a new DES-### ADR — local scrubbed query-log + insights surface;
+      rejected alternatives: explicit feedback path now, heuristic usage inference,
+      storing raw query text. Use the next free DES number.
+    - CHANGELOG.md (Added, under [Unreleased]); README.md (`quarry insights`, the
+      telemetry settings, a one-line privacy note); docs/architecture.tex (a
+      subsystem row for the query-log/insights); one line in
+      docs/retrieval-quality-improvements.md that telemetry feeds the eval harness.
+      No magic numbers in any doc.
+
+    === Quality / discipline ===
+    - Every commit passes `make check` (lint + type + test + the three merge-base
+      ratchets). Zero suppressions. Commit per logical step (store; write point;
+      settings/retention; route+client+CLI+MCP; doctor; docs), each green; no more
+      than 30 min uncommitted. Make a real OO improvement on any scored file you
+      touch. After code is green run `make update-oo` / `make update-coupling`
+      (new modules must enter the coupling baseline — `make audit-oo` completeness)
+      / `make update-suppressions` and STAGE all three baseline+audit pairs.
+    - When done, write .tmp/missions/results/recall-telemetry.yaml (mission result
+      YAML: mission id, round 1, author rmh, verdict pass, files_changed with
+      added/removed, evidence list incl. `make check` last 15 lines, the DES number
+      you used, and anything noticed-but-not-fixed).

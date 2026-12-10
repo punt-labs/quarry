@@ -1,0 +1,122 @@
+mission_id: m-2026-09-20-001
+status: closed
+type: implement
+created_at: "2026-09-20T02:06:46Z"
+updated_at: "2026-09-20T02:41:37Z"
+closed_at: "2026-09-20T02:41:37Z"
+repo: punt-labs/quarry
+leader: claude
+worker: rmh
+evaluator:
+    handle: gvr
+    pinned_at: "2026-09-20T02:06:46Z"
+    hash: b7a6195a8b089b7031d604494a7fc3e7312277b4ae7444d3ac6778a836b38119
+inputs:
+    files:
+        - src/quarry/doctor_sync.py
+        - src/quarry/doctor.py
+        - tests/test_doctor_sync.py
+        - tests/test_doctor.py
+        - docs/smoke-test.md
+        - CHANGELOG.md
+        - CLAUDE.md
+write_set:
+    - src/quarry/doctor_sync.py
+    - src/quarry/doctor.py
+    - tests/test_doctor_sync.py
+    - tests/test_doctor.py
+    - docs/smoke-test.md
+    - docs/quarry-lux-search-applet-prd.tex
+    - CHANGELOG.md
+    - .oo-baseline.json
+    - .oo-audit.jsonl
+    - .suppression-baseline.json
+    - .suppression-audit.jsonl
+success_criteria:
+    - 'The `Sync` recency check no longer runs: `quarry doctor` prints no ''newest sync''/''>24h stale'' line; `Sync directories` and `Enable status` still print.'
+    - SyncRecency class, _STALE_SECONDS, and SyncDiagnostics.recency are gone from src/quarry/doctor_sync.py; the module docstring no longer says 'sync recency'.
+    - SyncDiagnostics.directories and SyncDiagnostics.enable_status are unchanged and still registered in doctor.py.
+    - tests/test_doctor_sync.py is deleted; TestCheckSyncHealth and the recency monkeypatch are gone from tests/test_doctor.py; all other doctor tests remain and pass.
+    - grep -rn for SyncRecency, _STALE_SECONDS, 'newest sync', '>24h stale', and '.recency(' across src/ tests/ docs/ returns nothing except the CHANGELOG Removed note.
+    - 'CHANGELOG has a ### Removed entry under [Unreleased]; docs/smoke-test.md and docs/quarry-lux-search-applet-prd.tex no longer reference the recency check; no magic numbers introduced in docs.'
+    - '`make check` exits 0 after every commit; no suppressions added; baselines regenerated and staged.'
+budget:
+    rounds: 5
+    reflection_after_each: false
+current_round: 1
+round_decisions:
+    version: 1
+    entries: []
+context: |
+    Bead quarry-yb95. Remove the quarry doctor "sync recency" check cleanly.
+
+    WORK IN THE WORKTREE at ~/Coding/punt-labs/quarry-yb95 on branch
+    task/remove-doctor-sync-recency (already created). Do NOT work in the main
+    checkout at ../quarry. Commit in the worktree; the shared .git enforces the
+    ethos write_set and runs make-check hooks.
+
+    WHY: the check reports "Sync: N collections, newest sync Xh ago (>24h stale)"
+    but computes recency from `SELECT MAX(ingested_at) FROM files` — last INGEST
+    time, not any sync-run timestamp. It fires ">24h stale" on any repo whose
+    files simply have not changed in a day (a healthy, quiescent, up-to-date
+    repo), is misnamed "Sync", and is required=False so it never gates. The
+    operator ruled: remove it.
+
+    IMPORTANT — doctor_sync.py bundles THREE checks. Remove ONLY the recency one.
+    KEEP SyncDiagnostics.directories and SyncDiagnostics.enable_status intact.
+
+    Changes (one commit per logical step):
+
+    1. src/quarry/doctor_sync.py — delete the `_STALE_SECONDS` constant, the entire
+       `SyncRecency` class, and the `SyncDiagnostics.recency` staticmethod. Update
+       the module docstring (currently "Registry-backed doctor checks: sync
+       recency, directory health, enable status.") to drop "sync recency". Keep
+       `SyncDiagnostics` with directories + enable_status.
+
+    2. src/quarry/doctor.py — in check_environment()'s `all_results` list, delete
+       the single entry `SyncDiagnostics.recency(settings.registry_path),`. Keep
+       the `from quarry.doctor_sync import SyncDiagnostics` import and the
+       directories / enable_status entries. (None-filtering handles list shape.)
+
+    3. tests/test_doctor_sync.py — delete the file entirely (recency-only).
+
+    4. tests/test_doctor.py — delete the class TestCheckSyncHealth and the
+       SyncDiagnostics.recency monkeypatch inside TestCheckEnvironment. KEEP the
+       doctor_sync / SyncDiagnostics imports, the _INSERT_DIR / _INSERT_FILE
+       constants (used by TestCheckSyncDirectories and TestCheckUnlinkedCaptures),
+       the `doctor_sync` entry in TestNoExpensiveChecks._doctor_sources() (module
+       survives), and all directories / enable_status / env tests.
+
+    5. docs/smoke-test.md — remove the "Sync: ... (>24h stale)" recency
+       verification line; keep the directories line. If nearby prose cites a
+       literal check count, describe it qualitatively — do NOT introduce a magic
+       number (org standard: no magic numbers in docs).
+
+    6. docs/quarry-lux-search-applet-prd.tex — remove "sync recency" from the two
+       "already in quarry doctor's output" candidate lists (~L395 and ~L589) so no
+       doc advertises a removed capability.
+
+    7. CHANGELOG.md — add a `### Removed` entry under `## [Unreleased]`: "Removed
+       the misleading `quarry doctor` sync-recency ('>24h stale') check — it
+       reported last-ingest age, not sync health, and false-flagged quiescent
+       repos." Leave historical [2.1.0]/[1.13.0] entries untouched.
+
+    8. Baselines — after code passes, run `make update-oo` and
+       `make update-suppressions`; stage the regenerated .oo-baseline.json +
+       .oo-audit.jsonl and .suppression-baseline.json + .suppression-audit.jsonl.
+       doctor_sync.py shrinks to one class (classes_per_module 2->1, smaller
+       module_size, lower max_complexity) — a genuine OO improvement, so the
+       ratchet is satisfied by the removal itself. No .oo-coupling-baseline.json
+       change (doctor_sync.py has no entry there).
+
+    Every commit MUST pass `make check` (lint + type + test + the three merge-base
+    ratchets: oo, coupling, suppressions). Zero suppressions added — no # noqa,
+    # type: ignore, --no-verify, xfail. Do not accumulate more than 30 minutes of
+    uncommitted changes. Do NOT create branches, push, or open PRs — the leader
+    owns all git/GitHub operations beyond local commits in the worktree.
+
+    When done, write your result to
+    .tmp/missions/results/remove-doctor-sync-recency.md with: the commit range
+    (git log --oneline origin/main..HEAD), the last 15 lines of `make check`, the
+    output of `grep -rn "SyncRecency\|_STALE_SECONDS\|newest sync\|>24h stale\|\.recency("
+    src/ tests/ docs/`, and anything you noticed but did not fix.

@@ -1,0 +1,121 @@
+mission_id: m-2026-10-22-001
+status: closed
+type: implement
+created_at: "2026-10-22T06:54:20Z"
+updated_at: "2026-10-22T07:16:10Z"
+closed_at: "2026-10-22T07:16:10Z"
+repo: /home/jfreeman/Coding/punt-labs/quarry
+leader: claude
+worker: rmh
+evaluator:
+    handle: gvr
+    pinned_at: "2026-10-22T06:54:20Z"
+    hash: ed20d20c9609dcca26ab5de3f72ded0c9b2233fbe4162dd9333796be232b874e
+inputs:
+    files:
+        - .tmp/missions/results/70zm-optimize-overflow-design.md
+        - src/quarry/db/schema.py
+        - src/quarry/db/chunk_table.py
+        - src/quarry/db/chunk_store.py
+        - src/quarry/db/chunk_catalog.py
+        - src/quarry/db/facade.py
+        - src/quarry/db/connection.py
+        - src/quarry/ingestion/chunker.py
+        - src/quarry/ingestion/streaming.py
+        - src/quarry/models.py
+        - DESIGN.md
+        - CLAUDE.md
+write_set:
+    - .tmp/missions/results/70zm-pages-table-design.md
+success_criteria:
+    - Amendment doc at .tmp/missions/results/70zm-pages-table-design.md covering items 1-8, grounded in current code with file:line.
+    - Every write path enumerated with an explicit two-table operation order and a justified crash-consistency model; orphan detection and sweep specified with bounded cost.
+    - Migration specified end to end for the live DB (bounded-batch backfill, legacy dedupe with equality check, idempotent and resumable, ordered after removal of binary rows), with lancedb 0.36.0 column-retirement APIs verified in the installed package.
+    - States exactly which parts of the accepted design change, with an updated write-set, test plan, and DES-057 text.
+    - Evaluator gvr accepts the amendment as directly implementable with no substantive gaps.
+budget:
+    rounds: 2
+    reflection_after_each: false
+current_round: 2
+context: |
+    Bead: quarry-70zm (P1). DESIGN AMENDMENT MISSION. No production code. Output is
+    a design doc at the write_set path that amends the accepted design in
+    .tmp/missions/results/70zm-optimize-overflow-design.md (read it in full,
+    including the closing "Leader amendment"). Do not edit that doc; write the new
+    one. Commit locally if you want a checkpoint, but do NOT force-add files under
+    .tmp/ (it is git-ignored on purpose; the leader drops such commits). Do not
+    push, do not touch PRs.
+
+    OPERATOR RULING (binding): the "store page_raw_text on the page's first chunk
+    only, empty string elsewhere" dedupe is REJECTED. The operator rejects "it is
+    a schema change / more work" as a reason to choose a workaround over the
+    correct design. Normalize properly: page text lives once per page in its own
+    table; the chunks table no longer carries page text. This amendment replaces
+    every part of the accepted design that depended on the first-chunk dedupe
+    (b.2 layer 0/4, A1 two-step get_page_text, the rollback caveat in g, the
+    DES-057 accepted/rejected-alternatives text). Everything else in the accepted
+    design (content guard, media-type allow-list, row budget backstop, PageChunker
+    split/hard-wrap, finalize isolation, per-database ledger, backoff, probe,
+    quarry repair, /health.finalize, doctor_storage, .importlinter swap) stands
+    unless normalization changes it; say exactly which parts change and why.
+
+    WHAT THE AMENDMENT MUST SPECIFY:
+      1. The pages table: name, PyArrow schema, key (collection, document_name,
+         page_number at minimum; justify any other key column such as
+         document_path or a page_id), which metadata it owns versus chunks
+         (page_type, total_pages, source_format, ingestion_timestamp, etc.;
+         avoid duplicating what belongs to the page), and whether page text needs
+         any index (FTS currently indexes which column? verify).
+      2. Every write path, enumerated from current code with file:line: ingest
+         (all four build_records callers), overwrite/replace, delete document,
+         purge collection, sync add/refresh/delete, remember/learn, captures. For
+         each: the exact order of operations across the two tables.
+      3. Cross-table consistency without transactions (LanceDB has none): choose
+         and justify a write order so that a crash leaves a recoverable,
+         detectable state (e.g. pages written before chunks, chunks deleted before
+         pages), the orphan definitions (page with no chunks, chunk with no page),
+         how reads behave in each inconsistent state, and who sweeps orphans
+         (repair and/or finalize) with bounded cost. Concurrency: all writes
+         already serialize through the ingest queue per RouteKey; state whether
+         that covers both tables and cite file:line.
+      4. Read paths: get_page_text and every other page_raw_text reader (verify
+         with grep; the show route), search result hydration if any, and the
+         remote/local parity of any response field (bug class 3). Page text is
+         never read during search.
+      5. Migration of existing databases, one-way, on the operator's live data:
+         detection (old schema has page_raw_text populated), backfill pages from
+         chunks in bounded batches (the column overflows at batch 512+; use the
+         adaptive small-batch reader from the probe design), dedupe legacy rows
+         (every chunk of a page carries the same text; pick one deterministically
+         and verify equality or report mismatch), then retire page_raw_text from
+         chunks. VERIFY in the installed lancedb 0.36.0 (no pylance) which of
+         drop_columns / alter_columns / schema evolution exist; if the column
+         cannot be dropped, specify setting it to empty and a documented later
+         drop. When and how migration runs (daemon startup, SchemaManager.migrate
+         at schema.py:61, or an explicit quarry migrate / repair step), its
+         idempotency, resumability after a crash mid-backfill, progress logging,
+         and how it interacts with repair (the binary arxiv document must be
+         removed first or skipped; never backfill rows the content guard
+         rejects). Pre/post verification: page count, chunk-to-page join
+         completeness, show output for a sample of documents.
+      6. Effect on the row budget and overflow arithmetic: with page text out of
+         chunks, re-derive whether RowBudget on chunks is still needed (text only)
+         and what budget the pages table needs (one row per page, 1 MiB page cap,
+         batch arithmetic for scans/compaction of the pages table).
+      7. Rollback coherence: the migration is one-way; state precisely what a
+         revert of the PR does to a migrated database and what the operator must
+         do (e.g. the old code reads page_raw_text from chunks: empty after
+         migration). Propose the least-bad answer and say it plainly.
+      8. Updated implementation write-set (CREATE/MODIFY with line projections
+         and the OO improvement per touched file), updated test plan
+         (failing-first where real; crash-between-tables tests; migration on a
+         legacy-shaped fixture including the poisoned case; orphan sweep;
+         parity), and the updated DES-057 text.
+
+    HARD INVARIANTS: Database facade convention (ingestion takes database:
+    Database). Remote/local parity. Exception boundaries (migration or sweep
+    failure never crashes the daemon, never silent). OO idiom per the org rules
+    (from __future__ import annotations, __new__ not __init__, frozen slotted value
+    objects, no Any, no noqa/type: ignore). No data loss: migration must preserve
+    every non-binary page's text exactly. Read-only against the live DB during
+    this design mission; measure, do not mutate.
