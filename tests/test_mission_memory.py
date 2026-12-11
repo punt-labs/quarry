@@ -673,6 +673,18 @@ class TestUpgradeOnlyRefile:
         assert full.name in outcome.skipped
         assert full.name not in [r["name"] for r in daemon.remembered]
 
+    def test_a_decision_only_sync_keeps_a_full_local_reflection(
+        self, repo: Path
+    ) -> None:
+        """A full reflection filed before decisions existed outranks the fallback."""
+        local = _first_closed_request(repo_with_missions(repo.parent / "local"))
+        assert FiledState.required(local.content).source == "reflection"
+        _adopt_inline_decisions(repo, [_PIVOT_BY_RMH])
+        daemon = FakeDaemon({(local.collection, local.name): local.content})
+        outcome = self._sync(daemon).run(_scan(repo, CLOSED_MISSION))
+        assert local.name in outcome.skipped
+        assert local.name not in [r["name"] for r in daemon.remembered]
+
     def test_a_decision_only_filing_is_upgraded_by_the_reflection(
         self, repo: Path
     ) -> None:
@@ -687,6 +699,12 @@ class TestUpgradeOnlyRefile:
         refiled = next(r for r in daemon.remembered if r["name"] == full.name)
         assert refiled["overwrite"] is True
         assert refiled["content"] == full.content
+
+    def test_a_whole_filing_is_still_skipped(self, repo: Path) -> None:
+        whole = _first_closed_request(repo)
+        daemon = FakeDaemon({(whole.collection, whole.name): whole.content})
+        outcome = self._sync(daemon).run(_scan(repo, CLOSED_MISSION))
+        assert whole.name in outcome.skipped
 
     def test_an_unchanged_decision_only_filing_is_skipped(self, repo: Path) -> None:
         _adopt_inline_decisions(repo, [_PIVOT_BY_RMH])
@@ -802,6 +820,29 @@ class TestRejectedReflectionRounds:
         ]
         second = composed[1][1].content
         assert "Evaluator reflection: never submitted" in second
+
+    def test_a_round_filed_with_a_now_rejected_reflection_is_still_synced(
+        self, repo: Path
+    ) -> None:
+        """No result, no decision: the round stays in the sync and keeps its filing."""
+        mission = repo / ".punt-labs/ethos/missions" / CLOSED_MISSION
+        results = yaml.safe_load((mission / "results.yaml").read_text())
+        results["results"] = results["results"][:1]
+        (mission / "results.yaml").write_text(yaml.safe_dump(results))
+        reflections = yaml.safe_load((mission / "reflections.yaml").read_text())
+        late = {**reflections["reflections"][0], "round": 2}
+        reflections["reflections"].append(late)
+        (mission / "reflections.yaml").write_text(yaml.safe_dump(reflections))
+        _, filed_second = MissionMemorySync.requests(_scan(repo, CLOSED_MISSION))
+        stored = filed_second[1]
+        assert "## Reflection signals" in stored.content
+        TestInlineRoundDecisions.decide_with_local_reflection(repo, _PIVOT_BY_RMH)
+        daemon = FakeDaemon({(stored.collection, stored.name): stored.content})
+        outcome = MissionMemorySync(daemon.client(), SyncOptions()).run(
+            _scan(repo, CLOSED_MISSION)
+        )
+        assert stored.name in outcome.skipped
+        assert stored.name not in [r["name"] for r in daemon.remembered]
 
 
 class TestFourSurfaceParity:

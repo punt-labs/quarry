@@ -147,6 +147,13 @@ class TestPreviousReleaseFilings:
         assert verdict.disposition is _REFUSE
 
 
+class TestNeverReplacesMoreWithLess:
+    def test_a_contract_decision_for_the_same_review_keeps_a_fuller_reflection(
+        self,
+    ) -> None:
+        assert _verdict(_DECIDED, _LOCAL).disposition is _KEEP
+
+
 class TestNeverDropsAStoredResult:
     def test_a_review_without_a_result_does_not_replace_a_bare_worker_report(
         self,
