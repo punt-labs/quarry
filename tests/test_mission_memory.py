@@ -20,11 +20,13 @@ from quarry.client import (
     TargetResolver,
 )
 from quarry.client.transport import Response
+from quarry.ingestion.section_splitter import SectionSplitter
 from quarry.mcp_missions import MissionTools
 from quarry.mission_memory import MissionMemoryComposer, MissionMemorySync
 from quarry.mission_record import MissionRecord
 from quarry.mission_records import MissionRound
 from quarry.mission_store import MissionScan, MissionStore
+from quarry.mission_stored import StoredRound
 from quarry.mission_sync_types import SyncOptions
 from tests.mission_fixtures import CLOSED_MISSION, Rounds, repo_with_missions
 
@@ -96,9 +98,18 @@ class FakeDaemon:
             key = (query.get("collection", ""), query.get("document", ""))
             if key not in self.pages:
                 raise QuarryError.from_response(404, {"error": "not found"})
+            # The daemon stores markdown one heading section per page.
+            pages = SectionSplitter.markdown().split(self.pages[key]) or [""]
+            if "page" not in query:
+                return Response(200, self._info(key, len(pages)))
+            number = int(query["page"])
             return Response(
                 200,
-                {"document_name": key[1], "page_number": 1, "text": self.pages[key]},
+                {
+                    "document_name": key[1],
+                    "page_number": number,
+                    "text": pages[number - 1],
+                },
             )
         if base == "/v1/remember":
             body = dict(json_body or {})
@@ -110,6 +121,19 @@ class FakeDaemon:
 
     def client(self) -> QuarryClient:
         return QuarryClient(self)
+
+    @staticmethod
+    def _info(key: tuple[str, str], total_pages: int) -> dict[str, object]:
+        """Return the catalog row a metadata show answers with."""
+        return {
+            "document_name": key[1],
+            "document_path": "",
+            "collection": key[0],
+            "total_pages": total_pages,
+            "chunk_count": total_pages,
+            "indexed_pages": total_pages,
+            "ingestion_timestamp": "",
+        }
 
 
 @final
@@ -391,13 +415,25 @@ class TestRun:
     def test_already_filed_round_is_skipped(self, repo: Path) -> None:
         store = MissionStore.for_repo(repo)
         assert store is not None
-        header, req = MissionMemorySync.requests(store.scan(CLOSED_MISSION))[0]
-        daemon = FakeDaemon(
-            {(req.collection, req.name): f"{header}\n\nWorker verdict ..."}
-        )
+        _header, req = MissionMemorySync.requests(store.scan(CLOSED_MISSION))[0]
+        daemon = FakeDaemon({(req.collection, req.name): req.content})
         outcome = self._sync(daemon).run(store.scan(CLOSED_MISSION))
         assert outcome.skipped == (req.name,)
         assert req.name not in [r["name"] for r in daemon.remembered]
+
+    def test_a_stale_filed_round_is_refiled_over_itself(self, repo: Path) -> None:
+        """Same round, older body (filed before the decision or reflection)."""
+        store = MissionStore.for_repo(repo)
+        assert store is not None
+        header, req = MissionMemorySync.requests(store.scan(CLOSED_MISSION))[0]
+        stale = f"{header}\n\nWorker verdict: none — no result submitted\n"
+        daemon = FakeDaemon({(req.collection, req.name): stale})
+        outcome = self._sync(daemon).run(store.scan(CLOSED_MISSION))
+        assert req.name in outcome.filed
+        assert outcome.skipped == ()
+        refiled = next(r for r in daemon.remembered if r["name"] == req.name)
+        assert refiled["overwrite"] is True
+        assert refiled["content"] == req.content
 
     def test_existence_check_is_scoped_to_the_workers_collection(
         self, repo: Path
@@ -567,13 +603,31 @@ class TestIdentityCheckRoundTrip:
         with daemon.client() as client:
             outcome = client.await_task(client.remember(request).task_id)
             assert outcome.is_completed, outcome
-            sync = MissionMemorySync(client, SyncOptions())
-            assert sync._existing_header(request.name, request.collection) == (
-                MissionMemoryComposer.header(contract, round_)
+            stored = StoredRound.read(client, request.name, request.collection)
+            assert stored is not None
+            assert stored.header == MissionMemoryComposer.header(contract, round_)
+            assert (
+                StoredRound.read(client, "mission-quarry-m-0-r9", "memory-rmh") is None
             )
-            assert sync._existing_header("mission-quarry-m-0-r9", "memory-rmh") is None
             # The real daemon scopes the lookup: the same name is absent elsewhere.
-            assert sync._existing_header(request.name, "memory-gvr") is None
+            assert StoredRound.read(client, request.name, "memory-gvr") is None
+
+    def test_an_unchanged_round_reads_back_as_current(self, tmp_path: Path) -> None:
+        """Paged and scrubbed by the real daemon, the same body still matches."""
+        from tests.inproc_daemon import InProcessDaemon
+
+        contract, round_ = Rounds.contract(), Rounds.full()
+        request = MissionMemoryComposer.compose(contract, round_)
+        body = f"{request.content}\nContact: someone@example.com at /home/someone/x\n"
+        request = request.model_copy(update={"content": body})
+        daemon = InProcessDaemon(tmp_path / "daemon")
+        with daemon.client() as client:
+            assert client.await_task(client.remember(request).task_id).is_completed
+            stored = StoredRound.read(client, request.name, request.collection)
+            assert stored is not None
+            assert stored.holds(request)
+            stale = request.model_copy(update={"content": f"{body}\nmore\n"})
+            assert not stored.holds(stale)
 
     def test_a_different_round_under_the_same_name_never_replaces_the_first(
         self, tmp_path: Path
@@ -602,13 +656,14 @@ class TestIdentityCheckRoundTrip:
             assert outcome.results is not None
             assert outcome.results["chunks"] == 0
             assert outcome.results["skipped"] == "exists"
-            sync = MissionMemorySync(client, SyncOptions())
-            assert sync._existing_header(first.name, first.collection) == (
-                MissionMemoryComposer.header(contract, round_)
-            )
+            stored = StoredRound.read(client, first.name, first.collection)
+            assert stored is not None
+            assert stored.header == MissionMemoryComposer.header(contract, round_)
             forced = second.model_copy(update={"overwrite": True})
             assert client.await_task(client.remember(forced).task_id).is_completed
-            assert sync._existing_header(first.name, first.collection) == other_header
+            restored = StoredRound.read(client, first.name, first.collection)
+            assert restored is not None
+            assert restored.header == other_header
 
 
 class TestFourSurfaceParity:

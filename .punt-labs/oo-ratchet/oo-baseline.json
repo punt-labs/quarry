@@ -5323,9 +5323,9 @@
   "src/quarry/mission_memory.py": {
     "encapsulation_ratio": 1.0,
     "avg_params": 1.88,
-    "max_complexity": 6.0,
-    "avg_complexity": 2.94,
-    "module_size": 198.0,
+    "max_complexity": 5.0,
+    "avg_complexity": 2.75,
+    "module_size": 193.0,
     "init_violations": 0.0,
     "public_attr_violations": 0.0,
     "future_annotations": 1.0
@@ -5369,6 +5369,16 @@
     "max_complexity": 4.0,
     "avg_complexity": 2.83,
     "module_size": 81.0,
+    "init_violations": 0.0,
+    "public_attr_violations": 0.0,
+    "future_annotations": 1.0
+  },
+  "src/quarry/mission_stored.py": {
+    "encapsulation_ratio": 1.0,
+    "avg_params": 1.2,
+    "max_complexity": 4.0,
+    "avg_complexity": 1.8,
+    "module_size": 46.0,
     "init_violations": 0.0,
     "public_attr_violations": 0.0,
     "future_annotations": 1.0

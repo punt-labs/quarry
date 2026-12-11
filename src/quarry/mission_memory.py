@@ -2,10 +2,12 @@
 
 The client reads the sidecar files and POSTs content; the daemon never reads a
 path. Idempotency comes from the document name plus an identity check on the
-stored first line, so a re-run files nothing twice and never overwrites a
-round another checkout filed under the same name. The write itself is
-create-if-absent (``overwrite=False``): the daemon's per-collection writer is
-the arbiter when two syncs race, and only ``--force`` replaces.
+stored first line, so a re-run never overwrites a round another checkout filed
+under the same name. A round this checkout already filed is skipped when its
+stored body matches what it composes now and re-filed over itself when it does
+not, so a body filed before the round's decision or reflection was readable is
+brought current. A first filing is create-if-absent (``overwrite=False``): the
+daemon's per-collection writer is the arbiter when two syncs race.
 """
 
 from __future__ import annotations
@@ -13,10 +15,11 @@ from __future__ import annotations
 import logging
 from typing import TYPE_CHECKING, Self, final
 
-from quarry.api import RememberRequest, ShowRequest
-from quarry.client import HttpError, QuarryError
+from quarry.api import RememberRequest
+from quarry.client import QuarryError
 from quarry.memory_types import MemoryType
 from quarry.mission_store import MissionStore
+from quarry.mission_stored import StoredRound
 from quarry.mission_sync_types import MissionSyncOutcome, SyncOptions, SyncTally
 
 if TYPE_CHECKING:
@@ -28,7 +31,6 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-_NOT_FOUND = 404
 _SUMMARY_SIGNAL_CHARS = 100
 
 
@@ -249,45 +251,57 @@ class MissionMemorySync:
     ) -> None:
         """Record one round's disposition; a daemon failure raises to :meth:`run`.
 
-        The check-then-write here is deliberately unlocked, because it is not
-        the arbiter. Two syncs racing on one name both see 404 — a remember
+        A name already filed by this round is skipped only when its stored body
+        is what the round composes now; a body filed before the round's
+        decision or reflection was readable here is stale and is re-filed over
+        itself. The check-then-write is deliberately unlocked, because it is
+        not the arbiter. Two syncs racing on one name both see 404 — a remember
         returns 202 before its chunks are indexed — so a client-side check can
-        never rule out a second writer. The write is therefore create-if-absent
-        (``overwrite=False``): the daemon re-checks on the collection's single
-        FIFO writer (``daemon.ingest_queue``), after the first write has landed,
-        and completes the second as a skip. A *different* round under the same
-        name from another checkout is thus never replaced and never joined by
-        a second chunk set; the collision branch below catches it on the next
-        run, when the stored first line no longer matches. Two syncs of the
-        same round converge on one chunk set the same way. The residual is
-        reporting only: the losing sync's tally says "filed" for a write the
-        daemon skipped. ``--force`` posts ``overwrite`` — and only for a name
-        whose stored first line already matches this round, so it re-files
-        this round and can never take another checkout's.
+        never rule out a second writer. A first filing is therefore
+        create-if-absent (``overwrite=False``): the daemon re-checks on the
+        collection's single FIFO writer (``daemon.ingest_queue``), after the
+        first write has landed, and completes the second as a skip. A
+        *different* round under the same name from another checkout is thus
+        never replaced and never joined by a second chunk set; the collision
+        branch below catches it on the next run, when the stored first line no
+        longer matches. The residual is reporting only: the losing sync's tally
+        says "filed" for a write the daemon skipped. ``overwrite`` is posted
+        only for a name whose stored first line already matches this round —
+        a stale re-file or ``--force`` — so it can never take another
+        checkout's.
         """
-        existing = self._existing_header(request.name, request.collection)
-        if existing is not None and existing != header:
+        stored = StoredRound.read(self._client, request.name, request.collection)
+        if stored is not None and stored.header != header:
             tally.record_error(
                 f"name collision: {request.name} holds a different round "
-                f"({existing!r}) from another checkout; not overwritten"
+                f"({stored.header!r}) from another checkout; not overwritten"
             )
-        elif existing is not None and not self._options.force:
+        elif self._is_current(stored, request):
             tally.record_skipped(request.name)
         else:
             if not self._options.dry_run:
-                self._client.remember(self._write_mode(request, matched=existing))
+                self._client.remember(self._write_mode(request, stored))
             tally.record_filed(request.name)
 
-    def _write_mode(
-        self, request: RememberRequest, *, matched: str | None
-    ) -> RememberRequest:
-        """Return *request* as posted: overwrite only on a forced re-file.
+    def _is_current(
+        self,
+        stored: StoredRound | None,  # None: the name is not filed yet
+        request: RememberRequest,
+    ) -> bool:
+        """Return whether the stored round needs no write; ``--force`` says never."""
+        return stored is not None and not self._options.force and stored.holds(request)
 
-        ``matched`` is the stored first line when the name is already filed
-        (``None`` when absent); a first filing is create-if-absent even under
-        ``--force``, so the daemon still arbitrates a race on an unfiled name.
+    @staticmethod
+    def _write_mode(
+        request: RememberRequest,
+        stored: StoredRound | None,  # None: the name is not filed yet
+    ) -> RememberRequest:
+        """Return *request* as posted: overwrite only a name this round holds.
+
+        A first filing is create-if-absent even under ``--force``, so the
+        daemon still arbitrates a race on an unfiled name.
         """
-        if self._options.force and matched is not None:
+        if stored is not None:
             return request.model_copy(update={"overwrite": True})
         return request
 
@@ -297,24 +311,3 @@ class MissionMemorySync:
         if exc.status:
             return f"daemon returned HTTP {exc.status}: {exc.message}"
         return exc.message
-
-    def _existing_header(
-        self, name: str, collection: str
-    ) -> str | None:  # None: not filed yet (404)
-        """Return the stored document's first line, or ``None`` when not filed yet.
-
-        The lookup is scoped to *collection* — the same one the remember names —
-        so only this worker's memory of the round counts as filed. ``None`` is
-        the documented 404 outcome ("file it"); any other failure propagates to
-        :meth:`run`, which records it rather than skipping.
-        """
-        try:
-            page = self._client.show_page(
-                ShowRequest(document=name, collection=collection, page=1)
-            )
-        except HttpError as exc:
-            if exc.status == _NOT_FOUND:
-                return None
-            raise
-        first = page.text.lstrip().splitlines()
-        return first[0].strip() if first else ""
