@@ -182,7 +182,9 @@ class MissionMemorySync:
                 or stored.verdict(request.content).settle(tally, request.name)
             ):
                 if not self._options.dry_run:
-                    self._client.remember(self._write_mode(request, stored))
+                    self._options.admission.remember(
+                        self._client, self._write_mode(request, stored)
+                    )
                 tally.record_filed(request.name)
 
     @staticmethod

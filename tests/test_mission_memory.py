@@ -22,6 +22,7 @@ from quarry.client import (
 from quarry.client.transport import Response
 from quarry.ingestion.section_splitter import SectionSplitter
 from quarry.mcp_missions import MissionTools
+from quarry.mission_admission import QueueAdmission
 from quarry.mission_composer import MissionMemoryComposer
 from quarry.mission_memory import MissionMemorySync
 from quarry.mission_record import MissionRecord
@@ -29,6 +30,7 @@ from quarry.mission_records import MissionRound
 from quarry.mission_review import FiledState
 from quarry.mission_store import MissionScan, MissionStore
 from quarry.mission_sync_types import MissionSyncOutcome, SyncOptions
+from quarry.run_halt import RunHalt
 from tests.mission_fixtures import (
     CLOSED_MISSION,
     CONTINUE_BY_DJB,
@@ -47,6 +49,35 @@ _EXPECTED_HEADER = (
     "# Mission m-2026-09-02-003 — round 1 (repo quarry, worker rmh, "
     "evaluator djb, created 2026-09-02T12:42:20Z)"
 )
+
+
+_QUEUE_FULL_BODY = {
+    "error": "ingest queue full; request not accepted, retry shortly",
+    "status": "rejected",
+}
+
+
+@final
+class _SlowClock:
+    """A clock that only a sleep advances, so a retry loop runs instantly."""
+
+    __slots__ = ("delays", "now")
+
+    delays: list[float]
+    now: float
+
+    def __new__(cls) -> Self:
+        self = super().__new__(cls)
+        self.delays = []
+        self.now = 0.0
+        return self
+
+    def sleep(self, seconds: float) -> None:
+        self.delays.append(seconds)
+        self.now += seconds
+
+    def admission(self) -> QueueAdmission:
+        return QueueAdmission(clock=lambda: self.now, sleep=self.sleep)
 
 
 @final
@@ -71,6 +102,7 @@ class FakeDaemon:
         "dropped",
         "listed",
         "pages",
+        "refusals",
         "remember_errors",
         "remembered",
         "show_status",
@@ -83,6 +115,7 @@ class FakeDaemon:
     listed: list[dict[str, str]]
     shown: list[dict[str, str]]
     show_status: int
+    refusals: int
     remember_errors: dict[str, QuarryError]
 
     def __new__(
@@ -92,8 +125,10 @@ class FakeDaemon:
         show_status: int = 0,
         remember_errors: dict[str, QuarryError] | None = None,
         dropped: dict[tuple[str, str], set[int]] | None = None,
+        refusals: int = 0,
     ) -> Self:
         self = super().__new__(cls)
+        self.refusals = refusals
         self.pages = dict(pages or {})
         self.dropped = dict(dropped or {})
         self.remembered = []
@@ -119,6 +154,9 @@ class FakeDaemon:
             return self._show(dict(params or {}))
         if base == "/v1/remember":
             body = dict(json_body or {})
+            if self.refusals:
+                self.refusals -= 1
+                raise QuarryError.from_response(503, _QUEUE_FULL_BODY)
             if (error := self.remember_errors.get(str(body.get("name")))) is not None:
                 raise error
             self.remembered.append(body)
@@ -586,7 +624,10 @@ class TestRun:
         first, second = _closed_round_names(repo)
         queue_full = QuarryError.from_response(503, {"error": "queue full"})
         daemon = FakeDaemon(remember_errors={second: queue_full})
-        outcome = self._sync(daemon).run(_scan(repo, CLOSED_MISSION))
+        sync = MissionMemorySync(
+            daemon.client(), SyncOptions(admission=_SlowClock().admission())
+        )
+        outcome = sync.run(_scan(repo, CLOSED_MISSION))
         assert outcome.filed == (first,)
         assert outcome.errors == (f"{second}: daemon returned HTTP 503: queue full",)
         assert [r["name"] for r in daemon.remembered] == [first]
@@ -772,6 +813,48 @@ class TestUpgradeOnlyRefile:
         assert outcome.errors == ()
         assert full.name in outcome.filed
         assert {q["page"] for q in daemon.shown} == {"1"}
+
+
+class TestQueueFull:
+    """A full ingest queue is waited out, not turned into a permanent error."""
+
+    def test_a_round_refused_twice_is_filed_on_the_third_try(self, repo: Path) -> None:
+        clock = _SlowClock()
+        daemon = FakeDaemon(refusals=2)
+        sync = MissionMemorySync(
+            daemon.client(), SyncOptions(admission=clock.admission())
+        )
+        outcome = sync.run(_scan(repo, CLOSED_MISSION))
+        assert outcome.errors == ()
+        assert len(outcome.filed) == 2
+        assert clock.delays == [0.5, 1.0]
+
+    def test_a_queue_that_never_drains_is_an_error_after_the_deadline(
+        self, repo: Path
+    ) -> None:
+        clock = _SlowClock()
+        daemon = FakeDaemon(refusals=10**6)
+        sync = MissionMemorySync(
+            daemon.client(), SyncOptions(admission=clock.admission())
+        )
+        outcome = sync.run(_scan(repo, CLOSED_MISSION))
+        assert outcome.filed == ()
+        assert len(outcome.errors) == 2
+        assert all("HTTP 503: ingest queue full" in e for e in outcome.errors)
+        assert clock.now <= 2 * QueueAdmission.DEADLINE
+
+    def test_a_queue_that_stays_full_stops_costing_a_wait_per_round(self) -> None:
+        contract = Rounds.contract(status="closed", current_round=7)
+        rounds = tuple(Rounds.full(n) for n in range(1, 7))
+        scan = MissionScan(missions=(MissionRecord(contract, rounds),), errors=())
+        clock = _SlowClock()
+        daemon = FakeDaemon(refusals=10**6)
+        sync = MissionMemorySync(
+            daemon.client(), SyncOptions(admission=clock.admission())
+        )
+        outcome = sync.run(scan)
+        assert len(outcome.errors) == 6
+        assert clock.now <= RunHalt.MAX_FULL * QueueAdmission.DEADLINE
 
 
 class TestUnencodableText:

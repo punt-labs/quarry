@@ -5290,6 +5290,16 @@
     "public_attr_violations": 0.0,
     "future_annotations": 1.0
   },
+  "src/quarry/mission_admission.py": {
+    "encapsulation_ratio": 1.0,
+    "avg_params": 2.0,
+    "max_complexity": 6.0,
+    "avg_complexity": 3.5,
+    "module_size": 49.0,
+    "init_violations": 0.0,
+    "public_attr_violations": 0.0,
+    "future_annotations": 1.0
+  },
   "src/quarry/mission_composer.py": {
     "encapsulation_ratio": 1.0,
     "avg_params": 1.88,
@@ -5345,7 +5355,7 @@
     "avg_params": 1.89,
     "max_complexity": 7.0,
     "avg_complexity": 2.89,
-    "module_size": 118.0,
+    "module_size": 120.0,
     "init_violations": 0.0,
     "public_attr_violations": 0.0,
     "future_annotations": 1.0
@@ -5421,14 +5431,11 @@
     "future_annotations": 1.0
   },
   "src/quarry/mission_sync_types.py": {
-    "method_ratio": 1.0,
     "encapsulation_ratio": 1.0,
     "avg_params": 0.62,
     "max_complexity": 5.0,
     "avg_complexity": 1.5,
-    "module_size": 65.0,
-    "classes_per_module": 1.0,
-    "class_to_func_ratio": 1.0,
+    "module_size": 69.0,
     "init_violations": 0.0,
     "public_attr_violations": 0.0,
     "future_annotations": 1.0
