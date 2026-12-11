@@ -9,6 +9,8 @@ import shutil
 import subprocess
 from typing import TYPE_CHECKING, final
 
+from quarry.capture_refusals import CaptureIgnoreCheckError
+
 if TYPE_CHECKING:
     from pathlib import Path
 
@@ -24,7 +26,7 @@ class CheckoutIgnore:
         """Find the nearest Quarry project within the owning checkout."""
         directory = directory.resolve()
         marker = cls._find_marker(directory, include_parents=True)
-        if marker is None or not (marker.is_file() or (marker / "HEAD").is_file()):
+        if marker is None or not cls._is_repository(marker):
             return directory
         root = marker.parent
         while directory != root:
@@ -36,7 +38,13 @@ class CheckoutIgnore:
 
     @classmethod
     def covers(
-        cls, root: Path, paths: tuple[str, ...], *, include_parents: bool
+        cls,
+        root: Path,
+        paths: tuple[str, ...],
+        *,
+        include_parents: bool,
+        private: tuple[str, ...] = (),
+        raising: bool = False,
     ) -> bool | None:
         """Check the target checkout, or its enclosing checkout for a capture write.
 
@@ -44,27 +52,110 @@ class CheckoutIgnore:
         writing a rule to a project that can later become its own checkout, and
         only the root .gitignore can supply the project's persistent rule.
         Capture writes instead need protection in whichever checkout owns them.
+        A tracked path among *paths* or *private* is never covered: ignore rules
+        do not apply to it, so whatever is written there reaches the next commit.
+        A check git could not answer (a missing git, a checkout git will not
+        open, an unreadable index) counts as not covered, unless *raising*:
+        then it raises :class:`CaptureIgnoreCheckError`, so a caller can refuse
+        without telling the user a rule is missing.
         """
-        if not cls._has_checkout(root, include_parents=include_parents):
+        try:
+            return cls._verdict(
+                root, paths, include_parents=include_parents, private=private
+            )
+        except CaptureIgnoreCheckError:
+            if raising:
+                raise
+            return False
+
+    @classmethod
+    def _verdict(
+        cls,
+        root: Path,
+        paths: tuple[str, ...],
+        *,
+        include_parents: bool,
+        private: tuple[str, ...],
+    ) -> bool | None:
+        """Ask git; None means the project is outside git."""
+        marker = cls._find_marker(root, include_parents=include_parents)
+        if marker is None:
             return None
         git = shutil.which("git")
         if git is None:
+            raise CaptureIgnoreCheckError(errno.ENOENT, "git is not on PATH")
+        owned = cls._owned_by_git(git, root, marker)
+        if owned is not True:
+            return owned
+        if cls._tracks(git, root, (*paths, *private)):
             return False
+        return cls._ignores(git, root, paths, include_parents=include_parents)
+
+    @classmethod
+    def _ignores(
+        cls, git: str, root: Path, paths: tuple[str, ...], *, include_parents: bool
+    ) -> bool:
+        """Ask git whether its ignore rules (root rules only, if not parents) cover."""
         targets = os.fsencode("\0".join((*paths, "")))
-        flags = [] if include_parents else ["-v"]
-        result = subprocess.run(  # noqa: S603
-            [git, "check-ignore", "-z", *flags, "--stdin"],
-            cwd=root,
-            capture_output=True,
-            check=False,
-            input=targets,
-            timeout=5,
-        )
-        if result.returncode != 0:
+        flags = () if include_parents else ("-v",)
+        args = ("check-ignore", "-z", *flags, "--stdin")
+        result = cls._git(git, root, args, targets)
+        if result.returncode == 1:  # git's "none of these is ignored"
             return False
+        if result.returncode != 0:
+            raise CaptureIgnoreCheckError.from_git(args, result)
         if include_parents:
             return result.stdout == targets
         return cls._from_root_rules(result.stdout, paths)
+
+    @classmethod
+    def _owned_by_git(cls, git: str, root: Path, marker: Path) -> bool | None:
+        """Return True when git opens the checkout *marker* names, None outside git.
+
+        A ``.git`` that is a pointer file or holds ``HEAD`` is a repository even
+        when git will not open it (another owner, corruption, a broken
+        pointer); its rules are unknown, so git's failure is raised, never
+        treated as outside git, and never answered by a repository further up.
+        Any other ``.git`` entry (an empty directory) is not a repository: the
+        project is outside git unless git finds an enclosing checkout.
+        """
+        args = ("rev-parse", "--show-toplevel")
+        toplevel = cls._git(git, root, args)
+        if not cls._is_repository(marker):
+            return None if toplevel.returncode != 0 else True
+        if toplevel.returncode != 0:
+            raise CaptureIgnoreCheckError.from_git(args, toplevel)
+        return marker.parent.samefile(os.fsdecode(toplevel.stdout.rstrip(b"\n")))
+
+    @classmethod
+    def _tracks(cls, git: str, root: Path, paths: tuple[str, ...]) -> bool:
+        """Report whether the index holds any of *paths*; raise if it cannot be read."""
+        args = ("ls-files", "-z", "--", *paths)
+        result = cls._git(git, root, args)
+        if result.returncode != 0:
+            raise CaptureIgnoreCheckError.from_git(args, result)
+        return result.stdout != b""
+
+    @staticmethod
+    def _git(
+        git: str, root: Path, args: tuple[str, ...], stdin: bytes = b""
+    ) -> subprocess.CompletedProcess[bytes]:
+        """Run one git command in *root*; the caller reads its exit status.
+
+        Every ``GIT_*`` variable is dropped: the writer's ``GIT_DIR``,
+        ``GIT_WORK_TREE`` or config overrides would make git answer for some
+        other repository, or with rules the checkout's owner does not have.
+        """
+        environ = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+        return subprocess.run(  # noqa: S603
+            [git, *args],
+            cwd=root,
+            env=environ,
+            capture_output=True,
+            check=False,
+            input=stdin,
+            timeout=5,
+        )
 
     @staticmethod
     def _from_root_rules(output: bytes, paths: tuple[str, ...]) -> bool:
@@ -126,9 +217,10 @@ class CheckoutIgnore:
         finally:
             os.close(fd)
 
-    @classmethod
-    def _has_checkout(cls, root: Path, *, include_parents: bool) -> bool:
-        return cls._find_marker(root, include_parents=include_parents) is not None
+    @staticmethod
+    def _is_repository(marker: Path) -> bool:
+        """Recognize a worktree pointer file or a directory holding ``HEAD``."""
+        return marker.is_file() or (marker / "HEAD").is_file()
 
     @staticmethod
     def _find_marker(root: Path, *, include_parents: bool) -> Path | None:

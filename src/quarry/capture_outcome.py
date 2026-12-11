@@ -21,8 +21,10 @@ class CaptureOutcome(Enum):
 class CaptureResult:
     """How a capture write ended, and for a failure what caused it.
 
-    *cause* is the failure's errno name or class, never its message, so it is
-    safe to put in a log line or a run's error line; it is ``""`` for every
+    *cause* is the failure's errno name or class, or a constant phrase for a
+    refusal the user can fix (a checkout that does not ignore captures), never
+    an exception's message, so it is safe to put in a log line or a run's error
+    line; it is ``""`` for every
     outcome but ``FAILED``.  *unlocked* says the file was written without its
     lock, on a filesystem that cannot lock, so a run can count those.
     """

@@ -9,6 +9,7 @@ import inspect
 import json
 import logging
 import os
+import subprocess
 import time
 from datetime import UTC, datetime
 from pathlib import Path
@@ -1319,6 +1320,42 @@ class TestACrashedCaptureWritesLeftoversAreReapedOncePerProject:
         assert stats.failed == 1
         assert stats.errors == [
             f"{env['transcript'].name}: capture file could not be written (EACCES)"
+        ]
+
+    def test_a_checkout_that_does_not_ignore_captures_reports_the_rule_not_errno(
+        self, tmp_path: Path
+    ) -> None:
+        env = _registered_env(tmp_path)
+        subprocess.run(
+            ["git", "init", "-q"],
+            cwd=env["real_project"],
+            check=True,
+            capture_output=True,
+        )
+
+        stats = _run(env, RecordingWriter())
+
+        assert stats.failed == 1
+        cause = "(not ignored by git)"
+        assert stats.errors == [
+            f"{env['transcript'].name}: capture file could not be written {cause}"
+        ]
+
+    def test_a_checkout_git_cannot_read_reports_the_failed_check(
+        self, tmp_path: Path
+    ) -> None:
+        env = _registered_env(tmp_path)
+        project = env["real_project"]
+        subprocess.run(["git", "init", "-q"], cwd=project, check=True)
+        (project / ".gitignore").write_text(".punt-labs/local/\n")
+        (project / ".git" / "index").write_bytes(b"not an index")
+
+        stats = _run(env, RecordingWriter())
+
+        assert stats.failed == 1
+        cause = "(ignore check failed)"
+        assert stats.errors == [
+            f"{env['transcript'].name}: capture file could not be written {cause}"
         ]
 
 
