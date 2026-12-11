@@ -39,6 +39,20 @@ _LINE = re.compile(
     r"source=(?P<source>none|contract|reflection) "
     r"digest=(?P<digest>[0-9a-f]{16})"
 )
+_LEGACY = re.compile(
+    r"Filed review: (?:none|(?P<kind>full reflection|decision) by [^,\n]+, [^\n]+)"
+)
+_LEGACY_REVIEWS: dict[str | None, ReviewKind] = {
+    None: "none",
+    "decision": "decision",
+    "full reflection": "full",
+}
+_LEGACY_SOURCES: dict[ReviewKind, ReviewSource] = {
+    "none": "none",
+    "decision": "reflection",
+    "full": "reflection",
+}
+_RESULT_LINE = "Worker verdict (self-assessed):"
 _REVIEWS: dict[str, ReviewKind] = {
     "none": "none",
     "decision": "decision",
@@ -51,7 +65,6 @@ _SOURCES: dict[str, ReviewSource] = {
 }
 _REVIEW_RANK: dict[ReviewKind, int] = {"none": 0, "decision": 1, "full": 2}
 _DIGEST_CHARS = 16
-_NOTHING = (False, 0)  # the rank of a filing with no result and no review
 _STATE_LINE = 1  # the line index under the header
 
 
@@ -102,7 +115,7 @@ class FiledState:
         overwrite a fuller one.
         """
         if (line := cls._claimed_line(first_page)) is None:
-            return None
+            return cls._legacy(first_page)
         if (match := _LINE.fullmatch(line)) is None:
             msg = f"unreadable filed state line: {line!r}"
             raise CorruptFiledStateError(msg)
@@ -112,6 +125,35 @@ class FiledState:
             _SOURCES[match["source"]],
             match["digest"],
         )
+
+    @classmethod
+    def _legacy(
+        cls, first_page: str
+    ) -> Self | None:  # None: neither line form: filed before any review line
+        """Return the state a body filed with the earlier review line holds.
+
+        That line named the review and its decision but not whether a worker
+        result was filed, so the result comes from the verdict line. It had no
+        contract source, so its review reads as a local reflection, and the
+        digest is unknown.
+        """
+        lines = [line.strip() for line in first_page.lstrip().splitlines()]
+        if (review := cls._legacy_review(lines)) is None:
+            return None
+        return cls(cls._holds_result(lines), review, _LEGACY_SOURCES[review], "")
+
+    @staticmethod
+    def _legacy_review(
+        lines: list[str],
+    ) -> ReviewKind | None:  # None: no earlier-release review line
+        """Return the review the first earlier-release line names."""
+        kinds = [m["kind"] for line in lines if (m := _LEGACY.fullmatch(line))]
+        return _LEGACY_REVIEWS[kinds[0]] if kinds else None
+
+    @staticmethod
+    def _holds_result(lines: list[str]) -> bool:
+        """Return whether a stored body's verdict line says a result was filed."""
+        return any(line.startswith(_RESULT_LINE) for line in lines)
 
     @staticmethod
     def _claimed_line(
@@ -163,59 +205,9 @@ class FiledState:
             f"source={self.source} digest={self.digest}"
         )
 
-    def replaces(
-        self,
-        stored: FiledState | None,  # None: a filing older than the state line
-    ) -> bool:
-        """Return whether filing this state should replace the whole *stored* one.
-
-        A fuller filing replaces a thinner one, and the contract's decision
-        replaces anything it does not already hold. Nothing replaces a review
-        with no review, and a local reflection never replaces what the
-        contract decided — so two checkouts never undo each other. A filing
-        from before the line is replaced by anything above no result and no
-        review.
-        """
-        if stored is None:
-            return self._rank > _NOTHING
-        if self._yields_to(stored):
-            return False
-        return self._rank > stored._rank or self._overrules(stored)
-
-    def repairs(
-        self,
-        stored: FiledState | None,  # None: a filing older than the state line
-    ) -> bool:
-        """Return whether filing this state may rewrite an incomplete *stored* one.
-
-        The pages that did land stay unless this filing is at least as full,
-        so a repair never trades indexed prose for a thinner body.
-        """
-        if stored is None:
-            return True
-        return not self._yields_to(stored) and self._rank >= stored._rank
-
-    def _yields_to(self, stored: FiledState) -> bool:
-        """Return whether *stored* outranks this state on authority alone."""
-        drops_review = self.review == "none" and stored.review != "none"
-        return drops_review or (
-            self.source == "reflection" and stored.source == "contract"
-        )
-
-    def _overrules(self, stored: FiledState) -> bool:
-        """Return whether a filing no fuller than *stored* still carries news.
-
-        The contract's decision overrules any filing that does not record that
-        same decision from the contract. A local reflection overrules only an
-        equally full local reflection that names a different decision.
-        """
-        if self.source == "contract":
-            return (stored.source, stored.digest) != ("contract", self.digest)
-        same_claim = (self.source, self._rank) == (stored.source, stored._rank)
-        return same_claim and self.digest != stored.digest
-
     @property
-    def _rank(self) -> tuple[bool, int]:
+    def rank(self) -> tuple[bool, int]:
+        """Return how full the filing is: a worker result first, then the review."""
         return (self.has_result, _REVIEW_RANK[self.review])
 
     @staticmethod

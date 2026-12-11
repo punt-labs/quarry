@@ -29,9 +29,7 @@ def _state(
 _NONE = _state("none", "none")
 _DECIDED = _state("decision")
 _FULL = _state("full")
-_OVERRULED = _state("decision", who="b")
 _LOCAL = _state("full", "reflection")
-_OTHER_LOCAL = _state("full", "reflection", who="b")
 
 
 class TestLine:
@@ -117,48 +115,40 @@ class TestOf:
         assert (state.review, state.source) == ("none", "none")
 
 
-class TestReplaces:
-    def test_the_same_state_does_not_replace_itself(self) -> None:
-        for state in (_NONE, _DECIDED, _FULL, _LOCAL):
-            assert not state.replaces(state)
+class TestPreviousReleaseLine:
+    """Bodies filed with the earlier ``Filed review:`` line still have a state."""
 
-    def test_a_fuller_review_replaces_a_thinner_one(self) -> None:
-        assert _FULL.replaces(_DECIDED)
-        assert not _DECIDED.replaces(_FULL)
+    @staticmethod
+    def _body(review_line: str, *, result: bool = True) -> str:
+        verdict = (
+            "Worker verdict (self-assessed): pass, confidence 0.85"
+            if result
+            else "Worker verdict: none — no result submitted"
+        )
+        return f"{_HEADER}\n\n{verdict}\n{review_line}\n"
 
-    def test_a_result_replaces_its_absence(self) -> None:
-        assert _state("decision").replaces(_state("full", result=False))
-
-    def test_no_review_never_replaces_a_review(self) -> None:
-        richer = _state("none", "none", result=True)
-        assert not richer.replaces(_state("decision", result=False))
-        assert not _NONE.replaces(_LOCAL)
-
-    def test_the_contract_replaces_a_decision_it_overrules(self) -> None:
-        assert _OVERRULED.replaces(_FULL)
-        assert _OVERRULED.replaces(_LOCAL)
-
-    def test_a_local_reflection_never_replaces_the_contract(self) -> None:
-        assert not _LOCAL.replaces(_DECIDED)
-        assert not _LOCAL.replaces(_OVERRULED)
-
-    def test_a_changed_local_reflection_replaces_the_old_one(self) -> None:
-        assert _OTHER_LOCAL.replaces(_LOCAL)
-
-    def test_a_previous_release_filing_is_replaced_by_any_review_or_result(
-        self,
+    @pytest.mark.parametrize(
+        ("line", "review", "source"),
+        [
+            ("Filed review: full reflection by claude, continue", "full", "reflection"),
+            ("Filed review: decision by rmh, pivot", "decision", "reflection"),
+            ("Filed review: none", "none", "none"),
+        ],
+    )
+    def test_the_review_reads_as_a_local_reflection(
+        self, line: str, review: str, source: str
     ) -> None:
-        assert _DECIDED.replaces(None)
-        assert _state("none", "none", result=True).replaces(None)
-        assert not _state("none", "none", result=False).replaces(None)
+        state = FiledState.read(self._body(line))
+        assert state is not None
+        assert (state.review, state.source, state.digest) == (review, source, "")
 
+    def test_the_result_comes_from_the_verdict_line(self) -> None:
+        line = "Filed review: decision by rmh, pivot"
+        with_result = FiledState.read(self._body(line))
+        without = FiledState.read(self._body(line, result=False))
+        assert with_result is not None
+        assert without is not None
+        assert (with_result.has_result, without.has_result) == (True, False)
 
-class TestRepairs:
-    def test_an_equal_or_fuller_state_repairs(self) -> None:
-        assert _FULL.repairs(_FULL)
-        assert _FULL.repairs(_DECIDED)
-        assert _DECIDED.repairs(None)
-
-    def test_a_thinner_state_does_not_repair(self) -> None:
-        assert not _DECIDED.repairs(_FULL)
-        assert not _LOCAL.repairs(_FULL)
+    def test_a_body_with_neither_line_has_no_state(self) -> None:
+        assert FiledState.read(self._body("Evaluator reflection: none")) is None

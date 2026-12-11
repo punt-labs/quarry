@@ -1,0 +1,148 @@
+"""Whether a sync writes, keeps, or refuses to touch an already filed round.
+
+Two checkouts filing one round compose different bodies, so a sync that
+finds the round filed must decide between three things: write its own body
+over the stored one, keep the stored one, or refuse and say why. The rules,
+in the order they apply:
+
+* Two contract filings that record different decisions never overwrite each
+  other: the checkouts disagree about the contract itself, and the one that
+  is behind must pull. That is a refusal.
+* A composed round with no review never replaces a stored review, and a
+  local reflection never replaces what the contract decided.
+* A local reflection replaces a stored local reflection only when it is
+  fuller, so the first one filed stays until ``--force``.
+* The contract's decision overrules a stored filing that is not the
+  contract's, but only when it carries at least the stored filing's worker
+  result: it never trades a result for a decision. Otherwise this checkout
+  lacks results the other one had, and that is a refusal.
+* Everything else is replaced exactly when it is fuller, where fuller means
+  a worker result first, then a review (full over decision over none).
+
+A stored filing the daemon indexed only partly is repaired by a body at
+least as full, and refused otherwise: the pages that did land hold content
+this body cannot restore.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from enum import Enum
+from typing import TYPE_CHECKING, Self, final
+
+if TYPE_CHECKING:
+    from quarry.mission_review import FiledState
+
+_CONFLICT = (
+    "stored contract decision differs from this checkout's contract; "
+    "pull the latest contract or rerun with --force"
+)
+_LACKS_RESULT = (
+    "the contract decision changed but this checkout lacks the worker result; "
+    "pull the worker results or rerun with --force"
+)
+_PARTLY_INDEXED = (
+    "stored filing is partly indexed and this checkout cannot repair it "
+    "without losing content; rerun with --force"
+)
+_LOST_FIRST_PAGE = (
+    "first page not indexed yet; owner cannot be verified; rerun later or use --force"
+)
+
+
+class Disposition(Enum):
+    """What a sync does with a filed round."""
+
+    WRITE = "write"
+    KEEP = "keep"
+    REFUSE = "refuse"
+
+
+@final
+@dataclass(frozen=True, slots=True)
+class Verdict:
+    """A disposition and, for a refusal, the reason to report."""
+
+    disposition: Disposition
+    reason: str = ""
+
+    @classmethod
+    def lost_first_page(cls) -> Self:
+        """Return the refusal for a filing whose owner cannot be read."""
+        return cls(Disposition.REFUSE, _LOST_FIRST_PAGE)
+
+    @classmethod
+    def between(
+        cls,
+        composed: FiledState,
+        stored: FiledState | None,  # None: a body with no state line at all
+        *,
+        complete: bool,
+    ) -> Self:
+        """Return what to do when *composed* meets the *stored* filing."""
+        verdict = cls._on_authority(composed, stored)
+        if complete:
+            return verdict or cls._on_rank(composed, stored)
+        return cls._on_repair(composed, stored, verdict)
+
+    @classmethod
+    def _on_repair(
+        cls,
+        composed: FiledState,
+        stored: FiledState | None,
+        authority: Self | None,  # None: authority rules do not decide
+    ) -> Self:
+        """Return the verdict for a partly indexed filing."""
+        if stored is None:
+            return cls(Disposition.WRITE)
+        if authority is not None and authority.reason == _CONFLICT:
+            return authority
+        if authority is not None or composed.rank < stored.rank:
+            return cls(Disposition.REFUSE, _PARTLY_INDEXED)
+        return cls(Disposition.WRITE)
+
+    @classmethod
+    def _on_authority(
+        cls,
+        composed: FiledState,
+        stored: FiledState | None,
+    ) -> Self | None:  # None: authority does not block; fullness decides
+        """Return the verdict that authority alone fixes, if any."""
+        if stored is None:
+            return None
+        both_contract = composed.source == stored.source == "contract"
+        if both_contract and composed.digest != stored.digest:
+            return cls(Disposition.REFUSE, _CONFLICT)
+        if composed.review == "none" and stored.review != "none":
+            return cls(Disposition.KEEP)
+        if composed.source == "reflection" and stored.source == "contract":
+            return cls(Disposition.KEEP)
+        return None
+
+    @classmethod
+    def _on_rank(
+        cls,
+        composed: FiledState,
+        stored: FiledState | None,
+    ) -> Self:
+        """Return the verdict when fullness decides, for a complete filing."""
+        if stored is None:
+            # A body with no state line is replaced only by the fullest review
+            # or by the contract's decision.
+            news = composed.review == "full" or composed.source == "contract"
+            return cls(Disposition.WRITE if news else Disposition.KEEP)
+        if composed.source == "contract" and stored.source != "contract":
+            return cls._overrule(composed, stored)
+        return cls(
+            Disposition.WRITE if composed.rank > stored.rank else Disposition.KEEP
+        )
+
+    @classmethod
+    def _overrule(cls, composed: FiledState, stored: FiledState) -> Self:
+        """Return the verdict for a contract decision meeting a non-contract filing."""
+        if composed.digest == stored.digest:
+            keeps = composed.rank < stored.rank
+            return cls(Disposition.KEEP if keeps else Disposition.WRITE)
+        if composed.has_result >= stored.has_result:
+            return cls(Disposition.WRITE)
+        return cls(Disposition.REFUSE, _LACKS_RESULT)

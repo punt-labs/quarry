@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Self, final, override
 
+from quarry.mission_refile import Verdict
 from quarry.mission_review import FiledState
 
 
@@ -44,22 +45,9 @@ class StoredRound:
         """Return whether this filing is the round whose first line is *header*."""
         return self.header == header
 
-    def needs_refile(self, composed: FiledState) -> bool:
-        """Return whether a round composing *composed* should replace this filing.
-
-        A filing is replaced by a state that replaces it, and an incomplete
-        one is also repaired by a state at least as full.
-        """
-        stored = self.state
-        return composed.replaces(stored) or self._repairable_by(composed, stored)
-
-    def _repairable_by(
-        self,
-        composed: FiledState,
-        stored: FiledState | None,  # None: filed before the state line
-    ) -> bool:
-        """Return whether an incomplete filing may be rewritten by *composed*."""
-        return not self._complete and composed.repairs(stored)
+    def verdict(self, composed: FiledState) -> Verdict:
+        """Return what a round composing *composed* does with this filing."""
+        return Verdict.between(composed, self.state, complete=self._complete)
 
 
 @final
@@ -68,7 +56,7 @@ class LostFirstPage(StoredRound):
 
     Only the listing vouches for it: it named this exact document in this
     collection, so it is this round's filing, and nothing on the daemon says
-    what it holds. It is therefore always rewritten, which repairs it.
+    what it holds. A sync therefore refuses it: only ``--force`` rewrites it.
     """
 
     __slots__ = ()
@@ -83,6 +71,6 @@ class LostFirstPage(StoredRound):
         return True
 
     @override
-    def needs_refile(self, composed: FiledState) -> bool:
-        """Return true: there is no stored state to compare *composed* against."""
-        return True
+    def verdict(self, composed: FiledState) -> Verdict:
+        """Return a refusal: there is no stored state to compare *composed* against."""
+        return Verdict.lost_first_page()

@@ -5,10 +5,12 @@ path. Idempotency comes from the document name plus an identity check on the
 stored first line, so a re-run never overwrites a round another checkout filed
 under the same name. Each body carries a ``Filed state:`` line under its
 header, and a round this checkout already filed is re-filed over itself only
-when the state it composes replaces the stored one (:meth:`FiledState.replaces`)
-or, for a filing the daemon indexed only partly, is at least as full. So a
-re-filing never puts back less than was stored, and two checkouts that compose
-different bodies settle instead of overwriting each other. A first filing is
+when :class:`quarry.mission_refile.Verdict` says to write: the state it composes
+is fuller, or the contract's decision overrules a local reflection, or a partly
+indexed filing is repaired by a body at least as full. A conflict the sync cannot
+settle is an error that ``--force`` overrides. So a re-filing never puts back
+less than was stored, and two checkouts that compose different bodies settle
+instead of overwriting each other. A first filing is
 create-if-absent (``overwrite=False``): the daemon's per-collection writer is
 the arbiter when two syncs race.
 """
@@ -22,6 +24,7 @@ from quarry.api import RememberRequest
 from quarry.client import QuarryError
 from quarry.memory_types import MemoryType
 from quarry.mission_filed import FiledRounds
+from quarry.mission_refile import Disposition, Verdict
 from quarry.mission_review import CorruptFiledStateError, FiledState
 from quarry.mission_store import MissionStore
 from quarry.mission_sync_types import MissionSyncOutcome, SyncOptions, SyncTally
@@ -298,7 +301,7 @@ class MissionMemorySync:
 
         A name already filed by this round is re-filed over itself only when the
         state the round composes replaces the stored one
-        (:meth:`StoredRound.needs_refile`), so every re-filing writes the same
+        (:meth:`StoredRound.verdict`), so every re-filing writes the same
         review or a fuller one, and never a thinner or less authoritative one.
         That is also what bounds the unlocked check-then-write: a sync that read
         an older filing and writes late can only write what it composes, which
@@ -323,18 +326,26 @@ class MissionMemorySync:
                 f"name collision: {request.name} holds a different round "
                 f"({stored.header!r}) from another checkout; not overwritten"
             )
-        elif stored is not None and not self._needs_write(stored, request):
-            tally.record_skipped(request.name)
         else:
-            if not self._options.dry_run:
-                self._client.remember(self._write_mode(request, stored))
-            tally.record_filed(request.name)
+            verdict = self._verdict(stored, request)
+            if verdict.disposition is Disposition.REFUSE:
+                tally.record_error(f"{request.name}: {verdict.reason}")
+            elif verdict.disposition is Disposition.KEEP:
+                tally.record_skipped(request.name)
+            else:
+                if not self._options.dry_run:
+                    self._client.remember(self._write_mode(request, stored))
+                tally.record_filed(request.name)
 
-    def _needs_write(self, stored: StoredRound, request: RememberRequest) -> bool:
-        """Return whether a filed round is re-filed; ``--force`` says always."""
-        return self._options.force or stored.needs_refile(
-            FiledState.required(request.content)
-        )
+    def _verdict(
+        self,
+        stored: StoredRound | None,  # None: the name is not filed yet
+        request: RememberRequest,
+    ) -> Verdict:
+        """Return what to do with *request*; a first filing and ``--force`` write."""
+        if stored is None or self._options.force:
+            return Verdict(Disposition.WRITE)
+        return stored.verdict(FiledState.required(request.content))
 
     @staticmethod
     def _write_mode(

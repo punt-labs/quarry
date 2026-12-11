@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from quarry.mission_refile import Disposition
 from quarry.mission_review import FiledState
 from quarry.mission_stored import LostFirstPage, StoredRound
 
@@ -31,21 +32,28 @@ class TestStoredRound:
     def test_a_filing_without_the_line_has_no_state(self) -> None:
         assert StoredRound(f"{_HEADER}\n", complete=True).state is None
 
-    def test_the_same_state_needs_no_refile(self) -> None:
-        assert not StoredRound(_PAGE, complete=True).needs_refile(_DECIDED)
+    def test_the_same_state_is_kept(self) -> None:
+        verdict = StoredRound(_PAGE, complete=True).verdict(_DECIDED)
+        assert verdict.disposition is Disposition.KEEP
 
-    def test_a_fuller_state_needs_a_refile(self) -> None:
-        assert StoredRound(_PAGE, complete=True).needs_refile(_FULL)
+    def test_a_fuller_state_is_written(self) -> None:
+        verdict = StoredRound(_PAGE, complete=True).verdict(_FULL)
+        assert verdict.disposition is Disposition.WRITE
 
     def test_an_incomplete_filing_is_repaired_by_the_same_state(self) -> None:
-        assert StoredRound(_PAGE, complete=False).needs_refile(_DECIDED)
+        verdict = StoredRound(_PAGE, complete=False).verdict(_DECIDED)
+        assert verdict.disposition is Disposition.WRITE
 
-    def test_an_incomplete_filing_is_not_repaired_by_a_thinner_state(self) -> None:
+    def test_an_incomplete_filing_is_refused_a_thinner_state(self) -> None:
         full_page = f"{_HEADER}\n{_FULL_LINE}\n"
-        assert not StoredRound(full_page, complete=False).needs_refile(_DECIDED)
+        verdict = StoredRound(full_page, complete=False).verdict(_DECIDED)
+        assert verdict.disposition is Disposition.REFUSE
+        assert "partly indexed" in verdict.reason
 
-    def test_a_filing_without_its_first_page_is_always_rewritten(self) -> None:
+    def test_a_filing_without_its_first_page_is_refused(self) -> None:
         headless = LostFirstPage()
         assert headless.holds(_HEADER)
         assert headless.state is None
-        assert headless.needs_refile(_DECIDED)
+        verdict = headless.verdict(_DECIDED)
+        assert verdict.disposition is Disposition.REFUSE
+        assert "first page not indexed yet" in verdict.reason
