@@ -89,6 +89,16 @@ def test_the_captures_directory_is_owner_only_and_the_levels_above_are_not(
     assert [mode(1), mode(2), mode(3), mode(4)] == [0o755, 0o755, 0o755, 0o700]
 
 
+def test_a_dangling_symlink_says_it_is_a_symlink(tmp_path: Path) -> None:
+    """Linux reports a no-follow directory open of a link as ENOTDIR, not ELOOP."""
+    quarry_dir = tmp_path.joinpath(*CaptureDirectory.RELATIVE[:-1])
+    quarry_dir.mkdir(parents=True)
+    (quarry_dir / "captures").symlink_to("/nonexistent")
+
+    with pytest.raises(CaptureSymlinkError, match="captures is a symlink in the path"):
+        _open(tmp_path, create=True)
+
+
 def test_a_level_that_is_a_file_says_it_is_a_non_directory(tmp_path: Path) -> None:
     (tmp_path / ".punt-labs").write_text("not a directory")
 

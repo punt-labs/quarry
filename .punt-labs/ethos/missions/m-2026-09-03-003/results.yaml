@@ -27,7 +27,7 @@ results:
           status: pass
       prose: |
         Mission contract m-2026-09-03-003 was found stored in quarry's per-repo
-        ethos tree (/home/jfreeman/Coding/punt-labs/quarry/.punt-labs/ethos/missions/m-2026-09-03-003/contract.yaml),
+        ethos tree (~[redacted-user]/Coding/punt-labs/quarry/.punt-labs/ethos/missions/m-2026-09-03-003/contract.yaml),
         not the global tree or the team repo — `ethos mission show m-2026-09-03-003`
         resolved it correctly regardless of invocation cwd.
 
