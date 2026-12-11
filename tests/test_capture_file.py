@@ -66,9 +66,7 @@ def test_a_checkout_that_does_not_ignore_captures_is_refused_not_missing(
     assert not _captures(tmp_path).exists()
 
 
-def test_a_git_entry_git_does_not_accept_is_not_a_checkout(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_a_git_entry_git_does_not_accept_is_not_a_checkout(tmp_path: Path) -> None:
     """A ``.git`` that git refuses as a repository leaves the project outside git.
 
     Git decides what is a checkout; an empty ``.git`` directory with no
@@ -77,15 +75,84 @@ def test_a_git_entry_git_does_not_accept_is_not_a_checkout(
     """
     project = tmp_path / "project"
     (project / ".git").mkdir(parents=True)
-    monkeypatch.setenv("GIT_CEILING_DIRECTORIES", str(tmp_path.resolve()))
 
     assert _write(project) is CaptureOutcome.WRITTEN
     assert (_captures(project) / _NAME).is_file()
     assert (_captures(project).parent / ".gitignore").is_file()
 
 
+def test_a_repository_git_is_told_to_skip_keeps_its_tracked_capture(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A stray ``GIT_DIR`` in the writer's environment cannot hide the checkout."""
+    _repository(tmp_path)
+    _track(tmp_path, f"{CaptureDirectory.RELATIVE_PATH}/{_NAME}")
+    monkeypatch.setenv("GIT_DIR", "/nonexistent")
+
+    assert _write(tmp_path) is CaptureOutcome.FAILED
+    assert (_captures(tmp_path) / _NAME).read_text() == "owner's file\n"
+
+
+def test_a_repository_git_refuses_is_refused_not_treated_as_outside_git(
+    tmp_path: Path,
+) -> None:
+    """A real repository git will not open is a checkout whose rules are unknown."""
+    _repository(tmp_path)
+    _track(tmp_path, f"{CaptureDirectory.RELATIVE_PATH}/{_NAME}")
+    (tmp_path / ".git" / "HEAD").write_text("not a ref\n")
+
+    assert _write(tmp_path) is CaptureOutcome.FAILED
+    assert (_captures(tmp_path) / _NAME).read_text() == "owner's file\n"
+
+
+def test_the_writers_own_excludes_leave_the_capture_ignored_for_the_owner(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Only the writer's global excludes cover captures; the marker covers the owner."""
+    project = tmp_path / "project"
+    project.mkdir()
+    _repository(project)
+    writer = tmp_path / "writer"
+    writer.mkdir()
+    (writer / "excludes").write_text(".punt-labs/local/\n")
+    (writer / ".gitconfig").write_text(f"[core]\n\texcludesFile = {writer}/excludes\n")
+    monkeypatch.setenv("HOME", str(writer))
+
+    assert _write(project) is CaptureOutcome.WRITTEN
+
+    owner = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+    owner |= {"GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
+    staged = subprocess.run(
+        ["git", "add", "-A", "--dry-run"],
+        cwd=project,
+        env=owner,
+        check=True,
+        capture_output=True,
+    )
+    assert staged.stdout == b""
+
+
+def test_a_tracked_capture_in_a_checkout_that_ignores_captures_is_refused(
+    tmp_path: Path,
+) -> None:
+    _repository(tmp_path, ignore=".punt-labs/local/\n")
+    _track(tmp_path, f"{CaptureDirectory.RELATIVE_PATH}/{_NAME}")
+
+    assert _write(tmp_path) is CaptureOutcome.FAILED
+    assert (_captures(tmp_path) / _NAME).read_text() == "owner's file\n"
+
+
+def test_a_tracked_ignore_marker_is_refused(tmp_path: Path) -> None:
+    """Ignore rules never cover a tracked path, so the marker must stay untracked."""
+    _repository(tmp_path, ignore=".punt-labs/local/\n")
+    _track(tmp_path, ".punt-labs/local/quarry/.gitignore", "/captures/\n/.gitignore\n")
+
+    assert _write(tmp_path) is CaptureOutcome.FAILED
+    assert not _captures(tmp_path).exists()
+
+
 def test_capture_stays_ignored_after_git_init(tmp_path: Path) -> None:
-    with patch.object(CheckoutIgnore, "_has_checkout", return_value=False):
+    with patch.object(CheckoutIgnore, "_find_marker", return_value=None):
         assert _write(tmp_path) is CaptureOutcome.WRITTEN
         assert _write(tmp_path) is CaptureOutcome.WRITTEN
 
@@ -114,7 +181,7 @@ def test_incomplete_ignore_marker_is_removed_and_capture_can_retry(
         opened.append(fd)
         return real_write(fd, data[:1])
 
-    with patch.object(CheckoutIgnore, "_has_checkout", return_value=False):
+    with patch.object(CheckoutIgnore, "_find_marker", return_value=None):
         with patch("os.write", short_write):
             assert _write(tmp_path) is CaptureOutcome.FAILED
 
@@ -138,9 +205,13 @@ def test_capture_keeps_the_same_root_after_ignore_check(tmp_path: Path) -> None:
     covers = CheckoutIgnore.covers
 
     def check_then_retarget(
-        root: Path, paths: tuple[str, ...], *, include_parents: bool
+        root: Path,
+        paths: tuple[str, ...],
+        *,
+        include_parents: bool,
+        private: tuple[str, ...] = (),
     ) -> bool | None:
-        ignored = covers(root, paths, include_parents=include_parents)
+        ignored = covers(root, paths, include_parents=include_parents, private=private)
         alias.unlink()
         alias.symlink_to(unchecked)
         return ignored
@@ -184,6 +255,24 @@ def _prepared(root: Path) -> None:
     patch reaches the capture and not the marker.
     """
     os.close(CaptureDirectory(root).open(create=True, protect=True))
+
+
+def _repository(root: Path, *, ignore: str = "") -> None:
+    subprocess.run(["git", "init", "-q"], cwd=root, check=True, capture_output=True)
+    if ignore:
+        (root / ".gitignore").write_text(ignore)
+
+
+def _track(root: Path, relative: str, content: str = "owner's file\n") -> None:
+    path = root / relative
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(content)
+    subprocess.run(
+        ["git", "add", "-f", "--", relative],
+        cwd=root,
+        check=True,
+        capture_output=True,
+    )
 
 
 def _victim(tmp_path: Path) -> Path:

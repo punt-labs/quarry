@@ -37,6 +37,7 @@ class CaptureDirectory:
     LEGACY: ClassVar[str] = ".punt-labs/quarry/captures"
     IGNORE: ClassVar[str] = RELATIVE_PATH + "/"
     IGNORE_PATTERNS: ClassVar[tuple[str, str]] = (IGNORE, LEGACY + "/")
+    MARKER: ClassVar[str] = "/".join((*RELATIVE[:-1], ".gitignore"))
 
     __slots__ = ("_root",)
 
@@ -59,6 +60,7 @@ class CaptureDirectory:
             self._root,
             (self.IGNORE, f"{self.IGNORE}{name}"),
             include_parents=include_parents,
+            private=(self.MARKER,),
         )
 
     @contextlib.contextmanager
@@ -67,12 +69,14 @@ class CaptureDirectory:
 
         The refusal comes before any open: opening first without creating would
         report a missing directory instead of the ignore rule the checkout lacks.
+        The marker is written or verified on every write, even where the
+        checkout already ignores captures: that answer comes from the writer's
+        own git configuration, which another user of the checkout lacks.
         """
-        ignored = self.is_ignored(name, include_parents=True)
-        if ignored is False:
-            msg = f"protect {self.IGNORE} in .gitignore"
+        if self.is_ignored(name, include_parents=True) is False:
+            msg = f"protect {self.IGNORE} in .gitignore, untracked"
             raise PermissionError(errno.EACCES, msg)
-        with self.opened(create=True, protect=ignored is None) as fd:
+        with self.opened(create=True, protect=True) as fd:
             yield fd
 
     @contextlib.contextmanager
