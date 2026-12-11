@@ -174,6 +174,43 @@ def test_gits_failure_names_its_first_line_without_absolute_paths() -> None:
     assert failed.errno == errno.EIO
 
 
+@pytest.mark.parametrize(
+    "line",
+    [
+        "fatal: cannot open '/home/a b/my repo/.git/index'",
+        'fatal: cannot open "/home/a b/my repo/.git/index"',
+        "fatal: cannot open /home/a b/my repo/.git/index",
+        "fatal: unsafe repository ('/home/a b/my repo' is owned by someone else)",
+        "fatal: not a git repository: /home/a b/my repo/.git",
+    ],
+)
+def test_gits_failure_hides_every_part_of_an_absolute_path_with_spaces(
+    line: str,
+) -> None:
+    """A path git quotes, or leaves bare, is hidden whole, spaces and all."""
+    stderr = f"{line}\n".encode()
+    result = subprocess.CompletedProcess(("git",), 128, b"", stderr)
+
+    failed = CaptureIgnoreCheckError.from_git(("ls-files",), result)
+
+    message = str(failed.strerror)
+    assert "<path>" in message
+    for leaked in ("/home", "a b", "my repo", "repo/.git", "/.git/index"):
+        assert leaked not in message
+
+
+def test_gits_failure_keeps_a_relative_path() -> None:
+    """A relative path says nothing about where the project lives."""
+    stderr = b"fatal: .git/index: index file smaller than expected\n"
+    result = subprocess.CompletedProcess(("git",), 128, b"", stderr)
+
+    failed = CaptureIgnoreCheckError.from_git(("ls-files",), result)
+
+    assert str(failed.strerror) == (
+        "git ls-files exited 128: fatal: .git/index: index file smaller than expected"
+    )
+
+
 def test_a_real_permission_failure_keeps_its_errno_cause(tmp_path: Path) -> None:
     """A filesystem refusal stays EACCES, distinct from the missing ignore rule."""
     denied = PermissionError(errno.EACCES, "denied")

@@ -10,7 +10,10 @@ from typing import TYPE_CHECKING, ClassVar, Self
 if TYPE_CHECKING:
     import subprocess
 
-_ABSOLUTE = re.compile(r"(?<![^\s'\"(])/[^\s'\"]*")
+# A quoted absolute path is hidden up to its closing quote.  A bare one may
+# hold spaces and git marks no end, so everything after it on the line goes;
+# the line is short and over-hiding costs less than leaking a directory name.
+_ABSOLUTE = re.compile(r"""(?P<quote>['"])/.*?(?P=quote)|(?<![^\s(])/.*""")
 
 
 class CaptureUnignoredError(PermissionError):
@@ -41,6 +44,10 @@ class CaptureIgnoreCheckError(OSError):
         projects live.
         """
         lines = os.fsdecode(result.stderr).strip().splitlines()
-        said = _ABSOLUTE.sub("<path>", lines[0]) if lines else "no message"
+        said = (
+            _ABSOLUTE.sub(r"\g<quote><path>\g<quote>", lines[0])
+            if lines
+            else "no message"
+        )
         msg = f"git {args[0]} exited {result.returncode}: {said}"
         return cls(errno.EIO, msg)
