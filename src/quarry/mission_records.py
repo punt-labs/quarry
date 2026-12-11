@@ -96,7 +96,10 @@ class MissionRound:
     either half missing. ``None`` is that documented absence. A missing
     reflection is not proof the evaluator never reflected: ethos keeps the
     full reflection local and records only the decision in the contract, which
-    ``decisions`` carries. :meth:`is_empty` decides file-or-skip.
+    ``decisions`` carries. A local reflection the decisions refuse is not
+    carried, but ``reflection_rejected`` keeps its round: a memory filed from
+    it before the authority existed must be replaced, not left standing.
+    :meth:`is_empty` decides file-or-skip.
     """
 
     number: int
@@ -104,6 +107,8 @@ class MissionRound:
     # None: no full reflection in this checkout; ``decision`` says whether one exists
     reflection: EvaluatorReflection | None
     decisions: RoundDecisions = field(default_factory=RoundDecisions.legacy)
+    # True: a local reflection exists that the contract's decisions refuse
+    reflection_rejected: bool = False
 
     @property
     def decision(self) -> RoundDecision | None:
@@ -123,7 +128,12 @@ class MissionRound:
     @property
     def is_empty(self) -> bool:
         """Return whether the round has nothing to remember: no result, no review."""
-        return self.result is None and self.reflection is None and not self.decision
+        return (
+            self.result is None
+            and self.reflection is None
+            and not self.decision
+            and not self.reflection_rejected
+        )
 
     def is_frozen(self, contract: MissionContract) -> bool:
         """Return whether ethos can no longer append to this round.

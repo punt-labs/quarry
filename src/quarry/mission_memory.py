@@ -3,11 +3,13 @@
 The client reads the sidecar files and POSTs content; the daemon never reads a
 path. Idempotency comes from the document name plus an identity check on the
 stored first line, so a re-run never overwrites a round another checkout filed
-under the same name. A round this checkout already filed is skipped when its
-stored body matches what it composes now and re-filed over itself when it does
-not, so a body filed before the round's decision or reflection was readable is
-brought current. A first filing is create-if-absent (``overwrite=False``): the
-daemon's per-collection writer is the arbiter when two syncs race.
+under the same name. A round this checkout already filed is re-filed over
+itself only when the stored filing is incomplete or holds a review the round
+no longer composes — a decision the contract overrules, or the same decision
+without the reflection prose this checkout has — so a re-filing never puts
+back less than was stored. A first filing is create-if-absent
+(``overwrite=False``): the daemon's per-collection writer is the arbiter when
+two syncs race.
 """
 
 from __future__ import annotations
@@ -18,8 +20,9 @@ from typing import TYPE_CHECKING, Self, final
 from quarry.api import RememberRequest
 from quarry.client import QuarryError
 from quarry.memory_types import MemoryType
+from quarry.mission_filed import FiledRounds
+from quarry.mission_review import FiledReview
 from quarry.mission_store import MissionStore
-from quarry.mission_stored import StoredRound
 from quarry.mission_sync_types import MissionSyncOutcome, SyncOptions, SyncTally
 
 if TYPE_CHECKING:
@@ -28,6 +31,7 @@ if TYPE_CHECKING:
     from quarry.client import QuarryClient
     from quarry.mission_records import MissionContract, MissionRound
     from quarry.mission_store import MissionScan
+    from quarry.mission_stored import StoredRound
 
 logger = logging.getLogger(__name__)
 
@@ -117,8 +121,11 @@ class MissionMemoryComposer:
             if result
             else "Worker verdict: none — no result submitted"
         )
-        sections = [cls.header(contract, round_), "", verdict]
-        sections.extend(cls._review(contract, round_))
+        review, *detail = cls._review(contract, round_)
+        sections = [cls.header(contract, round_), "", verdict, review]
+        # On the first page, with the header: the sync reads only that page.
+        sections.append(FiledReview.of(round_).line())
+        sections.extend(detail)
         if result:
             if result.open_questions:
                 sections.extend(("", "## Open questions (worker)"))
@@ -239,57 +246,62 @@ class MissionMemorySync:
         the CLI's exit 1 on errors reports the ones that did not.
         """
         tally = SyncTally(scan.errors)
+        filed = FiledRounds(self._client)
         for header, request in self.requests(scan):
             try:
-                self._sync_round(header, request, tally)
+                self._sync_round(header, request, filed, tally)
             except QuarryError as exc:
                 tally.record_error(f"{request.name}: {self._describe(exc)}")
         return tally.outcome(dry_run=self._options.dry_run)
 
     def _sync_round(
-        self, header: str, request: RememberRequest, tally: SyncTally
+        self,
+        header: str,
+        request: RememberRequest,
+        filed: FiledRounds,
+        tally: SyncTally,
     ) -> None:
         """Record one round's disposition; a daemon failure raises to :meth:`run`.
 
-        A name already filed by this round is skipped only when its stored body
-        is what the round composes now; a body filed before the round's
-        decision or reflection was readable here is stale and is re-filed over
-        itself. The check-then-write is deliberately unlocked, because it is
-        not the arbiter. Two syncs racing on one name both see 404 — a remember
-        returns 202 before its chunks are indexed — so a client-side check can
-        never rule out a second writer. A first filing is therefore
-        create-if-absent (``overwrite=False``): the daemon re-checks on the
-        collection's single FIFO writer (``daemon.ingest_queue``), after the
-        first write has landed, and completes the second as a skip. A
-        *different* round under the same name from another checkout is thus
+        A name already filed by this round is re-filed over itself only when
+        the stored filing is incomplete or the round now composes a review
+        that supersedes the stored one (:meth:`FiledReview.supersedes`), so
+        every re-filing writes the same review or a fuller one. That is also
+        what bounds the unlocked check-then-write: a sync that read an older
+        filing and writes late can only write what it composes, which is never
+        less than the authority admits, so it cannot replace a fuller filing
+        with a thinner one of the same decision. The check is not the arbiter
+        for a first filing. Two syncs racing on one name both see it absent —
+        a remember returns 202 before its chunks are indexed — so a first
+        filing is create-if-absent (``overwrite=False``): the daemon re-checks
+        on the collection's single FIFO writer (``daemon.ingest_queue``),
+        after the first write has landed, and completes the second as a skip.
+        A *different* round under the same name from another checkout is thus
         never replaced and never joined by a second chunk set; the collision
         branch below catches it on the next run, when the stored first line no
-        longer matches. The residual is reporting only: the losing sync's tally
-        says "filed" for a write the daemon skipped. ``overwrite`` is posted
-        only for a name whose stored first line already matches this round —
-        a stale re-file or ``--force`` — so it can never take another
-        checkout's.
+        longer matches. The residual is reporting only: the losing sync's
+        tally says "filed" for a write the daemon skipped. ``overwrite`` is
+        posted only for a name whose stored first line already matches this
+        round, so it can never take another checkout's.
         """
-        stored = StoredRound.read(self._client, request.name, request.collection)
+        stored = filed.lookup(request.name, request.collection)
         if stored is not None and stored.header != header:
             tally.record_error(
                 f"name collision: {request.name} holds a different round "
                 f"({stored.header!r}) from another checkout; not overwritten"
             )
-        elif self._is_current(stored, request):
+        elif stored is not None and not self._needs_write(stored, request):
             tally.record_skipped(request.name)
         else:
             if not self._options.dry_run:
                 self._client.remember(self._write_mode(request, stored))
             tally.record_filed(request.name)
 
-    def _is_current(
-        self,
-        stored: StoredRound | None,  # None: the name is not filed yet
-        request: RememberRequest,
-    ) -> bool:
-        """Return whether the stored round needs no write; ``--force`` says never."""
-        return stored is not None and not self._options.force and stored.holds(request)
+    def _needs_write(self, stored: StoredRound, request: RememberRequest) -> bool:
+        """Return whether a filed round is re-filed; ``--force`` says always."""
+        return self._options.force or stored.needs_refile(
+            FiledReview.required(request.content)
+        )
 
     @staticmethod
     def _write_mode(

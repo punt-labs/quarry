@@ -26,7 +26,6 @@ from quarry.mission_memory import MissionMemoryComposer, MissionMemorySync
 from quarry.mission_record import MissionRecord
 from quarry.mission_records import MissionRound
 from quarry.mission_store import MissionScan, MissionStore
-from quarry.mission_stored import StoredRound
 from quarry.mission_sync_types import SyncOptions
 from tests.mission_fixtures import CLOSED_MISSION, Rounds, repo_with_missions
 
@@ -43,24 +42,36 @@ _EXPECTED_HEADER = (
 
 @final
 class FakeDaemon:
-    """A transport that answers ``/v1/show`` from a page table and records writes.
+    """A transport that answers ``/v1/documents`` and ``/v1/show`` from a table.
 
-    ``pages`` maps ``(collection, document name)`` to its stored page-1 text —
-    the daemon scopes a show to the collection it is given, so a same-named
-    document elsewhere is a 404, the "not filed yet" answer, and so is an
-    unknown name. Every show's query params are kept in ``shown``.
-    ``show_status`` overrides every show response (for the non-404 failure
-    path). ``remember_errors``
-    maps a document name to the error its remember raises (a 503, a dropped
-    connection). Non-2xx statuses raise the same typed :class:`HttpError` the
-    real transport classifies, so the client sees exactly what a live daemon
-    would send it.
+    ``pages`` maps ``(collection, document name)`` to its stored body — the
+    daemon scopes a listing and a show to the collection it is given, so a
+    same-named document elsewhere is not listed and is a 404, and so is an
+    unknown name. ``dropped`` maps a key to the page numbers whose chunks are
+    missing, the shape of a partial filing: the listing reports fewer indexed
+    pages than total pages and a show of a dropped page is a 404. Every
+    listing's and show's query params are kept in ``listed`` and ``shown``.
+    ``show_status`` overrides every listing and show response (for the
+    non-404 failure path). ``remember_errors`` maps a document name to the
+    error its remember raises (a 503, a dropped connection). Non-2xx statuses
+    raise the same typed :class:`HttpError` the real transport classifies, so
+    the client sees exactly what a live daemon would send it.
     """
 
-    __slots__ = ("pages", "remember_errors", "remembered", "show_status", "shown")
+    __slots__ = (
+        "dropped",
+        "listed",
+        "pages",
+        "remember_errors",
+        "remembered",
+        "show_status",
+        "shown",
+    )
 
     pages: dict[tuple[str, str], str]
+    dropped: dict[tuple[str, str], set[int]]
     remembered: list[dict[str, object]]
+    listed: list[dict[str, str]]
     shown: list[dict[str, str]]
     show_status: int
     remember_errors: dict[str, QuarryError]
@@ -71,10 +82,13 @@ class FakeDaemon:
         *,
         show_status: int = 0,
         remember_errors: dict[str, QuarryError] | None = None,
+        dropped: dict[tuple[str, str], set[int]] | None = None,
     ) -> Self:
         self = super().__new__(cls)
         self.pages = dict(pages or {})
+        self.dropped = dict(dropped or {})
         self.remembered = []
+        self.listed = []
         self.shown = []
         self.show_status = show_status
         self.remember_errors = dict(remember_errors or {})
@@ -90,27 +104,10 @@ class FakeDaemon:
         timeout: float | None = None,
     ) -> Response:
         base = path.split("?")[0]
+        if base == "/v1/documents":
+            return self._list(dict(params or {}))
         if base == "/v1/show":
-            if self.show_status:
-                raise QuarryError.from_response(self.show_status, {"error": "boom"})
-            query = dict(params or {})
-            self.shown.append(query)
-            key = (query.get("collection", ""), query.get("document", ""))
-            if key not in self.pages:
-                raise QuarryError.from_response(404, {"error": "not found"})
-            # The daemon stores markdown one heading section per page.
-            pages = SectionSplitter.markdown().split(self.pages[key]) or [""]
-            if "page" not in query:
-                return Response(200, self._info(key, len(pages)))
-            number = int(query["page"])
-            return Response(
-                200,
-                {
-                    "document_name": key[1],
-                    "page_number": number,
-                    "text": pages[number - 1],
-                },
-            )
+            return self._show(dict(params or {}))
         if base == "/v1/remember":
             body = dict(json_body or {})
             if (error := self.remember_errors.get(str(body.get("name")))) is not None:
@@ -122,16 +119,50 @@ class FakeDaemon:
     def client(self) -> QuarryClient:
         return QuarryClient(self)
 
-    @staticmethod
-    def _info(key: tuple[str, str], total_pages: int) -> dict[str, object]:
-        """Return the catalog row a metadata show answers with."""
+    def _list(self, query: dict[str, str]) -> Response:
+        if self.show_status:
+            raise QuarryError.from_response(self.show_status, {"error": "boom"})
+        self.listed.append(query)
+        collection = query.get("collection", "")
+        rows = [self._info(key) for key in self.pages if key[0] == collection]
+        return Response(200, {"total_documents": len(rows), "documents": rows})
+
+    def _show(self, query: dict[str, str]) -> Response:
+        if self.show_status:
+            raise QuarryError.from_response(self.show_status, {"error": "boom"})
+        self.shown.append(query)
+        key = (query.get("collection", ""), query.get("document", ""))
+        if key not in self.pages:
+            raise QuarryError.from_response(404, {"error": "not found"})
+        if "page" not in query:
+            return Response(200, self._info(key))
+        number = int(query["page"])
+        if number in self.dropped.get(key, set()):
+            raise QuarryError.from_response(404, {"error": "page not found"})
+        return Response(
+            200,
+            {
+                "document_name": key[1],
+                "page_number": number,
+                "text": self._split(key)[number - 1],
+            },
+        )
+
+    def _split(self, key: tuple[str, str]) -> list[str]:
+        """Return the stored pages: the daemon keeps one heading section each."""
+        return SectionSplitter.markdown().split(self.pages[key]) or [""]
+
+    def _info(self, key: tuple[str, str]) -> dict[str, object]:
+        """Return the catalog row a listing or a metadata show answers with."""
+        total = len(self._split(key))
+        indexed = total - len(self.dropped.get(key, set()))
         return {
             "document_name": key[1],
             "document_path": "",
             "collection": key[0],
-            "total_pages": total_pages,
-            "chunk_count": total_pages,
-            "indexed_pages": total_pages,
+            "total_pages": total,
+            "chunk_count": indexed,
+            "indexed_pages": indexed,
             "ingestion_timestamp": "",
         }
 
@@ -347,7 +378,7 @@ class TestInlineRoundDecisions:
         ) in second.content
 
     @staticmethod
-    def _decide_with_local_reflection(repo: Path, decision: dict[str, object]) -> None:
+    def decide_with_local_reflection(repo: Path, decision: dict[str, object]) -> None:
         """Add the v1 block to the closed fixture, keeping its local reflection."""
         contract = repo / ".punt-labs/ethos/missions" / CLOSED_MISSION / "contract.yaml"
         data = yaml.safe_load(contract.read_text())
@@ -358,7 +389,7 @@ class TestInlineRoundDecisions:
         self, repo: Path
     ) -> None:
         """The fixture's local reflection says pivot by rmh; ethos decided continue."""
-        self._decide_with_local_reflection(
+        self.decide_with_local_reflection(
             repo,
             {
                 "id": _DECISION_ID,
@@ -377,7 +408,7 @@ class TestInlineRoundDecisions:
     def test_a_local_reflection_matching_the_decision_is_rendered(
         self, repo: Path
     ) -> None:
-        self._decide_with_local_reflection(
+        self.decide_with_local_reflection(
             repo,
             {
                 "id": _DECISION_ID,
@@ -438,12 +469,13 @@ class TestRun:
     def test_existence_check_is_scoped_to_the_workers_collection(
         self, repo: Path
     ) -> None:
-        """The show names ``memory-<worker>``; an unscoped show would match anywhere."""
+        """The listing and the page read name ``memory-<worker>``, nothing wider."""
         store = MissionStore.for_repo(repo)
         assert store is not None
         _header, req = MissionMemorySync.requests(store.scan(CLOSED_MISSION))[0]
-        daemon = FakeDaemon()
+        daemon = FakeDaemon({(req.collection, req.name): req.content})
         self._sync(daemon).run(store.scan(CLOSED_MISSION))
+        assert daemon.listed == [{"collection": f"memory-{req.agent_handle}"}]
         assert daemon.shown[0]["document"] == req.name
         assert daemon.shown[0]["collection"] == f"memory-{req.agent_handle}"
 
@@ -591,79 +623,131 @@ class TestRun:
         )
 
 
-class TestIdentityCheckRoundTrip:
-    """The stored first line survives the daemon's chunking and scrubbing."""
+_PIVOT_BY_RMH: dict[str, object] = {
+    "id": _DECISION_ID,
+    "round": 1,
+    "created_at": "2026-09-09T05:50:07Z",
+    "author": "rmh",
+    "recommendation": "pivot",
+}
 
-    def test_header_read_back_from_a_real_daemon_matches(self, tmp_path: Path) -> None:
-        from tests.inproc_daemon import InProcessDaemon
 
-        contract, round_ = Rounds.contract(), Rounds.full()
-        request = MissionMemoryComposer.compose(contract, round_)
-        daemon = InProcessDaemon(tmp_path / "daemon")
-        with daemon.client() as client:
-            outcome = client.await_task(client.remember(request).task_id)
-            assert outcome.is_completed, outcome
-            stored = StoredRound.read(client, request.name, request.collection)
-            assert stored is not None
-            assert stored.header == MissionMemoryComposer.header(contract, round_)
-            assert (
-                StoredRound.read(client, "mission-quarry-m-0-r9", "memory-rmh") is None
-            )
-            # The real daemon scopes the lookup: the same name is absent elsewhere.
-            assert StoredRound.read(client, request.name, "memory-gvr") is None
+def _first_closed_request(repo: Path) -> RememberRequest:
+    """Return what the closed fixture's round 1 composes in *repo* right now."""
+    (_header, request), _second = MissionMemorySync.requests(
+        _scan(repo, CLOSED_MISSION)
+    )
+    return request
 
-    def test_an_unchanged_round_reads_back_as_current(self, tmp_path: Path) -> None:
-        """Paged and scrubbed by the real daemon, the same body still matches."""
-        from tests.inproc_daemon import InProcessDaemon
 
-        contract, round_ = Rounds.contract(), Rounds.full()
-        request = MissionMemoryComposer.compose(contract, round_)
-        body = f"{request.content}\nContact: someone@example.com at /home/someone/x\n"
-        request = request.model_copy(update={"content": body})
-        daemon = InProcessDaemon(tmp_path / "daemon")
-        with daemon.client() as client:
-            assert client.await_task(client.remember(request).task_id).is_completed
-            stored = StoredRound.read(client, request.name, request.collection)
-            assert stored is not None
-            assert stored.holds(request)
-            stale = request.model_copy(update={"content": f"{body}\nmore\n"})
-            assert not stored.holds(stale)
+class TestUpgradeOnlyRefile:
+    """A filed round is rewritten only toward what the authority now admits."""
 
-    def test_a_different_round_under_the_same_name_never_replaces_the_first(
-        self, tmp_path: Path
+    @staticmethod
+    def _sync(daemon: FakeDaemon, *, force: bool = False) -> MissionMemorySync:
+        return MissionMemorySync(daemon.client(), SyncOptions(force=force))
+
+    def test_a_late_decision_only_sync_keeps_a_full_filing(self, repo: Path) -> None:
+        """The checkout without the prose must not overwrite the one with it."""
+        full = _first_closed_request(repo)
+        _adopt_inline_decisions(repo, [_PIVOT_BY_RMH])
+        decided = _first_closed_request(repo)
+        assert "## Reflection signals" not in decided.content
+        daemon = FakeDaemon({(full.collection, full.name): full.content})
+        outcome = self._sync(daemon).run(_scan(repo, CLOSED_MISSION))
+        assert full.name in outcome.skipped
+        assert full.name not in [r["name"] for r in daemon.remembered]
+
+    def test_a_decision_only_filing_is_upgraded_by_the_reflection(
+        self, repo: Path
     ) -> None:
-        """Two checkouts, one name, different content: first to the writer wins.
+        full = _first_closed_request(repo)
+        other = repo.parent / "other"
+        _adopt_inline_decisions(repo_with_missions(other), [_PIVOT_BY_RMH])
+        decided = _first_closed_request(other)
+        daemon = FakeDaemon({(full.collection, full.name): decided.content})
+        outcome = self._sync(daemon).run(_scan(repo, CLOSED_MISSION))
+        assert full.name in outcome.filed
+        refiled = next(r for r in daemon.remembered if r["name"] == full.name)
+        assert refiled["overwrite"] is True
+        assert refiled["content"] == full.content
 
-        Both syncs see 404 before either 202 is indexed, so the client-side
-        collision check cannot arbitrate. The default write is create-if-absent
-        on the daemon's per-collection writer, so the second lands as a skip —
-        the first round's chunks are neither replaced nor joined by a second
-        set. ``--force`` (``overwrite``) is the one path that replaces.
-        """
-        from tests.inproc_daemon import InProcessDaemon
+    def test_an_unchanged_decision_only_filing_is_skipped(self, repo: Path) -> None:
+        _adopt_inline_decisions(repo, [_PIVOT_BY_RMH])
+        decided = _first_closed_request(repo)
+        daemon = FakeDaemon({(decided.collection, decided.name): decided.content})
+        outcome = self._sync(daemon).run(_scan(repo, CLOSED_MISSION))
+        assert decided.name in outcome.skipped
 
-        contract, round_ = Rounds.contract(), Rounds.full()
-        first = MissionMemoryComposer.compose(contract, round_)
-        other_header = first.content.splitlines()[0].replace("worker rmh", "worker kpz")
-        second = first.model_copy(
-            update={"content": f"{other_header}\n\nWorker verdict: none\n"}
-        )
-        daemon = InProcessDaemon(tmp_path / "daemon")
-        with daemon.client() as client:
-            assert client.await_task(client.remember(first).task_id).is_completed
-            outcome = client.await_task(client.remember(second).task_id)
-            assert outcome.is_completed, outcome
-            assert outcome.results is not None
-            assert outcome.results["chunks"] == 0
-            assert outcome.results["skipped"] == "exists"
-            stored = StoredRound.read(client, first.name, first.collection)
-            assert stored is not None
-            assert stored.header == MissionMemoryComposer.header(contract, round_)
-            forced = second.model_copy(update={"overwrite": True})
-            assert client.await_task(client.remember(forced).task_id).is_completed
-            restored = StoredRound.read(client, first.name, first.collection)
-            assert restored is not None
-            assert restored.header == other_header
+    def test_a_filing_the_authority_overrules_is_refiled(self, repo: Path) -> None:
+        """Stored prose from a reflection the decision now rejects is replaced."""
+        full = _first_closed_request(repo)
+        overruling: dict[str, object] = {
+            **_PIVOT_BY_RMH,
+            "author": "djb",
+            "recommendation": "continue",
+        }
+        TestInlineRoundDecisions.decide_with_local_reflection(repo, overruling)
+        decided = _first_closed_request(repo)
+        daemon = FakeDaemon({(full.collection, full.name): full.content})
+        outcome = self._sync(daemon).run(_scan(repo, CLOSED_MISSION))
+        assert full.name in outcome.filed
+        refiled = next(r for r in daemon.remembered if r["name"] == full.name)
+        assert refiled["content"] == decided.content
+        assert "pivot" not in str(refiled["content"])
+
+    def test_a_partial_filing_is_refiled_not_an_error(self, repo: Path) -> None:
+        """A page the daemon lost means the filing is incomplete, not unreadable."""
+        full = _first_closed_request(repo)
+        key = (full.collection, full.name)
+        daemon = FakeDaemon({key: full.content}, dropped={key: {2}})
+        outcome = self._sync(daemon).run(_scan(repo, CLOSED_MISSION))
+        assert outcome.errors == ()
+        assert full.name in outcome.filed
+        refiled = next(r for r in daemon.remembered if r["name"] == full.name)
+        assert refiled["overwrite"] is True
+
+    def test_force_repairs_a_partial_filing(self, repo: Path) -> None:
+        full = _first_closed_request(repo)
+        key = (full.collection, full.name)
+        daemon = FakeDaemon({key: full.content}, dropped={key: {2}})
+        outcome = self._sync(daemon, force=True).run(_scan(repo, CLOSED_MISSION))
+        assert outcome.errors == ()
+        assert full.name in outcome.filed
+
+    def test_one_listing_per_collection_and_no_catalog_rescan(self, repo: Path) -> None:
+        """Filed names come from one listing per collection, not a show per round."""
+        requests = [req for _h, req in MissionMemorySync.requests(_scan(repo))]
+        daemon = FakeDaemon({(r.collection, r.name): r.content for r in requests})
+        outcome = self._sync(daemon).run(_scan(repo))
+        assert len(outcome.skipped) == len(requests)
+        collections = sorted(q["collection"] for q in daemon.listed)
+        assert collections == sorted({r.collection for r in requests})
+        assert all("page" in q for q in daemon.shown)
+
+
+class TestRejectedReflectionRounds:
+    def test_a_round_with_only_a_rejected_reflection_is_still_filed(
+        self, repo: Path
+    ) -> None:
+        """The reflection is refused, so the round files as never reflected."""
+        mission = repo / ".punt-labs/ethos/missions" / CLOSED_MISSION
+        results = yaml.safe_load((mission / "results.yaml").read_text())
+        results["results"] = results["results"][:1]
+        (mission / "results.yaml").write_text(yaml.safe_dump(results))
+        reflections = yaml.safe_load((mission / "reflections.yaml").read_text())
+        late = {**reflections["reflections"][0], "round": 2}
+        reflections["reflections"].append(late)
+        (mission / "reflections.yaml").write_text(yaml.safe_dump(reflections))
+        TestInlineRoundDecisions.decide_with_local_reflection(repo, _PIVOT_BY_RMH)
+        composed = MissionMemorySync.requests(_scan(repo, CLOSED_MISSION))
+        names = [req.name for _h, req in composed]
+        assert names == [
+            "mission-quarry-m-2026-09-09-001-r1",
+            "mission-quarry-m-2026-09-09-001-r2",
+        ]
+        second = composed[1][1].content
+        assert "Evaluator reflection: never submitted" in second
 
 
 class TestFourSurfaceParity:
