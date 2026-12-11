@@ -83,7 +83,7 @@ class MissionContract:
         if isinstance(value, bool) or not isinstance(value, int):
             msg = f"contract field 'current_round' must be an integer, got {value!r}"
             raise ValueError(msg)
-        return value
+        return RoundDecisions.checked_current_round(value)
 
 
 @final

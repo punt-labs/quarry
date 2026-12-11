@@ -71,6 +71,37 @@ class TestFromContract:
                 current_round=current,
             )
 
+    @pytest.mark.timeout(5)
+    def test_a_huge_current_round_is_rejected_without_walking_it(self) -> None:
+        """The history check must cost O(entries), never O(current_round)."""
+        with pytest.raises(ValueError, match="current_round 1000000000000 is above"):
+            RoundDecisions.from_contract(
+                {"round_decisions": {"version": 1, "entries": [_FIRST]}},
+                current_round=10**12,
+            )
+
+    def test_the_round_limit_is_accepted_and_one_past_it_is_not(self) -> None:
+        """At the limit the bound passes and the history check runs; past it, not."""
+        limit = RoundDecisions.MAX_ROUNDS
+        with pytest.raises(ValueError, match=r"crossed round 1$"):
+            RoundDecisions.from_contract(
+                {"round_decisions": {"version": 1, "entries": []}},
+                current_round=limit,
+            )
+        with pytest.raises(ValueError, match=f"current_round {limit + 1} is above"):
+            RoundDecisions.from_contract(
+                {"round_decisions": {"version": 1, "entries": []}},
+                current_round=limit + 1,
+            )
+
+    def test_a_gap_in_a_long_history_names_the_first_missing_round(self) -> None:
+        entries = [{**_FIRST, "round": n} for n in (1, 2, 4)]
+        with pytest.raises(ValueError, match="crossed round 3"):
+            RoundDecisions.from_contract(
+                {"round_decisions": {"version": 1, "entries": entries}},
+                current_round=5,
+            )
+
 
 def test_duplicate_round_is_rejected_at_construction() -> None:
     decision = RoundDecision(1, "rmh", "pivot")

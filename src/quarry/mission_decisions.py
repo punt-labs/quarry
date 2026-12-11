@@ -12,7 +12,7 @@ contract), absence says nothing.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Self, cast, final
+from typing import TYPE_CHECKING, Final, Self, cast, final
 
 from quarry.mission_round_parts import RoundEntry
 
@@ -49,6 +49,13 @@ class RoundDecisions:
     """
 
     __slots__ = ("_by_round", "_recorded")
+
+    MAX_ROUNDS: Final = 10_000
+    """The most rounds a contract may claim.
+
+    Ethos missions run a handful of rounds. A bound far above any real
+    mission keeps a corrupt or hostile ``current_round`` from sizing work.
+    """
 
     _by_round: Mapping[int, RoundDecision]
     _recorded: bool
@@ -123,32 +130,66 @@ class RoundDecisions:
             and decision.recommendation == reflection.recommendation.strip()
         )
 
+    @classmethod
+    def checked_current_round(cls, current_round: int) -> int:
+        """Return *current_round*, raising unless it lies in 1 .. ``MAX_ROUNDS``.
+
+        The contract comes from whatever checkout is being synced, so this is
+        the boundary where a hostile or corrupt value is stopped before any
+        code sizes work by it.
+        """
+        if current_round < 1:
+            msg = f"contract.yaml: current_round {current_round} is below 1"
+            raise ValueError(msg)
+        if current_round > cls.MAX_ROUNDS:
+            msg = (
+                f"contract.yaml: current_round {current_round} is above the "
+                f"limit of {cls.MAX_ROUNDS} rounds"
+            )
+            raise ValueError(msg)
+        return current_round
+
     def _check_history(self, current_round: int) -> None:
         """Raise unless the decisions are exactly rounds 1 .. *current_round*.
 
         Ethos numbers rounds from 1, so a round or a ``current_round`` below 1
         is not a history at all; read as one, a round 0 would be filed as a
-        memory of a round that never ran.
+        memory of a round that never ran. The cost is linear in the entries,
+        never in ``current_round``: once every round is known to lie in
+        1 .. *current_round* and none repeats, the crossed rounds are complete
+        exactly when ``current_round - 1`` of them are decided.
         """
-        if current_round < 1:
-            msg = f"contract.yaml: current_round {current_round} is below 1"
-            raise ValueError(msg)
+        self.checked_current_round(current_round)
         for number in self._by_round:
-            if number < 1:
-                msg = f"contract.yaml: {_KEY} round {number} is below 1"
-                raise ValueError(msg)
-            if number > current_round:
-                msg = (
-                    f"contract.yaml: {_KEY} round {number} is past "
-                    f"current_round {current_round}"
-                )
-                raise ValueError(msg)
-        if missing := set(range(1, current_round)) - self._by_round.keys():
+            self._check_round(number, current_round)
+        crossed = sorted(n for n in self._by_round if n < current_round)
+        if len(crossed) != current_round - 1:
             msg = (
                 f"contract.yaml: {_KEY} has no decision for crossed round "
-                f"{min(missing)}"
+                f"{self._first_gap(crossed)}"
             )
             raise ValueError(msg)
+
+    @staticmethod
+    def _check_round(number: int, current_round: int) -> None:
+        """Raise unless decided round *number* lies in 1 .. *current_round*."""
+        if number < 1:
+            msg = f"contract.yaml: {_KEY} round {number} is below 1"
+            raise ValueError(msg)
+        if number > current_round:
+            msg = (
+                f"contract.yaml: {_KEY} round {number} is past "
+                f"current_round {current_round}"
+            )
+            raise ValueError(msg)
+
+    @staticmethod
+    def _first_gap(crossed: list[int]) -> int:
+        """Return the smallest round missing from the sorted, distinct *crossed*."""
+        for expected, number in enumerate(crossed, start=1):
+            if number != expected:
+                return expected
+        return len(crossed) + 1
 
     @staticmethod
     def _entries(block: object) -> list[object]:
