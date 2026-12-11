@@ -5,6 +5,7 @@ from __future__ import annotations
 import contextlib
 import errno
 import os
+import stat
 from typing import TYPE_CHECKING, ClassVar, Self, final
 
 from quarry.checkout_ignore import CheckoutIgnore
@@ -89,12 +90,17 @@ class CaptureDirectory:
         ignores captures: that answer comes from the writer's own git
         configuration, which another user of the checkout lacks.
         """
-        # The same no-follow walk a write makes, creating nothing; the first
-        # missing level ends it, since nothing below can be a link yet.  It
-        # only picks the report: a link planted after it is refused by the
-        # creating open below, which follows no link either.
-        with contextlib.suppress(FileNotFoundError):
+        # The same no-follow walk a write makes, creating nothing.  It only
+        # picks the report: a link is reported ahead of the ignore rule, and
+        # anything else it meets (a missing or unreadable level) is left for
+        # the creating open below, which reports real I/O errors and follows
+        # no link planted after this walk either.
+        try:
             os.close(self.open(create=False))
+        except CaptureSymlinkError:
+            raise
+        except OSError:
+            pass
         if self.is_ignored(name, include_parents=True) is False:
             msg = f"protect {self.IGNORE} in .gitignore, untracked"
             raise CaptureUnignoredError(errno.EACCES, msg)
@@ -165,7 +171,23 @@ class CaptureDirectory:
         except OSError as exc:
             if exc.errno not in _REFUSED:
                 raise
-            what = "a symlink" if exc.errno == errno.ELOOP else "a non-directory"
+            what = CaptureDirectory._refused_entry(parent, name, exc.errno)
             raise CaptureSymlinkError(
                 exc.errno, f"{name} is {what} in the path"
             ) from exc
+
+    @staticmethod
+    def _refused_entry(parent: int, name: str, code: int | None) -> str:
+        """Name what stood at *name* when the no-follow directory open refused it.
+
+        Linux answers that open of a symlink with ENOTDIR, the same errno as a
+        regular file, so only the entry itself tells the two apart.  An entry
+        gone by the time it is examined keeps the errno's own wording.
+        """
+        if code == errno.ELOOP:
+            return "a symlink"
+        try:
+            mode = os.lstat(name, dir_fd=parent).st_mode
+        except OSError:
+            return "a non-directory"
+        return "a symlink" if stat.S_ISLNK(mode) else "a non-directory"

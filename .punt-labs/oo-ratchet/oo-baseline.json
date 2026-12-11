@@ -612,10 +612,10 @@
   },
   "src/quarry/capture_directory.py": {
     "encapsulation_ratio": 1.0,
-    "avg_params": 2.22,
+    "avg_params": 2.3,
     "max_complexity": 4.0,
-    "avg_complexity": 1.89,
-    "module_size": 92.0,
+    "avg_complexity": 2.2,
+    "module_size": 106.0,
     "init_violations": 0.0,
     "public_attr_violations": 0.0,
     "future_annotations": 1.0

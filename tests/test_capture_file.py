@@ -86,6 +86,28 @@ def test_a_refused_checkout_warns_with_the_ignore_rule_and_no_path(
     assert not [r for r in caplog.records if r.levelno >= logging.ERROR]
 
 
+def test_an_unreadable_level_still_gets_the_ignore_remedy(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Only a link is reported ahead of the ignore rule; a denied walk is not."""
+    _repository(tmp_path)
+    private = tmp_path / ".punt-labs" / "local"
+    private.mkdir(parents=True)
+    private.chmod(0)
+    try:
+        with caplog.at_level(logging.WARNING, logger="quarry.capture_file"):
+            result = CaptureFile(_request(tmp_path)).write()
+    finally:
+        private.chmod(0o755)
+
+    assert (result.outcome, result.cause) == (
+        CaptureOutcome.FAILED,
+        "not ignored by git",
+    )
+    assert ".gitignore" in caplog.text
+    assert not [r for r in caplog.records if r.levelno >= logging.ERROR]
+
+
 def test_a_real_permission_failure_keeps_its_errno_cause(tmp_path: Path) -> None:
     """A filesystem refusal stays EACCES, distinct from the missing ignore rule."""
     denied = PermissionError(errno.EACCES, "denied")
@@ -309,6 +331,24 @@ def _repository(root: Path, *, ignore: str = "") -> None:
         (root / ".gitignore").write_text(ignore)
 
 
+def _place(root: Path, monkeypatch: pytest.MonkeyPatch, *, in_git: bool) -> None:
+    """Make *root* an ignoring checkout, or keep git from finding any checkout.
+
+    tmp_path may itself sit inside a checkout, so "outside git" sets a ceiling
+    above it and proves git now finds no repository, rather than assuming it.
+    """
+    if in_git:
+        _repository(root, ignore=".punt-labs/local/\n")
+        return
+    monkeypatch.setenv("GIT_CEILING_DIRECTORIES", str(root.parent.parent))
+    found = subprocess.run(
+        ["git", "-C", str(root), "rev-parse", "--git-dir"],
+        check=False,
+        capture_output=True,
+    )
+    assert found.returncode != 0, found.stdout
+
+
 def _track(root: Path, relative: str, content: str = "owner's file\n") -> None:
     path = root / relative
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -416,7 +456,11 @@ _IN_AND_OUT_OF_GIT = pytest.mark.parametrize(
 
 @_IN_AND_OUT_OF_GIT
 def test_a_symlinked_captures_directory_is_refused_and_nothing_lands_outside(
-    tmp_path: Path, caplog: pytest.LogCaptureFixture, *, in_git: bool
+    tmp_path: Path,
+    caplog: pytest.LogCaptureFixture,
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    in_git: bool,
 ) -> None:
     """Git cannot see past the link, so the symlink is reported, not .gitignore."""
     elsewhere = _victim(tmp_path)
@@ -424,8 +468,7 @@ def test_a_symlinked_captures_directory_is_refused_and_nothing_lands_outside(
     quarry_dir = root / ".punt-labs" / "local" / "quarry"
     quarry_dir.mkdir(parents=True)
     (quarry_dir / "captures").symlink_to(elsewhere)
-    if in_git:
-        _repository(root, ignore=".punt-labs/local/\n")
+    _place(root, monkeypatch, in_git=in_git)
 
     with caplog.at_level(logging.WARNING, logger="quarry.capture_file"):
         outcome = _write(root)
@@ -437,7 +480,11 @@ def test_a_symlinked_captures_directory_is_refused_and_nothing_lands_outside(
 
 @_IN_AND_OUT_OF_GIT
 def test_a_symlinked_ancestor_is_refused_and_nothing_lands_outside(
-    tmp_path: Path, caplog: pytest.LogCaptureFixture, *, in_git: bool
+    tmp_path: Path,
+    caplog: pytest.LogCaptureFixture,
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    in_git: bool,
 ) -> None:
     """A link above the captures directory is the same refusal as one at it."""
     elsewhere = _victim(tmp_path)
@@ -445,8 +492,7 @@ def test_a_symlinked_ancestor_is_refused_and_nothing_lands_outside(
     root = tmp_path / "project"
     root.mkdir()
     (root / ".punt-labs").symlink_to(elsewhere)
-    if in_git:
-        _repository(root, ignore=".punt-labs/local/\n")
+    _place(root, monkeypatch, in_git=in_git)
 
     with caplog.at_level(logging.WARNING, logger="quarry.capture_file"):
         outcome = _write(root)
