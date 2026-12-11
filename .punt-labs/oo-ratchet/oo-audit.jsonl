@@ -2523,3 +2523,5 @@
 {"ts":"2026-12-11T15:24:43Z","commit":"ee966d2","source":null,"files_scored":556,"files_improved":0,"files_regressed":1,"verdict":"fail","deltas":{"src/quarry/mission_memory.py":{"module_size":[202.0,205.0]}},"removed":[]}
 {"ts":"2026-12-11T15:24:56Z","commit":"ee966d2","source":null,"files_scored":556,"files_improved":0,"files_regressed":1,"verdict":"fail","deltas":{},"removed":[]}
 {"ts":"2026-12-11T15:25:33Z","commit":"ee966d2","source":null,"files_scored":556,"files_improved":0,"files_regressed":0,"verdict":"pass","deltas":{"src/quarry/mission_review.py":{"avg_params":[0.9,0.92],"avg_complexity":[2.8,2.85],"module_size":[111.0,133.0]}},"removed":[]}
+{"ts":"2026-12-11T15:26:34Z","commit":"3e4caf5","source":null,"files_scored":556,"files_improved":0,"files_regressed":1,"verdict":"fail","deltas":{},"removed":[]}
+{"ts":"2026-12-11T15:26:42Z","commit":"3e4caf5","source":null,"files_scored":556,"files_improved":0,"files_regressed":0,"verdict":"pass","deltas":{"src/quarry/mission_round_parts.py":{"avg_params":[1.5,1.43],"avg_complexity":[2.33,2.29],"module_size":[71.0,77.0]}},"removed":[]}

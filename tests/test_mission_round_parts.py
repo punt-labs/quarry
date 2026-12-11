@@ -62,6 +62,11 @@ class TestWorkerResult:
         with pytest.raises(ValueError, match="round must be an integer"):
             WorkerResult.from_mapping({"round": bad})
 
+    @pytest.mark.parametrize("number", [0, -1])
+    def test_a_round_below_one_is_rejected(self, number: int) -> None:
+        with pytest.raises(ValueError, match=f"round {number} is below 1"):
+            WorkerResult.from_mapping({"round": number})
+
     def test_non_list_open_questions_read_as_empty(self) -> None:
         result = WorkerResult.from_mapping({"round": 1, "open_questions": "x"})
         assert result.open_questions == ()
@@ -96,3 +101,8 @@ class TestEvaluatorReflection:
     def test_non_integer_round_is_rejected(self) -> None:
         with pytest.raises(ValueError, match="round must be an integer"):
             EvaluatorReflection.from_mapping({"round": "one"})
+
+    @pytest.mark.parametrize("number", [0, -1])
+    def test_a_round_below_one_is_rejected(self, number: int) -> None:
+        with pytest.raises(ValueError, match=f"round {number} is below 1"):
+            EvaluatorReflection.from_mapping({"round": number})

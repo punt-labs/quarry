@@ -30,12 +30,20 @@ class RoundEntry:
 
     @staticmethod
     def round_number(mapping: Mapping[str, object]) -> int:
-        """Return the ``round`` field, raising on anything but an int."""
+        """Return the ``round`` field; ethos numbers rounds from 1, so less raises."""
         value = mapping.get("round")
         if isinstance(value, bool) or not isinstance(value, int):
             msg = f"round must be an integer, got {value!r}"
             raise ValueError(msg)
-        return value
+        return RoundEntry._from_one(value)
+
+    @staticmethod
+    def _from_one(number: int) -> int:
+        """Return *number*, raising when it is below 1."""
+        if number < 1:
+            msg = f"round {number} is below 1"
+            raise ValueError(msg)
+        return number
 
     @staticmethod
     def strings(mapping: Mapping[str, object], key: str) -> tuple[str, ...]:

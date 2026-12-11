@@ -131,6 +131,29 @@ class TestRounds:
         with pytest.raises(ValueError, match="'results' is not a list"):
             _closed(repo).record(repo)
 
+    @pytest.mark.parametrize("kind", ["results", "reflections"])
+    @pytest.mark.parametrize("number", [0, -2])
+    def test_a_legacy_entry_below_round_one_is_malformed(
+        self, repo: Path, kind: str, number: int
+    ) -> None:
+        path = _missions_dir(repo) / CLOSED_MISSION / f"{kind}.yaml"
+        data = yaml.safe_load(path.read_text())
+        data[kind][0]["round"] = number
+        path.write_text(yaml.safe_dump(data))
+        with pytest.raises(ValueError, match=f"round {number} is below 1"):
+            _closed(repo).record(repo)
+
+    @pytest.mark.parametrize("current", [0, -1])
+    def test_a_current_round_below_one_is_malformed(
+        self, repo: Path, current: int
+    ) -> None:
+        contract = _missions_dir(repo) / CLOSED_MISSION / "contract.yaml"
+        data = yaml.safe_load(contract.read_text())
+        data["current_round"] = current
+        contract.write_text(yaml.safe_dump(data))
+        with pytest.raises(ValueError, match=f"current_round {current} is below 1"):
+            _closed(repo).record(repo)
+
 
 def _set_round_decisions(repo: Path, block: object) -> None:
     contract = _missions_dir(repo) / CLOSED_MISSION / "contract.yaml"
