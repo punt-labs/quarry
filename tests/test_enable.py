@@ -666,6 +666,32 @@ def test_local_purge_refuses_before_disabling_shared_checkout(tmp_path: Path) ->
     assert not client.deregistered and not client.deleted
 
 
+@pytest.mark.parametrize("command", ["enable", "disable"])
+def test_a_nested_project_git_without_head_leaves_the_outer_exclude_alone(
+    tmp_path: Path, command: str
+) -> None:
+    outer = tmp_path / "outer"
+    outer.mkdir()
+    subprocess.run(["git", "init", "-q"], cwd=outer, check=True)
+    exclude = outer / ".git" / "info" / "exclude"
+    project = outer / "project"
+    (project / ".git").mkdir(parents=True)
+    (project / ".git" / "index").write_bytes(b"")
+    if command == "disable":
+        (project / "CLAUDE.local.md").write_text(f"# rules\n{LOCAL_IMPORT_LINE}\n")
+    before = exclude.read_bytes()
+    client = FakeRegistryClient()
+
+    with pytest.raises(ValueError) as refused:
+        if command == "enable":
+            enable_project(project, client)
+        else:
+            disable_project(project, client)
+
+    assert exclude.read_bytes() == before
+    assert "different checkout" in str(refused.value)
+
+
 class TestDisableNeverEnabledLeavesNoTrace:
     """A disable with nothing to remove must not create the CLAUDE.md lock file."""
 

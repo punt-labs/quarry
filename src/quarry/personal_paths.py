@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import Self, final
 
 from quarry.atomic_file import AtomicFile
+from quarry.capture_refusals import CaptureIgnoreCheckError
 from quarry.checkout_ignore import CheckoutIgnore
 from quarry.file_lock import FileLock
 from quarry.git_checkout_query import GitCheckoutQuery
@@ -46,7 +47,7 @@ class PersonalPaths:
         if tracked:
             msg = f"personal-scope path is tracked: {tracked.split(chr(0))[0]}"
             raise ValueError(msg)
-        if CheckoutIgnore.covers(self._root, relative, include_parents=True):
+        if self._covered(relative):
             return False
         changed = self._exclude(checkout)
         self._verify_ignored(relative)
@@ -54,9 +55,26 @@ class PersonalPaths:
 
     def _verify_ignored(self, relative: tuple[str, ...]) -> None:
         for path in relative:
-            if not CheckoutIgnore.covers(self._root, (path,), include_parents=True):
+            if not self._covered((path,)):
                 msg = f"personal-scope path is not ignored: {self._root / path}"
                 raise ValueError(msg)
+
+    def _covered(self, relative: tuple[str, ...]) -> bool:
+        """Report whether git ignores *relative*, refusing when git cannot say.
+
+        A false answer must mean the rule is missing. Git failing, or answering
+        for an enclosing checkout, is not that: writing a rule would edit the
+        wrong repository's exclude file.
+        """
+        try:
+            return bool(
+                CheckoutIgnore.covers(
+                    self._root, relative, include_parents=True, raising=True
+                )
+            )
+        except CaptureIgnoreCheckError as exc:
+            msg = f"cannot verify personal paths against Git: {exc.strerror}"
+            raise ValueError(msg) from exc
 
     def _relative_path(self, target: Path) -> str:
         if target.resolve() != target:

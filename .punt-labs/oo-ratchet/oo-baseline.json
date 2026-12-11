@@ -5524,10 +5524,10 @@
   "src/quarry/personal_paths.py": {
     "method_ratio": 1.0,
     "encapsulation_ratio": 1.0,
-    "avg_params": 0.8,
+    "avg_params": 0.83,
     "max_complexity": 10.0,
-    "avg_complexity": 4.4,
-    "module_size": 74.0,
+    "avg_complexity": 4.0,
+    "module_size": 85.0,
     "classes_per_module": 1.0,
     "class_to_func_ratio": 1.0,
     "init_violations": 0.0,
