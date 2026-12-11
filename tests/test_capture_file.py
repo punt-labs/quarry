@@ -81,6 +81,7 @@ def test_a_refused_checkout_warns_with_the_ignore_rule_and_no_path(
     assert ".punt-labs/local/" in message
     assert ".gitignore" in message
     assert "untracked" in message
+    assert "pre-compact" in message  # which producer refused, as other failures say
     assert str(tmp_path) not in message
     assert not [r for r in caplog.records if r.levelno >= logging.ERROR]
 
@@ -408,34 +409,51 @@ def test_a_dangling_symlink_at_the_target_is_refused_too(tmp_path: Path) -> None
     assert not (tmp_path / "nowhere").exists()
 
 
+_IN_AND_OUT_OF_GIT = pytest.mark.parametrize(
+    "in_git", [False, True], ids=["outside-git", "ignoring-checkout"]
+)
+
+
+@_IN_AND_OUT_OF_GIT
 def test_a_symlinked_captures_directory_is_refused_and_nothing_lands_outside(
-    tmp_path: Path,
+    tmp_path: Path, caplog: pytest.LogCaptureFixture, *, in_git: bool
 ) -> None:
+    """Git cannot see past the link, so the symlink is reported, not .gitignore."""
     elsewhere = _victim(tmp_path)
     root = tmp_path / "project"
     quarry_dir = root / ".punt-labs" / "local" / "quarry"
     quarry_dir.mkdir(parents=True)
     (quarry_dir / "captures").symlink_to(elsewhere)
+    if in_git:
+        _repository(root, ignore=".punt-labs/local/\n")
 
-    outcome = _write(root)
+    with caplog.at_level(logging.WARNING, logger="quarry.capture_file"):
+        outcome = _write(root)
 
     assert outcome is CaptureOutcome.SYMLINK
     assert list(elsewhere.iterdir()) == []
+    assert ".gitignore" not in caplog.text
 
 
+@_IN_AND_OUT_OF_GIT
 def test_a_symlinked_ancestor_is_refused_and_nothing_lands_outside(
-    tmp_path: Path,
+    tmp_path: Path, caplog: pytest.LogCaptureFixture, *, in_git: bool
 ) -> None:
+    """A link above the captures directory is the same refusal as one at it."""
     elsewhere = _victim(tmp_path)
     (elsewhere / "local" / "quarry" / "captures").mkdir(parents=True)
     root = tmp_path / "project"
     root.mkdir()
     (root / ".punt-labs").symlink_to(elsewhere)
+    if in_git:
+        _repository(root, ignore=".punt-labs/local/\n")
 
-    outcome = _write(root)
+    with caplog.at_level(logging.WARNING, logger="quarry.capture_file"):
+        outcome = _write(root)
 
     assert outcome is CaptureOutcome.SYMLINK
     assert list((elsewhere / "local" / "quarry" / "captures").iterdir()) == []
+    assert ".gitignore" not in caplog.text
 
 
 def test_a_project_root_reached_through_a_symlink_is_fine(tmp_path: Path) -> None:

@@ -80,12 +80,21 @@ class CaptureDirectory:
     def opened_for_write(self, name: str) -> Generator[int]:
         """Open safely and refuse writes unless the checkout excludes this target.
 
-        The refusal comes before any open: opening first without creating would
-        report a missing directory instead of the ignore rule the checkout lacks.
-        The marker is written or verified on every write, even where the
-        checkout already ignores captures: that answer comes from the writer's
-        own git configuration, which another user of the checkout lacks.
+        A symlink already in the path is refused first: git cannot look past
+        one and answers as if the path were not ignored, which would send the
+        user to .gitignore for a link they must remove.  The ignore refusal
+        comes before any creating open: a missing directory must not be
+        reported instead of the ignore rule the checkout lacks.  The marker is
+        written or verified on every write, even where the checkout already
+        ignores captures: that answer comes from the writer's own git
+        configuration, which another user of the checkout lacks.
         """
+        # The same no-follow walk a write makes, creating nothing; the first
+        # missing level ends it, since nothing below can be a link yet.  It
+        # only picks the report: a link planted after it is refused by the
+        # creating open below, which follows no link either.
+        with contextlib.suppress(FileNotFoundError):
+            os.close(self.open(create=False))
         if self.is_ignored(name, include_parents=True) is False:
             msg = f"protect {self.IGNORE} in .gitignore, untracked"
             raise CaptureUnignoredError(errno.EACCES, msg)
@@ -113,18 +122,26 @@ class CaptureDirectory:
             FileNotFoundError: A level is missing and *create* is false.
         """
         fd = os.open(self._root, os.O_RDONLY | os.O_DIRECTORY)
-        for index, part in enumerate(self.RELATIVE):
-            is_leaf = index == len(self.RELATIVE) - 1
-            try:
-                if is_leaf and protect:
-                    CheckoutIgnore.protect_future_checkout(fd, part)
-                child = self._descend(
-                    fd, part, 0o700 if is_leaf else 0o755, create=create
-                )
-            finally:
-                os.close(fd)
-            fd = child
-        return fd
+        *levels, leaf = self.RELATIVE
+        for part in levels:
+            fd = self._step(fd, part, 0o755, create=create)
+        return self._step(fd, leaf, 0o700, create=create, protect=protect)
+
+    @classmethod
+    def _step(
+        cls, parent: int, name: str, mode: int, *, create: bool, protect: bool = False
+    ) -> int:
+        """Descend from *parent* to *name*, closing *parent* however that ends.
+
+        With *protect*, the ignore marker is published in *parent* before the
+        descent, so no capture lands in a directory a later checkout could track.
+        """
+        try:
+            if protect:
+                CheckoutIgnore.protect_future_checkout(parent, name)
+            return cls._descend(parent, name, mode, create=create)
+        finally:
+            os.close(parent)
 
     @classmethod
     def _descend(cls, parent: int, name: str, mode: int, *, create: bool) -> int:

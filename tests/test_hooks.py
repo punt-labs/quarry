@@ -2209,6 +2209,9 @@ class TestSessionStartMarkerGate(_ReachableDaemonEmptyCatalog):
     ) -> None:
         project = tmp_path / "unopted"
         project.mkdir()
+        # Its own checkout boundary: the marker search stops at a .git, so an
+        # enabled checkout around wherever tmp_path lives cannot govern it.
+        (project / ".git").mkdir()
         settings = self._settings(tmp_path)
 
         with (

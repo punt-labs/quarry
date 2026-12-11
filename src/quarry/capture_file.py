@@ -73,7 +73,12 @@ class CaptureFile:
             # strerror is the constant remedy the raise built from the ignore
             # pattern, never the project path.
             name = self._request.capture_path().name
-            logger.warning("capture: %s; %s not written", refused.strerror, name)
+            logger.warning(
+                "%s: capture %s not written; %s",
+                self._request.label,
+                name,
+                refused.strerror,
+            )
             return CaptureResult(CaptureOutcome.FAILED, CaptureUnignoredError.CAUSE)
         except Exception as exc:
             logger.error(

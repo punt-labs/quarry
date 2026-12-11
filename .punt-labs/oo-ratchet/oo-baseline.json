@@ -612,10 +612,10 @@
   },
   "src/quarry/capture_directory.py": {
     "encapsulation_ratio": 1.0,
-    "avg_params": 1.88,
-    "max_complexity": 5.0,
-    "avg_complexity": 2.25,
-    "module_size": 88.0,
+    "avg_params": 2.22,
+    "max_complexity": 4.0,
+    "avg_complexity": 1.89,
+    "module_size": 92.0,
     "init_violations": 0.0,
     "public_attr_violations": 0.0,
     "future_annotations": 1.0
@@ -625,7 +625,7 @@
     "avg_params": 1.0,
     "max_complexity": 3.0,
     "avg_complexity": 2.0,
-    "module_size": 87.0,
+    "module_size": 92.0,
     "init_violations": 0.0,
     "public_attr_violations": 0.0,
     "future_annotations": 1.0
