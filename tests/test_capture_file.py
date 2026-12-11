@@ -15,9 +15,10 @@ import pytest
 
 from quarry.artifacts import SessionArtifacts
 from quarry.capture import CaptureRequest
-from quarry.capture_directory import CaptureDirectory, CaptureUnignoredError
+from quarry.capture_directory import CaptureDirectory
 from quarry.capture_file import CaptureFile
 from quarry.capture_outcome import CaptureOutcome
+from quarry.capture_refusals import CaptureIgnoreCheckError, CaptureUnignoredError
 from quarry.capture_temp import CaptureTemp
 from quarry.checkout_ignore import CheckoutIgnore
 
@@ -95,6 +96,8 @@ def test_an_unreadable_level_still_gets_the_ignore_remedy(
     private.mkdir(parents=True)
     private.chmod(0)
     try:
+        if os.access(private, os.X_OK):
+            pytest.skip("a privileged user (root) is not denied by mode 000")
         with caplog.at_level(logging.WARNING, logger="quarry.capture_file"):
             result = CaptureFile(_request(tmp_path)).write()
     finally:
@@ -106,6 +109,69 @@ def test_an_unreadable_level_still_gets_the_ignore_remedy(
     )
     assert ".gitignore" in caplog.text
     assert not [r for r in caplog.records if r.levelno >= logging.ERROR]
+
+
+def _assert_ignore_check_failed(
+    root: Path, caplog: pytest.LogCaptureFixture, reason: str
+) -> None:
+    """The write is refused with its own cause, naming git's failure, not a rule."""
+    with caplog.at_level(logging.WARNING, logger="quarry.capture_file"):
+        result = CaptureFile(_request(root)).write()
+
+    assert (result.outcome, result.cause) == (
+        CaptureOutcome.FAILED,
+        "ignore check failed",
+    )
+    assert not _captures(root).exists()
+    [warning] = [r for r in caplog.records if r.levelno == logging.WARNING]
+    message = warning.getMessage()
+    assert reason in message
+    assert ".gitignore" not in message
+    assert str(root) not in message
+    assert not [r for r in caplog.records if r.levelno >= logging.ERROR]
+
+
+def test_git_missing_from_path_fails_closed_without_the_ignore_remedy(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """No git means no answer about the ignore rule, not a missing rule."""
+    _repository(tmp_path, ignore=".punt-labs/local/\n")
+    empty = tmp_path.parent / f"{tmp_path.name}-no-git"
+    empty.mkdir()
+    monkeypatch.setenv("PATH", str(empty))
+
+    _assert_ignore_check_failed(tmp_path, caplog, "git is not on PATH")
+
+
+def test_a_corrupt_index_fails_closed_naming_gits_error(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Git exits 128 on a broken index; that is a failed check, not "not ignored"."""
+    _repository(tmp_path, ignore=".punt-labs/local/\n")
+    (tmp_path / ".git" / "index").write_bytes(b"not an index")
+
+    _assert_ignore_check_failed(
+        tmp_path,
+        caplog,
+        "git ls-files exited 128: fatal: .git/index: index file smaller than expected",
+    )
+
+
+def test_gits_failure_names_its_first_line_without_absolute_paths() -> None:
+    """Git's message reaches a log, so where the user's projects live is hidden."""
+    stderr = (
+        b"fatal: detected dubious ownership in repository at '/home/u/proj'\n"
+        b"To add an exception, run git config --global --add safe.directory\n"
+    )
+    result = subprocess.CompletedProcess(("git",), 128, b"", stderr)
+
+    failed = CaptureIgnoreCheckError.from_git(("rev-parse", "--show-toplevel"), result)
+
+    assert str(failed.strerror) == (
+        "git rev-parse exited 128: "
+        "fatal: detected dubious ownership in repository at '<path>'"
+    )
+    assert failed.errno == errno.EIO
 
 
 def test_a_real_permission_failure_keeps_its_errno_cause(tmp_path: Path) -> None:
@@ -278,8 +344,15 @@ def test_capture_keeps_the_same_root_after_ignore_check(tmp_path: Path) -> None:
         *,
         include_parents: bool,
         private: tuple[str, ...] = (),
+        raising: bool = False,
     ) -> bool | None:
-        ignored = covers(root, paths, include_parents=include_parents, private=private)
+        ignored = covers(
+            root,
+            paths,
+            include_parents=include_parents,
+            private=private,
+            raising=raising,
+        )
         alias.unlink()
         alias.symlink_to(unchecked)
         return ignored

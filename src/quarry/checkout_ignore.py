@@ -9,6 +9,8 @@ import shutil
 import subprocess
 from typing import TYPE_CHECKING, final
 
+from quarry.capture_refusals import CaptureIgnoreCheckError
+
 if TYPE_CHECKING:
     from pathlib import Path
 
@@ -42,6 +44,7 @@ class CheckoutIgnore:
         *,
         include_parents: bool,
         private: tuple[str, ...] = (),
+        raising: bool = False,
     ) -> bool | None:
         """Check the target checkout, or its enclosing checkout for a capture write.
 
@@ -51,13 +54,36 @@ class CheckoutIgnore:
         Capture writes instead need protection in whichever checkout owns them.
         A tracked path among *paths* or *private* is never covered: ignore rules
         do not apply to it, so whatever is written there reaches the next commit.
+        A check git could not answer (a missing git, a checkout git will not
+        open, an unreadable index) counts as not covered, unless *raising*:
+        then it raises :class:`CaptureIgnoreCheckError`, so a caller can refuse
+        without telling the user a rule is missing.
         """
+        try:
+            return cls._verdict(
+                root, paths, include_parents=include_parents, private=private
+            )
+        except CaptureIgnoreCheckError:
+            if raising:
+                raise
+            return False
+
+    @classmethod
+    def _verdict(
+        cls,
+        root: Path,
+        paths: tuple[str, ...],
+        *,
+        include_parents: bool,
+        private: tuple[str, ...],
+    ) -> bool | None:
+        """Ask git; None means the project is outside git."""
         marker = cls._find_marker(root, include_parents=include_parents)
         if marker is None:
             return None
         git = shutil.which("git")
         if git is None:
-            return False
+            raise CaptureIgnoreCheckError(errno.ENOENT, "git is not on PATH")
         owned = cls._owned_by_git(git, root, marker)
         if owned is not True:
             return owned
@@ -72,9 +98,12 @@ class CheckoutIgnore:
         """Ask git whether its ignore rules (root rules only, if not parents) cover."""
         targets = os.fsencode("\0".join((*paths, "")))
         flags = () if include_parents else ("-v",)
-        result = cls._git(git, root, ("check-ignore", "-z", *flags, "--stdin"), targets)
-        if result.returncode != 0:
+        args = ("check-ignore", "-z", *flags, "--stdin")
+        result = cls._git(git, root, args, targets)
+        if result.returncode == 1:  # git's "none of these is ignored"
             return False
+        if result.returncode != 0:
+            raise CaptureIgnoreCheckError.from_git(args, result)
         if include_parents:
             return result.stdout == targets
         return cls._from_root_rules(result.stdout, paths)
@@ -85,23 +114,27 @@ class CheckoutIgnore:
 
         A ``.git`` that is a pointer file or holds ``HEAD`` is a repository even
         when git will not open it (another owner, corruption, a broken
-        pointer); its rules are unknown, so it is refused (False), never
+        pointer); its rules are unknown, so git's failure is raised, never
         treated as outside git, and never answered by a repository further up.
         Any other ``.git`` entry (an empty directory) is not a repository: the
         project is outside git unless git finds an enclosing checkout.
         """
-        toplevel = cls._git(git, root, ("rev-parse", "--show-toplevel"))
+        args = ("rev-parse", "--show-toplevel")
+        toplevel = cls._git(git, root, args)
         if not cls._is_repository(marker):
             return None if toplevel.returncode != 0 else True
         if toplevel.returncode != 0:
-            return False
+            raise CaptureIgnoreCheckError.from_git(args, toplevel)
         return marker.parent.samefile(os.fsdecode(toplevel.stdout.rstrip(b"\n")))
 
     @classmethod
     def _tracks(cls, git: str, root: Path, paths: tuple[str, ...]) -> bool:
-        """Report whether the index holds any of *paths*, or cannot be read."""
-        result = cls._git(git, root, ("ls-files", "-z", "--", *paths))
-        return result.returncode != 0 or result.stdout != b""
+        """Report whether the index holds any of *paths*; raise if it cannot be read."""
+        args = ("ls-files", "-z", "--", *paths)
+        result = cls._git(git, root, args)
+        if result.returncode != 0:
+            raise CaptureIgnoreCheckError.from_git(args, result)
+        return result.stdout != b""
 
     @staticmethod
     def _git(

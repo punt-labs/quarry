@@ -7,12 +7,9 @@ import os
 import stat
 from typing import TYPE_CHECKING, Self, final
 
-from quarry.capture_directory import (
-    CaptureDirectory,
-    CaptureSymlinkError,
-    CaptureUnignoredError,
-)
+from quarry.capture_directory import CaptureDirectory, CaptureSymlinkError
 from quarry.capture_outcome import CaptureOutcome, CaptureResult
+from quarry.capture_refusals import CaptureIgnoreCheckError, CaptureUnignoredError
 from quarry.capture_temp import CaptureTemp
 from quarry.failure_reason import FailureReason
 from quarry.redacted_failure import RedactedFailure
@@ -67,11 +64,12 @@ class CaptureFile:
         try:
             outcome = self._write(self._request.scrubbed_content())
             return CaptureResult(outcome, unlocked=self._unlocked)
-        except CaptureUnignoredError as refused:
-            # The user can fix this one, so the log names the remedy; an errno
-            # alone would read the same as a filesystem that denied the write.
-            # strerror is the constant remedy the raise built from the ignore
-            # pattern, never the project path.
+        except (CaptureUnignoredError, CaptureIgnoreCheckError) as refused:
+            # The user can act on these, so the log says what to do or what git
+            # said; an errno alone would read the same as a filesystem that
+            # denied the write.  strerror is built from the ignore pattern or
+            # from git's message with absolute paths hidden, never the project
+            # path.
             name = self._request.capture_path().name
             logger.warning(
                 "%s: capture %s not written; %s",
@@ -79,7 +77,7 @@ class CaptureFile:
                 name,
                 refused.strerror,
             )
-            return CaptureResult(CaptureOutcome.FAILED, CaptureUnignoredError.CAUSE)
+            return CaptureResult(CaptureOutcome.FAILED, refused.CAUSE)
         except Exception as exc:
             logger.error(
                 "%s: capture file write failed for %s",

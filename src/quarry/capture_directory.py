@@ -8,6 +8,7 @@ import os
 import stat
 from typing import TYPE_CHECKING, ClassVar, Self, final
 
+from quarry.capture_refusals import CaptureUnignoredError
 from quarry.checkout_ignore import CheckoutIgnore
 
 if TYPE_CHECKING:
@@ -19,19 +20,6 @@ _REFUSED = frozenset({errno.ELOOP, errno.ENOTDIR})
 
 class CaptureSymlinkError(OSError):
     """A level of the captures path is a symlink, or not a directory."""
-
-
-class CaptureUnignoredError(PermissionError):
-    """The git checkout does not ignore the captures directory, so none is written.
-
-    It stays a ``PermissionError`` with errno ``EACCES`` so code that handles
-    ``OSError`` by errno still treats it as a refusal, while a caller that
-    wants to tell the user the remedy can catch this class and not confuse it
-    with a filesystem that denied the write.  *CAUSE* is the result's cause:
-    constant, so a run report groups every such refusal under one line.
-    """
-
-    CAUSE: ClassVar[str] = "not ignored by git"
 
 
 @final
@@ -72,10 +60,15 @@ class CaptureDirectory:
         """Check the directory and target; return None when not in Git."""
         return CheckoutIgnore.covers(
             self._root,
-            (self.IGNORE, f"{self.IGNORE}{name}"),
+            self._targets(name),
             include_parents=include_parents,
             private=(self.MARKER,),
         )
+
+    @classmethod
+    def _targets(cls, name: str) -> tuple[str, str]:
+        """Return the directory and file patterns the checkout must ignore."""
+        return (cls.IGNORE, f"{cls.IGNORE}{name}")
 
     @contextlib.contextmanager
     def opened_for_write(self, name: str) -> Generator[int]:
@@ -85,7 +78,9 @@ class CaptureDirectory:
         one and answers as if the path were not ignored, which would send the
         user to .gitignore for a link they must remove.  The ignore refusal
         comes before any creating open: a missing directory must not be
-        reported instead of the ignore rule the checkout lacks.  The marker is
+        reported instead of the ignore rule the checkout lacks.  Only git's
+        own "not ignored" is reported as a missing rule; a check git could
+        not answer is refused with what git said.  The marker is
         written or verified on every write, even where the checkout already
         ignores captures: that answer comes from the writer's own git
         configuration, which another user of the checkout lacks.
@@ -101,7 +96,14 @@ class CaptureDirectory:
             raise
         except OSError:
             pass
-        if self.is_ignored(name, include_parents=True) is False:
+        ignored = CheckoutIgnore.covers(
+            self._root,
+            self._targets(name),
+            include_parents=True,
+            private=(self.MARKER,),
+            raising=True,
+        )
+        if ignored is False:
             msg = f"protect {self.IGNORE} in .gitignore, untracked"
             raise CaptureUnignoredError(errno.EACCES, msg)
         with self.opened(create=True, protect=True) as fd:

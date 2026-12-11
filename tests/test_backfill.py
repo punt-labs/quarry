@@ -1341,6 +1341,23 @@ class TestACrashedCaptureWritesLeftoversAreReapedOncePerProject:
             f"{env['transcript'].name}: capture file could not be written {cause}"
         ]
 
+    def test_a_checkout_git_cannot_read_reports_the_failed_check(
+        self, tmp_path: Path
+    ) -> None:
+        env = _registered_env(tmp_path)
+        project = env["real_project"]
+        subprocess.run(["git", "init", "-q"], cwd=project, check=True)
+        (project / ".gitignore").write_text(".punt-labs/local/\n")
+        (project / ".git" / "index").write_bytes(b"not an index")
+
+        stats = _run(env, RecordingWriter())
+
+        assert stats.failed == 1
+        cause = "(ignore check failed)"
+        assert stats.errors == [
+            f"{env['transcript'].name}: capture file could not be written {cause}"
+        ]
+
 
 class TestTheRunReport:
     def test_a_clean_run_logs_one_info_summary(
