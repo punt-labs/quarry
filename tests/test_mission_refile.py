@@ -147,6 +147,31 @@ class TestPreviousReleaseFilings:
         assert verdict.disposition is _REFUSE
 
 
+_UNRECORDED = _state("none", "unrecorded")
+_LOCAL_PLAIN = _state("full", "reflection", who="c")
+
+
+class TestRecordedDecisionsOutrankLocalOnes:
+    """A filing from a checkout that predates decisions never beats a recorded one."""
+
+    def test_a_local_reflection_does_not_replace_a_never_reviewed_filing(self) -> None:
+        assert _verdict(_LOCAL_PLAIN, _NONE).disposition is _KEEP
+
+    def test_a_local_reflection_does_not_replace_a_contract_decision(self) -> None:
+        assert _verdict(_LOCAL_PLAIN, _DECIDED).disposition is _KEEP
+
+    def test_a_local_reflection_replaces_an_unrecorded_never_reviewed_filing(
+        self,
+    ) -> None:
+        assert _verdict(_LOCAL_PLAIN, _UNRECORDED).disposition is _WRITE
+
+    def test_a_never_reviewed_body_without_recorded_decisions_is_kept(self) -> None:
+        assert _verdict(_UNRECORDED, _NONE).disposition is _KEEP
+
+    def test_force_is_the_only_way_through(self) -> None:
+        assert _verdict(_LOCAL_PLAIN, _NONE, complete=False).disposition is _REFUSE
+
+
 class TestNeverReplacesMoreWithLess:
     def test_a_contract_decision_for_the_same_review_keeps_a_fuller_reflection(
         self,
@@ -183,6 +208,17 @@ class TestPartlyIndexed:
         verdict = _verdict(other, _LOCAL, complete=False)
         assert verdict.disposition is _REFUSE
         assert "--force" in verdict.reason
+
+    def test_a_worker_only_filing_is_repaired_by_a_body_that_adds_a_decision(
+        self,
+    ) -> None:
+        decided = _state("decision", "contract", who="b")
+        assert _verdict(decided, _NONE, complete=False).disposition is _WRITE
+
+    def test_a_worker_only_unrecorded_filing_is_repaired_by_a_reflection(
+        self,
+    ) -> None:
+        assert _verdict(_LOCAL_PLAIN, _UNRECORDED, complete=False).disposition is _WRITE
 
     def test_the_same_review_still_repairs(self) -> None:
         assert _verdict(_LOCAL, _LOCAL, complete=False).disposition is _WRITE

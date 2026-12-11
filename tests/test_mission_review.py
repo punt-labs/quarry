@@ -37,6 +37,15 @@ class TestLine:
     def test_the_line_reads_back_as_the_same_state(self, state: FiledState) -> None:
         assert FiledState.read(f"{_HEADER}\n{state.line()}\n\nprose\n") == state
 
+    def test_a_line_filed_before_ids_reads_with_no_id(self) -> None:
+        old = (
+            "Filed state: v1 result=yes review=full source=contract "
+            "digest=aaaaaaaaaaaaaaaa"
+        )
+        state = FiledState.read(f"{_HEADER}\n{old}\n")
+        assert state is not None
+        assert state.decision_id == "-"
+
     def test_a_body_without_the_line_has_no_state(self) -> None:
         assert FiledState.read(f"{_HEADER}\n\nWorker verdict: pass\n") is None
 
@@ -114,7 +123,24 @@ class TestOf:
 
     def test_a_round_with_neither_files_no_review(self) -> None:
         state = FiledState.of(MissionRound(1, Rounds.result(), None))
+        assert (state.review, state.source) == ("none", "unrecorded")
+
+    def test_a_round_the_contract_never_decided_files_as_decided_not_to(self) -> None:
+        decisions = RoundDecisions((RoundDecision(1, "rmh", "pivot"),), recorded=True)
+        state = FiledState.of(MissionRound(2, Rounds.result(), None, decisions))
         assert (state.review, state.source) == ("none", "none")
+
+    def test_two_decisions_by_one_author_with_one_recommendation_differ(self) -> None:
+        first = RoundDecisions(
+            (RoundDecision(1, "rmh", "pivot", decision_id="d-1"),), recorded=True
+        )
+        second = RoundDecisions(
+            (RoundDecision(1, "rmh", "pivot", decision_id="d-2"),), recorded=True
+        )
+        one = FiledState.of(MissionRound(1, None, None, first))
+        other = FiledState.of(MissionRound(1, None, None, second))
+        assert one.digest == other.digest
+        assert not one.same_decision(other)
 
 
 class TestPreviousReleaseLine:
@@ -134,7 +160,7 @@ class TestPreviousReleaseLine:
         [
             ("Filed review: full reflection by claude, continue", "full", "reflection"),
             ("Filed review: decision by rmh, pivot", "decision", "reflection"),
-            ("Filed review: none", "none", "none"),
+            ("Filed review: none", "none", "unrecorded"),
         ],
     )
     def test_the_review_reads_as_a_local_reflection(
@@ -161,4 +187,8 @@ class TestPreviousReleaseLine:
     ) -> None:
         state = FiledState.read(self._body("Evaluator reflection: none"))
         assert state is not None
-        assert (state.has_result, state.review, state.source) == (True, "none", "none")
+        assert (state.has_result, state.review, state.source) == (
+            True,
+            "none",
+            "unrecorded",
+        )

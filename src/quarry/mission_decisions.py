@@ -37,6 +37,7 @@ class RoundDecision:
     round: int
     author: str
     recommendation: str
+    decision_id: str = ""  # ethos's id; two decisions alike but for it differ
 
 
 @final
@@ -223,6 +224,7 @@ class RoundDecisions:
             round=RoundEntry.round_number(fields),
             author=RoundDecisions._text(index, fields, "author"),
             recommendation=RoundDecisions._text(index, fields, "recommendation"),
+            decision_id=str(fields.get("id") or "").strip(),
         )
 
     @staticmethod

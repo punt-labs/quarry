@@ -36,7 +36,9 @@ class TestFromContract:
             current_round=2,
         )
         assert decisions.rounds() == {1, 2}
-        assert decisions.for_round(2) == RoundDecision(2, "rmh", "continue")
+        assert decisions.for_round(2) == RoundDecision(
+            2, "rmh", "continue", "0123456789abcdef0123456789abcdef"
+        )
 
     def test_private_fields_beyond_the_decision_are_not_kept(self) -> None:
         entry = {**_ENTRY, "reason": "local prose"}

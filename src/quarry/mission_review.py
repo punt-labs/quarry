@@ -22,18 +22,20 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal, Self, final
 
 if TYPE_CHECKING:
+    from quarry.mission_decisions import RoundDecision
     from quarry.mission_records import MissionRound
 
 type ReviewKind = Literal["none", "decision", "full"]
-type ReviewSource = Literal["none", "contract", "reflection"]
+type ReviewSource = Literal["none", "unrecorded", "contract", "reflection"]
 
 
 _PREFIX = "Filed state:"
 _LINE = re.compile(
     rf"{_PREFIX} v1 result=(?P<result>yes|no) "
     r"review=(?P<review>none|decision|full) "
-    r"source=(?P<source>none|contract|reflection) "
+    r"source=(?P<source>none|unrecorded|contract|reflection) "
     r"digest=(?P<digest>[0-9a-f]{16})"
+    r"(?: id=(?P<id>[0-9a-f]{16}|-))?"
 )
 _LEGACY = re.compile(
     r"Filed review: (?:none|(?P<kind>full reflection|decision) by [^,\n]+, [^\n]+)"
@@ -44,7 +46,7 @@ _LEGACY_REVIEWS: dict[str | None, ReviewKind] = {
     "full reflection": "full",
 }
 _LEGACY_SOURCES: dict[ReviewKind, ReviewSource] = {
-    "none": "none",
+    "none": "unrecorded",
     "decision": "reflection",
     "full": "reflection",
 }
@@ -56,11 +58,17 @@ _REVIEWS: dict[str, ReviewKind] = {
 }
 _SOURCES: dict[str, ReviewSource] = {
     "none": "none",
+    "unrecorded": "unrecorded",
     "contract": "contract",
     "reflection": "reflection",
 }
 _REVIEW_RANK: dict[ReviewKind, int] = {"none": 0, "decision": 1, "full": 2}
+# Keyed by whether the contract records decisions: which source a review, or the
+# lack of one, files under.
+_REFLECTED: dict[bool, ReviewSource] = {True: "contract", False: "reflection"}
+_UNREVIEWED: dict[bool, ReviewSource] = {True: "none", False: "unrecorded"}
 _DIGEST_CHARS = 16
+_NO_ID = "-"  # no decision id is known: a local reflection, or an older filing
 _STATE_LINE = 1  # the line index under the header
 
 
@@ -71,9 +79,11 @@ class FiledState:
 
     ``source`` is ``contract`` when the review is backed by the contract's
     recorded decision, ``reflection`` when only a local reflection backs it
-    (a contract older than recorded decisions), and ``none`` with no review.
-    ``digest`` identifies the decision — author and recommendation — without
-    carrying either.
+    (a contract older than recorded decisions), ``none`` when the contract
+    records decisions and none for this round, and ``unrecorded`` when the
+    contract predates recorded decisions and no review was filed. ``digest``
+    identifies the decision's author and recommendation and ``decision_id``
+    its id, each as a hash that carries neither; ``-`` means no id is known.
     """
 
     class CorruptError(ValueError):
@@ -83,6 +93,7 @@ class FiledState:
     review: ReviewKind
     source: ReviewSource
     digest: str
+    decision_id: str = _NO_ID
 
     @classmethod
     def of(cls, round_: MissionRound) -> Self:
@@ -93,14 +104,15 @@ class FiledState:
         """
         has_result = round_.result is not None
         recorded = round_.decisions.recorded
+        decision = round_.decision
+        ident = cls._identify(decision)
         if (reflection := round_.reflection) is not None:
-            source: ReviewSource = "contract" if recorded else "reflection"
             digest = cls._digest(reflection.author, reflection.recommendation)
-            return cls(has_result, "full", source, digest)
-        if (decision := round_.decision) is not None:
+            return cls(has_result, "full", _REFLECTED[recorded], digest, ident)
+        if decision is not None:
             digest = cls._digest(decision.author, decision.recommendation)
-            return cls(has_result, "decision", "contract", digest)
-        return cls(has_result, "none", "none", cls._digest("", ""))
+            return cls(has_result, "decision", "contract", digest, ident)
+        return cls(has_result, "none", _UNREVIEWED[recorded], cls._digest("", ""))
 
     @classmethod
     def read(
@@ -123,6 +135,7 @@ class FiledState:
             _REVIEWS[match["review"]],
             _SOURCES[match["source"]],
             match["digest"],
+            match["id"] or _NO_ID,
         )
 
     @classmethod
@@ -142,7 +155,7 @@ class FiledState:
         if (review := cls._legacy_review(lines)) is not None:
             return cls(has_result, review, _LEGACY_SOURCES[review], "")
         # No review line at all: only a stored worker report is worth keeping.
-        return cls(has_result, "none", "none", "") if has_result else None
+        return cls(has_result, "none", "unrecorded", "") if has_result else None
 
     @staticmethod
     def _legacy_review(
@@ -204,7 +217,7 @@ class FiledState:
         result = "yes" if self.has_result else "no"
         return (
             f"{_PREFIX} v1 result={result} review={self.review} "
-            f"source={self.source} digest={self.digest}"
+            f"source={self.source} digest={self.digest} id={self.decision_id}"
         )
 
     @property
@@ -216,3 +229,16 @@ class FiledState:
     def _digest(author: str, recommendation: str) -> str:
         canonical = f"{author.strip()}\0{recommendation.strip()}".encode()
         return hashlib.sha256(canonical).hexdigest()[:_DIGEST_CHARS]
+
+    @staticmethod
+    def _identify(decision: RoundDecision | None) -> str:
+        """Return the fingerprint of *decision*'s id, or ``-`` when none is known."""
+        ident = decision.decision_id.strip() if decision is not None else ""
+        if not ident:
+            return _NO_ID
+        return hashlib.sha256(ident.encode()).hexdigest()[:_DIGEST_CHARS]
+
+    def same_decision(self, other: Self) -> bool:
+        """Return whether both record one decision: same digest, no differing id."""
+        ids = {self.decision_id, other.decision_id} - {_NO_ID}
+        return self.digest == other.digest and len(ids) <= 1

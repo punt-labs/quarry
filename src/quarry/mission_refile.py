@@ -47,6 +47,10 @@ _PARTLY_INDEXED = (
     "stored filing is partly indexed and this checkout cannot repair it "
     "without losing content; rerun with --force"
 )
+# Sources a checkout that predates recorded decisions files under, and those
+# a checkout that read them files under: the second outranks the first.
+_LOCAL = frozenset({"reflection", "unrecorded"})
+_RECORDED = frozenset({"contract", "none"})
 _PARTLY_INDEXED_OTHER = (
     "stored filing is partly indexed and records a different review than this "
     "checkout's; rerun with --force"
@@ -139,9 +143,22 @@ class Verdict:
             return authority
         if authority is not None or composed.rank < stored.rank:
             return cls(Disposition.REFUSE, _PARTLY_INDEXED)
-        if stored.digest and composed.digest != stored.digest:
+        if cls._swaps_review(composed, stored):
             return cls(Disposition.REFUSE, _PARTLY_INDEXED_OTHER)
         return cls(Disposition.WRITE)
+
+    @staticmethod
+    def _swaps_review(composed: FiledState, stored: FiledState) -> bool:
+        """Return whether *composed* would put another review over a stored one.
+
+        A filing with no review has no evaluator notes to displace, and one
+        with an unknown digest cannot be told apart from *composed*.
+        """
+        return (
+            bool(stored.digest)
+            and stored.review != "none"
+            and not composed.same_decision(stored)
+        )
 
     @classmethod
     def _on_authority(
@@ -153,11 +170,11 @@ class Verdict:
         if stored is None:
             return None
         both_contract = composed.source == stored.source == "contract"
-        if both_contract and composed.digest != stored.digest:
+        if both_contract and not composed.same_decision(stored):
             return cls(Disposition.REFUSE, _CONFLICT)
         if composed.review == "none" and stored.review != "none":
             return cls(Disposition.KEEP)
-        if composed.source == "reflection" and stored.source == "contract":
+        if composed.source in _LOCAL and stored.source in _RECORDED:
             return cls(Disposition.KEEP)
         return None
 
@@ -182,7 +199,7 @@ class Verdict:
     @classmethod
     def _overrule(cls, composed: FiledState, stored: FiledState) -> Self:
         """Return the verdict for a contract decision meeting a non-contract filing."""
-        if composed.digest == stored.digest:
+        if composed.same_decision(stored):
             keeps = composed.rank < stored.rank
             return cls(Disposition.KEEP if keeps else Disposition.WRITE)
         if composed.has_result >= stored.has_result:
