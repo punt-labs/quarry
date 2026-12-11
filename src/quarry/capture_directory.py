@@ -20,6 +20,19 @@ class CaptureSymlinkError(OSError):
     """A level of the captures path is a symlink, or not a directory."""
 
 
+class CaptureUnignoredError(PermissionError):
+    """The git checkout does not ignore the captures directory, so none is written.
+
+    It stays a ``PermissionError`` with errno ``EACCES`` so code that handles
+    ``OSError`` by errno still treats it as a refusal, while a caller that
+    wants to tell the user the remedy can catch this class and not confuse it
+    with a filesystem that denied the write.  *CAUSE* is the result's cause:
+    constant, so a run report groups every such refusal under one line.
+    """
+
+    CAUSE: ClassVar[str] = "not ignored by git"
+
+
 @final
 class CaptureDirectory:
     """The captures directory under a project root, reached one level at a time.
@@ -75,7 +88,7 @@ class CaptureDirectory:
         """
         if self.is_ignored(name, include_parents=True) is False:
             msg = f"protect {self.IGNORE} in .gitignore, untracked"
-            raise PermissionError(errno.EACCES, msg)
+            raise CaptureUnignoredError(errno.EACCES, msg)
         with self.opened(create=True, protect=True) as fd:
             yield fd
 

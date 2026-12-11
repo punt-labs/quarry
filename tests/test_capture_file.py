@@ -15,7 +15,7 @@ import pytest
 
 from quarry.artifacts import SessionArtifacts
 from quarry.capture import CaptureRequest
-from quarry.capture_directory import CaptureDirectory
+from quarry.capture_directory import CaptureDirectory, CaptureUnignoredError
 from quarry.capture_file import CaptureFile
 from quarry.capture_outcome import CaptureOutcome
 from quarry.capture_temp import CaptureTemp
@@ -62,8 +62,53 @@ def test_a_checkout_that_does_not_ignore_captures_is_refused_not_missing(
     result = CaptureFile(_request(tmp_path)).write()
 
     assert result.outcome is CaptureOutcome.FAILED
-    assert result.cause == "EACCES"
+    assert result.cause == "not ignored by git"
     assert not _captures(tmp_path).exists()
+
+
+def test_a_refused_checkout_warns_with_the_ignore_rule_and_no_path(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """The warning tells the user what to add to .gitignore, never where they are."""
+    _repository(tmp_path)
+
+    with caplog.at_level(logging.WARNING, logger="quarry.capture_file"):
+        CaptureFile(_request(tmp_path)).write()
+
+    warnings = [r for r in caplog.records if r.levelno == logging.WARNING]
+    assert len(warnings) == 1
+    message = warnings[0].getMessage()
+    assert ".punt-labs/local/" in message
+    assert ".gitignore" in message
+    assert "untracked" in message
+    assert str(tmp_path) not in message
+    assert not [r for r in caplog.records if r.levelno >= logging.ERROR]
+
+
+def test_a_real_permission_failure_keeps_its_errno_cause(tmp_path: Path) -> None:
+    """A filesystem refusal stays EACCES, distinct from the missing ignore rule."""
+    denied = PermissionError(errno.EACCES, "denied")
+
+    with patch.object(CaptureDirectory, "open", side_effect=denied):
+        result = CaptureFile(_request(tmp_path)).write()
+
+    assert (result.outcome, result.cause) == (CaptureOutcome.FAILED, "EACCES")
+
+
+def test_the_unignored_refusal_is_still_a_permission_error(tmp_path: Path) -> None:
+    """Callers that handle ``OSError`` by errno keep treating it as EACCES."""
+    _repository(tmp_path)
+
+    with (
+        pytest.raises(CaptureUnignoredError) as caught,
+        CaptureDirectory(tmp_path).opened_for_write(_NAME),
+    ):
+        pass
+
+    assert isinstance(caught.value, PermissionError)
+    assert caught.value.errno == errno.EACCES
+    assert CaptureDirectory.IGNORE in str(caught.value)
+    assert str(tmp_path) not in str(caught.value)
 
 
 def test_a_git_entry_git_does_not_accept_is_not_a_checkout(tmp_path: Path) -> None:

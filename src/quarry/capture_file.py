@@ -7,7 +7,11 @@ import os
 import stat
 from typing import TYPE_CHECKING, Self, final
 
-from quarry.capture_directory import CaptureDirectory, CaptureSymlinkError
+from quarry.capture_directory import (
+    CaptureDirectory,
+    CaptureSymlinkError,
+    CaptureUnignoredError,
+)
 from quarry.capture_outcome import CaptureOutcome, CaptureResult
 from quarry.capture_temp import CaptureTemp
 from quarry.failure_reason import FailureReason
@@ -63,6 +67,14 @@ class CaptureFile:
         try:
             outcome = self._write(self._request.scrubbed_content())
             return CaptureResult(outcome, unlocked=self._unlocked)
+        except CaptureUnignoredError as refused:
+            # The user can fix this one, so the log names the remedy; an errno
+            # alone would read the same as a filesystem that denied the write.
+            # strerror is the constant remedy the raise built from the ignore
+            # pattern, never the project path.
+            name = self._request.capture_path().name
+            logger.warning("capture: %s; %s not written", refused.strerror, name)
+            return CaptureResult(CaptureOutcome.FAILED, CaptureUnignoredError.CAUSE)
         except Exception as exc:
             logger.error(
                 "%s: capture file write failed for %s",
