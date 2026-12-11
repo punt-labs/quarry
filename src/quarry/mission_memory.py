@@ -108,7 +108,7 @@ class MissionMemoryComposer:
     @classmethod
     def document(cls, contract: MissionContract, round_: MissionRound) -> str:
         """Render the markdown body (Appendix B of the design)."""
-        result, reflection = round_.result, round_.reflection
+        result = round_.result
         verdict = (
             f"Worker verdict (self-assessed): {result.verdict}, "
             f"confidence {result.confidence:.2f}"
@@ -116,26 +116,7 @@ class MissionMemoryComposer:
             else "Worker verdict: none — no result submitted"
         )
         sections = [cls.header(contract, round_), "", verdict]
-        if reflection:
-            sections.append(
-                f"Evaluator reflection: {reflection.recommendation} "
-                f"(converging: {str(reflection.converging).lower()}), "
-                f"authored by {reflection.author}"
-            )
-            sections.extend(("", "## Reflection signals"))
-            sections.extend(f"- {signal}" for signal in reflection.signals)
-            sections.extend(
-                (
-                    "",
-                    "## Recommendation",
-                    f"{reflection.recommendation} — {reflection.reason}",
-                )
-            )
-        else:
-            sections.append(
-                f"Evaluator reflection: none — closed {contract.status} "
-                f"at round {round_.number}"
-            )
+        sections.extend(cls._review(contract, round_))
         if result:
             if result.open_questions:
                 sections.extend(("", "## Open questions (worker)"))
@@ -144,9 +125,48 @@ class MissionMemoryComposer:
         return "\n".join(sections) + "\n"
 
     @staticmethod
+    def _review(contract: MissionContract, round_: MissionRound) -> list[str]:
+        """Render the evaluator's side of the round.
+
+        Three absences read differently. A recorded decision without the full
+        reflection means the reflection exists in another checkout, so only
+        its public recommendation is filed. No decision under a contract that
+        records them means the evaluator never reflected. A contract without
+        the authority (older ethos) cannot tell, so it keeps the closing note.
+        """
+        if (reflection := round_.reflection) is not None:
+            return [
+                (
+                    f"Evaluator reflection: {reflection.recommendation} "
+                    f"(converging: {str(reflection.converging).lower()}), "
+                    f"authored by {reflection.author}"
+                ),
+                "",
+                "## Reflection signals",
+                *(f"- {signal}" for signal in reflection.signals),
+                "",
+                "## Recommendation",
+                f"{reflection.recommendation} — {reflection.reason}",
+            ]
+        closing = f"closed {contract.status} at round {round_.number}"
+        if (decision := round_.decision) is not None:
+            return [
+                (
+                    f"Evaluator reflection: {decision.recommendation}, authored by "
+                    f"{decision.author} — submitted; the full reflection is not "
+                    "available in this checkout"
+                )
+            ]
+        if round_.decisions.recorded:
+            return [f"Evaluator reflection: never submitted — {closing}"]
+        return [f"Evaluator reflection: none — {closing}"]
+
+    @staticmethod
     def _recommendation(contract: MissionContract, round_: MissionRound) -> str:
         if round_.reflection:
             return round_.reflection.recommendation
+        if round_.decision:
+            return round_.decision.recommendation
         return contract.status
 
 

@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Self, final
 from unittest.mock import patch
 
 import pytest
+import yaml
 from typer.testing import CliRunner
 
 from quarry.__main__ import app
@@ -253,6 +254,72 @@ class TestRequests:
         assert any(
             "neither result nor reflection" in r.getMessage() for r in caplog.records
         )
+
+
+_DECISION_ID = "0123456789abcdef0123456789abcdef"
+
+
+def _adopt_inline_decisions(repo: Path, entries: list[dict[str, object]]) -> None:
+    """Rewrite the closed fixture the way current ethos stores it.
+
+    The contract carries the bounded v1 ``round_decisions`` block and the full
+    reflection prose stays local to the checkout that wrote it, so the shared
+    tree has no ``reflections.yaml``.
+    """
+    mission = repo / ".punt-labs" / "ethos" / "missions" / CLOSED_MISSION
+    (mission / "reflections.yaml").unlink()
+    contract = mission / "contract.yaml"
+    data = yaml.safe_load(contract.read_text())
+    data["round_decisions"] = {"version": 1, "entries": entries}
+    contract.write_text(yaml.safe_dump(data))
+
+
+class TestInlineRoundDecisions:
+    """A round whose full reflection is local-only is not a round never reflected."""
+
+    def test_recorded_recommendation_stands_in_for_the_absent_reflection(
+        self, repo: Path
+    ) -> None:
+        _adopt_inline_decisions(
+            repo,
+            [
+                {
+                    "id": _DECISION_ID,
+                    "round": 1,
+                    "created_at": "2026-09-09T05:50:07Z",
+                    "author": "rmh",
+                    "recommendation": "pivot",
+                }
+            ],
+        )
+        (_h1, first), _second = MissionMemorySync.requests(_scan(repo, CLOSED_MISSION))
+        assert first.summary == "m-2026-09-09-001 r1 (quarry): worker pass/pivot"
+        assert (
+            "Evaluator reflection: pivot, authored by rmh — submitted; the full "
+            "reflection is not available in this checkout"
+        ) in first.content
+        assert "Evaluator reflection: none" not in first.content
+
+    def test_round_without_a_decision_under_v1_was_never_reflected(
+        self, repo: Path
+    ) -> None:
+        _adopt_inline_decisions(
+            repo,
+            [
+                {
+                    "id": _DECISION_ID,
+                    "round": 1,
+                    "created_at": "2026-09-09T05:50:07Z",
+                    "author": "rmh",
+                    "recommendation": "pivot",
+                }
+            ],
+        )
+        _first, (_h2, second) = MissionMemorySync.requests(_scan(repo, CLOSED_MISSION))
+        assert second.summary == "m-2026-09-09-001 r2 (quarry): worker pass/closed"
+        assert (
+            "Evaluator reflection: never submitted — closed closed at round 2"
+        ) in second.content
 
 
 class TestRun:

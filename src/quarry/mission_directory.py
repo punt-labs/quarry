@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Self, final
+from typing import TYPE_CHECKING, Self, cast, final
 
 import yaml
 
+from quarry.mission_decisions import RoundDecisions
 from quarry.mission_records import MissionContract, MissionRound
 from quarry.mission_round_parts import EvaluatorReflection, WorkerResult
 from quarry.path_guard import FOLLOW_SYMLINKS
@@ -57,14 +58,17 @@ class MissionDirectory:
 
     def contract(self, default_repo: Path) -> MissionContract:
         """Parse ``contract.yaml``; *default_repo* stands in for a missing ``repo:``."""
-        data = self._read("contract.yaml")
-        if not isinstance(data, dict):
-            msg = "contract.yaml is not a mapping"
-            raise ValueError(msg)
-        return MissionContract.from_mapping(data, default_repo=default_repo)
+        return MissionContract.from_mapping(
+            self._read("contract.yaml"), default_repo=default_repo
+        )
 
     def rounds(self) -> tuple[MissionRound, ...]:
-        """Pair each round's result with its reflection, in round order."""
+        """Pair each round's result, reflection and decision, in round order.
+
+        A round with only a contract decision is still a round: its reflection
+        is held in another checkout, not missing.
+        """
+        decisions = RoundDecisions.from_contract(self._read("contract.yaml"))
         results = {
             r.round: r
             for r in map(
@@ -78,17 +82,17 @@ class MissionDirectory:
                 self._entries("reflections.yaml", "reflections"),
             )
         }
-        numbers = sorted(results.keys() | reflections.keys())
+        numbers = sorted(results.keys() | reflections.keys() | decisions.rounds())
         return tuple(
-            MissionRound(n, results.get(n), reflections.get(n)) for n in numbers
+            MissionRound(n, results.get(n), reflections.get(n), decisions)
+            for n in numbers
         )
 
     def _entries(self, name: str, key: str) -> list[Mapping[str, object]]:
         """Return the per-round list under *key*; an absent file is an empty list."""
         if not self._present(name):
             return []
-        data = self._read(name)
-        entries = data.get(key) if isinstance(data, dict) else None
+        entries = self._read(name).get(key)
         if entries is None:
             return []
         if not isinstance(entries, list):
@@ -110,5 +114,12 @@ class MissionDirectory:
         target = self._path / name
         return target.is_symlink() or target.is_file(follow_symlinks=False)
 
-    def _read(self, name: str) -> object:
-        return yaml.safe_load(self._guard.read_text(self._path / name))
+    def _read(self, name: str) -> Mapping[str, object]:
+        """Parse *name* as a YAML mapping; an empty file is an empty mapping."""
+        data: object = yaml.safe_load(self._guard.read_text(self._path / name))
+        if data is None:
+            return {}
+        if not isinstance(data, dict):
+            msg = f"{name} is not a mapping"
+            raise ValueError(msg)
+        return cast("dict[str, object]", data)

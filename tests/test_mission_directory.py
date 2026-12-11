@@ -100,11 +100,97 @@ class TestRounds:
         (_missions_dir(repo) / CLOSED_MISSION / "reflections.yaml").unlink()
         assert _closed(repo).rounds() == ()
 
+    def test_a_results_file_that_is_not_a_mapping_raises(self, repo: Path) -> None:
+        (_missions_dir(repo) / CLOSED_MISSION / "results.yaml").write_text("- 1\n")
+        with pytest.raises(ValueError, match=r"results\.yaml is not a mapping"):
+            _closed(repo).rounds()
+
+    def test_an_empty_results_file_is_no_rounds(self, repo: Path) -> None:
+        (_missions_dir(repo) / CLOSED_MISSION / "results.yaml").write_text("")
+        (_missions_dir(repo) / CLOSED_MISSION / "reflections.yaml").unlink()
+        assert _closed(repo).rounds() == ()
+
     def test_non_list_raises(self, repo: Path) -> None:
         (_missions_dir(repo) / CLOSED_MISSION / "results.yaml").write_text(
             "results: nope\n"
         )
         with pytest.raises(ValueError, match="'results' is not a list"):
+            _closed(repo).rounds()
+
+
+def _set_round_decisions(repo: Path, block: object) -> None:
+    contract = _missions_dir(repo) / CLOSED_MISSION / "contract.yaml"
+    data = yaml.safe_load(contract.read_text())
+    data["round_decisions"] = block
+    contract.write_text(yaml.safe_dump(data))
+
+
+_DECISION = {
+    "id": "0123456789abcdef0123456789abcdef",
+    "round": 1,
+    "created_at": "2026-09-09T05:50:07Z",
+    "author": "rmh",
+    "recommendation": "pivot",
+}
+
+
+class TestRoundDecisions:
+    """The inline v1 ``round_decisions`` authority in ``contract.yaml``."""
+
+    def test_legacy_contract_has_no_decision_authority(self, repo: Path) -> None:
+        rounds = _closed(repo).rounds()
+        assert not any(r.decisions.recorded for r in rounds)
+        assert all(r.decision is None for r in rounds)
+
+    def test_decision_is_joined_to_its_round(self, repo: Path) -> None:
+        (_missions_dir(repo) / CLOSED_MISSION / "reflections.yaml").unlink()
+        _set_round_decisions(repo, {"version": 1, "entries": [_DECISION]})
+        first, second = _closed(repo).rounds()
+        assert first.decision is not None
+        assert (first.decision.author, first.decision.recommendation) == (
+            "rmh",
+            "pivot",
+        )
+        assert not first.has_reflection
+        assert second.decision is None and second.decisions.recorded
+
+    def test_decision_alone_makes_a_round(self, repo: Path) -> None:
+        (_missions_dir(repo) / CLOSED_MISSION / "results.yaml").unlink()
+        (_missions_dir(repo) / CLOSED_MISSION / "reflections.yaml").unlink()
+        _set_round_decisions(repo, {"version": 1, "entries": [_DECISION]})
+        (only,) = _closed(repo).rounds()
+        assert only.number == 1 and not only.is_empty
+
+    @pytest.mark.parametrize(
+        ("block", "message"),
+        [
+            ({"version": 2, "entries": []}, "version must be 1"),
+            ({"version": True, "entries": []}, "version must be 1"),
+            ({"entries": []}, "version must be 1"),
+            ("v1", "not a mapping"),
+            (None, "not a mapping"),
+            ({"version": 1}, "'entries' is not a list"),
+            ({"version": 1, "entries": None}, "'entries' is not a list"),
+            ({"version": 1, "entries": ["pivot"]}, "entry 0 is not a mapping"),
+            (
+                {"version": 1, "entries": [{**_DECISION, "recommendation": ""}]},
+                "entry 0 has no recommendation",
+            ),
+            (
+                {"version": 1, "entries": [{**_DECISION, "round": "1"}]},
+                "round must be an integer",
+            ),
+            (
+                {"version": 1, "entries": [_DECISION, _DECISION]},
+                "round 1 is decided twice",
+            ),
+        ],
+    )
+    def test_unreadable_authority_raises(
+        self, repo: Path, block: object, message: str
+    ) -> None:
+        _set_round_decisions(repo, block)
+        with pytest.raises(ValueError, match=message):
             _closed(repo).rounds()
 
 
