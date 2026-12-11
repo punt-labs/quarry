@@ -10,10 +10,11 @@ from typing import TYPE_CHECKING, ClassVar, Self
 if TYPE_CHECKING:
     import subprocess
 
-# A quoted absolute path is hidden up to its closing quote.  A bare one may
+# A quoted absolute path is hidden through the last matching quote on the line,
+# since a directory name may hold the quote itself (O'Brien).  A bare one may
 # hold spaces and git marks no end, so everything after it on the line goes;
 # the line is short and over-hiding costs less than leaking a directory name.
-_ABSOLUTE = re.compile(r"""(?P<quote>['"])/.*?(?P=quote)|(?<![^\s(])/.*""")
+_ABSOLUTE = re.compile(r"""(?P<quote>['"])/.*(?P=quote)|(?<![^\s(])/.*""")
 
 
 class CaptureUnignoredError(PermissionError):

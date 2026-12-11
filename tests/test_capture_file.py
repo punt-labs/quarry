@@ -180,6 +180,7 @@ def test_gits_failure_names_its_first_line_without_absolute_paths() -> None:
         "fatal: cannot open '/home/a b/my repo/.git/index'",
         'fatal: cannot open "/home/a b/my repo/.git/index"',
         "fatal: cannot open /home/a b/my repo/.git/index",
+        "fatal: cannot open '/home/O'Brien/my repo/.git/index'",
         "fatal: unsafe repository ('/home/a b/my repo' is owned by someone else)",
         "fatal: not a git repository: /home/a b/my repo/.git",
     ],
@@ -195,7 +196,7 @@ def test_gits_failure_hides_every_part_of_an_absolute_path_with_spaces(
 
     message = str(failed.strerror)
     assert "<path>" in message
-    for leaked in ("/home", "a b", "my repo", "repo/.git", "/.git/index"):
+    for leaked in ("/home", "a b", "Brien", "my repo", "repo/.git", "/.git/index"):
         assert leaked not in message
 
 

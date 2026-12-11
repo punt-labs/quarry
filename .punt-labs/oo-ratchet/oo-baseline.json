@@ -611,21 +611,27 @@
     "future_annotations": 1.0
   },
   "src/quarry/capture_directory.py": {
+    "method_ratio": 1.0,
     "encapsulation_ratio": 1.0,
     "avg_params": 2.18,
     "max_complexity": 4.0,
     "avg_complexity": 2.09,
     "module_size": 115.0,
+    "classes_per_module": 1.0,
+    "class_to_func_ratio": 1.0,
     "init_violations": 0.0,
     "public_attr_violations": 0.0,
     "future_annotations": 1.0
   },
   "src/quarry/capture_file.py": {
+    "method_ratio": 1.0,
     "encapsulation_ratio": 1.0,
     "avg_params": 1.0,
     "max_complexity": 3.0,
     "avg_complexity": 2.0,
     "module_size": 89.0,
+    "classes_per_module": 1.0,
+    "class_to_func_ratio": 1.0,
     "init_violations": 0.0,
     "public_attr_violations": 0.0,
     "future_annotations": 1.0
@@ -657,11 +663,14 @@
     "future_annotations": 1.0
   },
   "src/quarry/capture_outcome.py": {
+    "method_ratio": 1.0,
     "encapsulation_ratio": 1.0,
     "avg_params": 0.0,
     "max_complexity": 0.0,
     "avg_complexity": 0.0,
     "module_size": 15.0,
+    "classes_per_module": 0.0,
+    "class_to_func_ratio": 1.0,
     "init_violations": 0.0,
     "public_attr_violations": 0.0,
     "future_annotations": 1.0
@@ -768,11 +777,14 @@
     "future_annotations": 1.0
   },
   "src/quarry/checkout_ignore.py": {
+    "method_ratio": 1.0,
     "encapsulation_ratio": 1.0,
     "avg_params": 2.64,
     "max_complexity": 6.0,
     "avg_complexity": 3.36,
     "module_size": 168.0,
+    "classes_per_module": 1.0,
+    "class_to_func_ratio": 1.0,
     "init_violations": 0.0,
     "public_attr_violations": 0.0,
     "future_annotations": 1.0
