@@ -148,7 +148,7 @@ class MissionMemoryComposer:
                 "## Recommendation",
                 f"{reflection.recommendation} — {reflection.reason}",
             ]
-        closing = f"closed {contract.status} at round {round_.number}"
+        closing = f"mission {contract.status} at round {round_.number}"
         if (decision := round_.decision) is not None:
             return [
                 (

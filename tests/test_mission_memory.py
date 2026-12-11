@@ -188,7 +188,7 @@ class TestComposer:
         contract = Rounds.contract(status="closed", current_round=2)
         round_ = MissionRound(2, Rounds.result(2), None)
         doc = MissionMemoryComposer.document(contract, round_)
-        assert "Evaluator reflection: none — closed closed at round 2" in doc
+        assert "Evaluator reflection: none — mission closed at round 2" in doc
         assert "## Reflection signals" not in doc
         assert "## Recommendation" not in doc
         assert MissionMemoryComposer.summary(contract, round_) == (
@@ -318,7 +318,7 @@ class TestInlineRoundDecisions:
         _first, (_h2, second) = MissionMemorySync.requests(_scan(repo, CLOSED_MISSION))
         assert second.summary == "m-2026-09-09-001 r2 (quarry): worker pass/closed"
         assert (
-            "Evaluator reflection: never submitted — closed closed at round 2"
+            "Evaluator reflection: never submitted — mission closed at round 2"
         ) in second.content
 
 
