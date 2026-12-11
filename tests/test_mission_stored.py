@@ -23,6 +23,23 @@ class TestStoredRound:
         assert stored.holds(_HEADER)
         assert not stored.holds("# Mission m-2 — round 1")
 
+    def test_a_body_edit_that_changes_only_whitespace_still_holds(self) -> None:
+        reflowed = f"{_HEADER}\n{_DECIDED_LINE}\n\n\n    Worker   verdict:\n\n pass\n"
+        assert StoredRound(reflowed, complete=True).holds(_HEADER)
+
+    def test_the_header_is_compared_exactly_not_whitespace_collapsed(self) -> None:
+        stored = StoredRound(_PAGE, complete=True)
+        assert not stored.holds("# Mission  m-1 — round 1")
+        assert not stored.holds(
+            "# Mission m-1 — round 1 "
+        )  # trailing space is not stripped from the candidate
+
+    def test_the_candidate_header_is_not_rescrubbed_client_side(self) -> None:
+        """The stored header is the daemon's scrubbed text; the candidate is raw."""
+        scrubbed = f"# Mission m-1 — round 1 (repo [REDACTED])\n{_DECIDED_LINE}\n"
+        raw = "# Mission m-1 — round 1 (repo box.internal.example)"
+        assert not StoredRound(scrubbed, complete=True).holds(raw)
+
     def test_an_empty_document_has_an_empty_header(self) -> None:
         assert StoredRound("", complete=True).header == ""
 

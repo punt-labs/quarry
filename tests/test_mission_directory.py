@@ -212,6 +212,34 @@ class TestRoundDecisions:
         with pytest.raises(ValueError, match="round 3 is past current_round 2"):
             _closed(repo).record(repo)
 
+    def test_a_round_whose_only_entry_is_a_refused_reflection_stays_a_round(
+        self, repo: Path
+    ) -> None:
+        results = _missions_dir(repo) / CLOSED_MISSION / "results.yaml"
+        data = yaml.safe_load(results.read_text())
+        data["results"] = data["results"][:1]
+        results.write_text(yaml.safe_dump(data))
+        path = _missions_dir(repo) / CLOSED_MISSION / "reflections.yaml"
+        refl = yaml.safe_load(path.read_text())
+        refl["reflections"].append({**refl["reflections"][0], "round": 2})
+        path.write_text(yaml.safe_dump(refl))
+        _set_round_decisions(repo, {"version": 1, "entries": [_DECISION]})
+        first, second = _closed(repo).record(repo).rounds
+        assert (first.number, second.number) == (1, 2)
+        assert second.reflection is None
+        assert second.reflection_rejected
+
+    def test_a_refused_reflection_past_the_current_round_makes_no_round(
+        self, repo: Path
+    ) -> None:
+        path = _missions_dir(repo) / CLOSED_MISSION / "reflections.yaml"
+        data = yaml.safe_load(path.read_text())
+        data["reflections"].append({**data["reflections"][0], "round": 9})
+        path.write_text(yaml.safe_dump(data))
+        _set_round_decisions(repo, {"version": 1, "entries": [_DECISION]})
+        numbers = [r.number for r in _closed(repo).record(repo).rounds]
+        assert numbers == [1, 2]
+
     @pytest.mark.parametrize(
         ("block", "message"),
         [

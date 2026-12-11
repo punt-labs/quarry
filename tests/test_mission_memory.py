@@ -739,6 +739,20 @@ class TestUpgradeOnlyRefile:
         collections = sorted(q["collection"] for q in daemon.listed)
         assert collections == sorted({r.collection for r in requests})
         assert all("page" in q for q in daemon.shown)
+        assert len(daemon.shown) == len(requests)  # one page-1 read per filed round
+        assert {q["page"] for q in daemon.shown} == {"1"}
+
+    def test_a_missing_later_page_never_aborts_the_lookup(self, repo: Path) -> None:
+        """Only page 1 is read, so a lost later page is incomplete, not an error."""
+        full = _first_closed_request(repo)
+        key = (full.collection, full.name)
+        daemon = FakeDaemon({key: full.content}, dropped={key: {2}})
+        outcome = MissionMemorySync(daemon.client(), SyncOptions(force=True)).run(
+            _scan(repo, CLOSED_MISSION)
+        )
+        assert outcome.errors == ()
+        assert full.name in outcome.filed
+        assert {q["page"] for q in daemon.shown} == {"1"}
 
 
 class TestUnencodableText:
