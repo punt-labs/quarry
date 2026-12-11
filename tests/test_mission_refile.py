@@ -147,6 +147,16 @@ class TestPreviousReleaseFilings:
         assert verdict.disposition is _REFUSE
 
 
+class TestNeverDropsAStoredResult:
+    def test_a_review_without_a_result_does_not_replace_a_bare_worker_report(
+        self,
+    ) -> None:
+        stored = FiledState.read(f"{_HEADER}\n\nWorker verdict (self-assessed): pass\n")
+        assert stored is not None
+        resultless = _state("full", "reflection", result=False)
+        assert _verdict(resultless, stored).disposition is _KEEP
+
+
 class TestPartlyIndexed:
     def test_an_equal_or_fuller_state_repairs(self) -> None:
         assert _verdict(_FULL, _FULL, complete=False).disposition is _WRITE
@@ -160,6 +170,15 @@ class TestPartlyIndexed:
         verdict = _verdict(composed, _FULL, complete=False)
         assert verdict.disposition is _REFUSE
         assert "partly indexed" in verdict.reason
+
+    def test_a_different_review_of_the_same_kind_does_not_overwrite(self) -> None:
+        other = _state("full", "reflection", who="b")
+        verdict = _verdict(other, _LOCAL, complete=False)
+        assert verdict.disposition is _REFUSE
+        assert "--force" in verdict.reason
+
+    def test_the_same_review_still_repairs(self) -> None:
+        assert _verdict(_LOCAL, _LOCAL, complete=False).disposition is _WRITE
 
     def test_a_contract_conflict_stays_a_conflict(self) -> None:
         other = _state("full", "contract", who="b")

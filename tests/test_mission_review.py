@@ -152,5 +152,13 @@ class TestPreviousReleaseLine:
         assert without is not None
         assert (with_result.has_result, without.has_result) == (True, False)
 
-    def test_a_body_with_neither_line_has_no_state(self) -> None:
-        assert FiledState.read(self._body("Evaluator reflection: none")) is None
+    def test_a_body_with_neither_line_and_no_result_has_no_state(self) -> None:
+        body = self._body("Evaluator reflection: none", result=False)
+        assert FiledState.read(body) is None
+
+    def test_a_body_with_a_result_and_no_review_line_still_holds_the_result(
+        self,
+    ) -> None:
+        state = FiledState.read(self._body("Evaluator reflection: none"))
+        assert state is not None
+        assert (state.has_result, state.review, state.source) == (True, "none", "none")

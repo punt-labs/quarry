@@ -134,12 +134,15 @@ class FiledState:
         That line named the review and its decision but not whether a worker
         result was filed, so the result comes from the verdict line. It had no
         contract source, so its review reads as a local reflection, and the
-        digest is unknown.
+        digest is unknown. A body with a worker report and no review line holds
+        that result and no review, so a write can never drop the report.
         """
         lines = [line.strip() for line in first_page.lstrip().splitlines()]
-        if (review := cls._legacy_review(lines)) is None:
-            return None
-        return cls(cls._holds_result(lines), review, _LEGACY_SOURCES[review], "")
+        has_result = cls._holds_result(lines)
+        if (review := cls._legacy_review(lines)) is not None:
+            return cls(has_result, review, _LEGACY_SOURCES[review], "")
+        # No review line at all: only a stored worker report is worth keeping.
+        return cls(has_result, "none", "none", "") if has_result else None
 
     @staticmethod
     def _legacy_review(

@@ -47,6 +47,10 @@ _PARTLY_INDEXED = (
     "stored filing is partly indexed and this checkout cannot repair it "
     "without losing content; rerun with --force"
 )
+_PARTLY_INDEXED_OTHER = (
+    "stored filing is partly indexed and records a different review than this "
+    "checkout's; rerun with --force"
+)
 _LOST_FIRST_PAGE = (
     "first page not indexed yet; owner cannot be verified; rerun later or use --force"
 )
@@ -135,6 +139,8 @@ class Verdict:
             return authority
         if authority is not None or composed.rank < stored.rank:
             return cls(Disposition.REFUSE, _PARTLY_INDEXED)
+        if stored.digest and composed.digest != stored.digest:
+            return cls(Disposition.REFUSE, _PARTLY_INDEXED_OTHER)
         return cls(Disposition.WRITE)
 
     @classmethod
