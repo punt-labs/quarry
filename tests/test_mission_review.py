@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import time
+
 import pytest
 
 from quarry.mission_decisions import RoundDecision, RoundDecisions
@@ -97,6 +99,18 @@ class TestRedaction:
     def test_a_line_redacted_from_another_state_is_not(self) -> None:
         redacted = _FULL.line().replace("review=full", "[REDACTED:hostname]=none")
         assert not _FULL.redacts_to(redacted)
+
+    def test_a_line_with_many_placeholders_is_compared_in_bounded_time(self) -> None:
+        hostile = "e".join(["[REDACTED:hostname]"] * 60) + "e"
+        started = time.perf_counter()
+        assert not _FULL.redacts_to(hostile)
+        assert time.perf_counter() - started < 0.05
+
+    def test_a_redaction_replaces_a_whole_key_or_value_only(self) -> None:
+        line = _FULL.line().replace("source=contract", "source=[REDACTED:hostname]")
+        assert _FULL.redacts_to(line)
+        partial = _FULL.line().replace("contract", "con[REDACTED:hostname]")
+        assert not _FULL.redacts_to(partial)
 
     def test_a_line_with_no_placeholder_is_not_a_redaction(self) -> None:
         assert not _FULL.redacts_to(_FULL.line())

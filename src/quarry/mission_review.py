@@ -256,11 +256,25 @@ class FiledState:
         The daemon scrubs a body on the way in, so a hostname equal to a word
         of the state line (``review``, say) leaves the placeholder in its
         place. The stored line then no longer parses, yet it is this state's.
+        The lines are compared token by token, never through a pattern built
+        from the stored text: the same tokens in the same order, each equal or
+        a whole key or value replaced by the placeholder, and at least one was.
         """
-        parts = line.split(_REDACTED)
-        if len(parts) < 2:
+        stored, expected = line.split(), self.line().split()
+        if len(stored) != len(expected) or _REDACTED not in line:
             return False
-        return re.fullmatch(".+".join(map(re.escape, parts)), self.line()) is not None
+        return all(map(FiledState._token_fits, stored, expected))
+
+    @staticmethod
+    def _token_fits(stored: str, expected: str) -> bool:
+        """Return whether *stored* is *expected* with whole words redacted."""
+        if stored == expected:
+            return True
+        key, eq, value = stored.partition("=")
+        want_key, _, want_value = expected.partition("=")
+        if not eq:
+            return stored == _REDACTED
+        return key in {want_key, _REDACTED} and value in {want_value, _REDACTED}
 
     def same_decision(self, other: Self) -> bool:
         """Return whether both record one decision: same digest, no differing id."""
