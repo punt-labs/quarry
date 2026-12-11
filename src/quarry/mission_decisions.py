@@ -38,6 +38,7 @@ class RoundDecision:
     author: str
     recommendation: str
     decision_id: str = ""  # ethos's id; two decisions alike but for it differ
+    created_at: str = ""  # the instant ethos pairs a reflection to this decision by
 
 
 @final
@@ -118,8 +119,9 @@ class RoundDecisions:
         """Return whether a local reflection may stand for its round.
 
         Under the block the decision is the authority: a local reflection that
-        does not match its round's decision on author and recommendation, or
-        has no decision at all, was never accepted and is ignored. A contract
+        does not match its round's decision on author, recommendation and
+        creation time (ethos pairs them by all three, and by a non-empty time),
+        or has no decision at all, was never accepted and is ignored. A contract
         without the block has no authority to check against.
         """
         if not self._recorded:
@@ -129,6 +131,8 @@ class RoundDecisions:
             decision is not None
             and decision.author == reflection.author.strip()
             and decision.recommendation == reflection.recommendation.strip()
+            and bool(reflection.created_at)
+            and decision.created_at == reflection.created_at
         )
 
     @classmethod
@@ -225,6 +229,7 @@ class RoundDecisions:
             author=RoundDecisions._text(index, fields, "author"),
             recommendation=RoundDecisions._text(index, fields, "recommendation"),
             decision_id=str(fields.get("id") or "").strip(),
+            created_at=str(fields.get("created_at") or "").strip(),
         )
 
     @staticmethod

@@ -37,7 +37,11 @@ class TestFromContract:
         )
         assert decisions.rounds() == {1, 2}
         assert decisions.for_round(2) == RoundDecision(
-            2, "rmh", "continue", "0123456789abcdef0123456789abcdef"
+            2,
+            "rmh",
+            "continue",
+            "0123456789abcdef0123456789abcdef",
+            "2026-09-09T05:50:07Z",
         )
 
     def test_private_fields_beyond_the_decision_are_not_kept(self) -> None:
@@ -111,14 +115,33 @@ def test_duplicate_round_is_rejected_at_construction() -> None:
         RoundDecisions((decision, decision), recorded=True)
 
 
-def _reflection(author: str, recommendation: str) -> EvaluatorReflection:
+_AT = "2026-09-09T05:50:07Z"
+
+
+def _reflection(
+    author: str, recommendation: str, created_at: str = _AT
+) -> EvaluatorReflection:
     return EvaluatorReflection.from_mapping(
-        {"round": 1, "author": author, "recommendation": recommendation}
+        {
+            "round": 1,
+            "author": author,
+            "recommendation": recommendation,
+            "created_at": created_at,
+        }
     )
 
 
 class TestAdmits:
-    _DECIDED = RoundDecisions((RoundDecision(1, "rmh", "pivot"),), recorded=True)
+    _DECIDED = RoundDecisions(
+        (RoundDecision(1, "rmh", "pivot", created_at=_AT),), recorded=True
+    )
+
+    def test_an_older_reflection_for_a_newer_decision_is_refused(self) -> None:
+        older = _reflection("rmh", "pivot", "2026-09-08T00:00:00Z")
+        assert not self._DECIDED.admits(older)
+
+    def test_a_reflection_without_a_timestamp_is_refused(self) -> None:
+        assert not self._DECIDED.admits(_reflection("rmh", "pivot", ""))
 
     def test_a_matching_reflection_is_admitted(self) -> None:
         assert self._DECIDED.admits(_reflection("rmh", "pivot"))

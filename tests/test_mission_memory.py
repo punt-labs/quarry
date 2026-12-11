@@ -444,6 +444,17 @@ class TestInlineRoundDecisions:
         data["round_decisions"] = {"version": 1, "entries": [decision]}
         contract.write_text(yaml.safe_dump(data))
 
+    def test_an_older_reflection_is_not_filed_as_a_newer_decisions_review(
+        self, repo: Path
+    ) -> None:
+        """Same round, author and recommendation, but ethos pairs by timestamp."""
+        self.decide_with_local_reflection(
+            repo, {**_PIVOT_BY_RMH, "created_at": "2026-09-10T00:00:00Z"}
+        )
+        (_h1, first), _second = MissionMemorySync.requests(_scan(repo, CLOSED_MISSION))
+        assert "## Reflection signals" not in first.content
+        assert FiledState.required(first.content).review == "decision"
+
     def test_a_decision_overrides_a_conflicting_local_reflection(
         self, repo: Path
     ) -> None:

@@ -102,6 +102,7 @@ class EvaluatorReflection:
     signals: tuple[str, ...]
     recommendation: str
     reason: str
+    created_at: str = ""
 
     @classmethod
     def from_mapping(cls, mapping: Mapping[str, object]) -> Self:
@@ -113,4 +114,5 @@ class EvaluatorReflection:
             signals=RoundEntry.strings(mapping, "signals"),
             recommendation=RoundEntry.text(mapping, "recommendation"),
             reason=RoundEntry.text(mapping, "reason").strip(),
+            created_at=str(mapping.get("created_at") or "").strip(),
         )
