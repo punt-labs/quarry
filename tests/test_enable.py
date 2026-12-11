@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import os
+import subprocess
 from pathlib import Path
 from unittest.mock import patch
 
@@ -714,7 +715,10 @@ class TestDisableCoveredChildKeepsCaptureOptOuts:
         parent.mkdir()
         child = parent / "app"
         child.mkdir()
-        _own_checkout(child)
+        # A real repository: a bare .git/HEAD is one git will not open, so an
+        # enclosing checkout (a temp folder inside the source tree) would answer
+        # for it, and enablement refuses a checkout whose rules are unknown.
+        subprocess.run(["git", "init", "-q"], cwd=child, check=True)
         ProjectConfig().write(child)
         client = FakeRegistryClient([("project", parent)])
         with patch(_NO_ETHOS, return_value=tmp_path / "no-ethos"):
