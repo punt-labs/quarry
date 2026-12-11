@@ -124,19 +124,31 @@ class RoundDecisions:
         )
 
     def _check_history(self, current_round: int) -> None:
-        for number in range(1, current_round):
-            if number not in self._by_round:
-                msg = (
-                    f"contract.yaml: {_KEY} has no decision for crossed round {number}"
-                )
-                raise ValueError(msg)
+        """Raise unless the decisions are exactly rounds 1 .. *current_round*.
+
+        Ethos numbers rounds from 1, so a round or a ``current_round`` below 1
+        is not a history at all; read as one, a round 0 would be filed as a
+        memory of a round that never ran.
+        """
+        if current_round < 1:
+            msg = f"contract.yaml: current_round {current_round} is below 1"
+            raise ValueError(msg)
         for number in self._by_round:
+            if number < 1:
+                msg = f"contract.yaml: {_KEY} round {number} is below 1"
+                raise ValueError(msg)
             if number > current_round:
                 msg = (
                     f"contract.yaml: {_KEY} round {number} is past "
                     f"current_round {current_round}"
                 )
                 raise ValueError(msg)
+        if missing := set(range(1, current_round)) - self._by_round.keys():
+            msg = (
+                f"contract.yaml: {_KEY} has no decision for crossed round "
+                f"{min(missing)}"
+            )
+            raise ValueError(msg)
 
     @staticmethod
     def _entries(block: object) -> list[object]:

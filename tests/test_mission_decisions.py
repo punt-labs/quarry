@@ -53,6 +53,24 @@ class TestFromContract:
         )
         assert decisions.for_round(2) is None
 
+    @pytest.mark.parametrize("number", [0, -1])
+    def test_a_round_below_one_is_malformed(self, number: int) -> None:
+        """Ethos numbers rounds from 1; a zero or negative round is corruption."""
+        entry = {**_FIRST, "round": number}
+        with pytest.raises(ValueError, match=f"round {number} is below 1"):
+            RoundDecisions.from_contract(
+                {"round_decisions": {"version": 1, "entries": [entry]}},
+                current_round=1,
+            )
+
+    @pytest.mark.parametrize("current", [0, -3])
+    def test_a_current_round_below_one_is_malformed(self, current: int) -> None:
+        with pytest.raises(ValueError, match=f"current_round {current} is below 1"):
+            RoundDecisions.from_contract(
+                {"round_decisions": {"version": 1, "entries": []}},
+                current_round=current,
+            )
+
 
 def test_duplicate_round_is_rejected_at_construction() -> None:
     decision = RoundDecision(1, "rmh", "pivot")
