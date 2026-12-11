@@ -22,7 +22,7 @@ from quarry.api import RememberRequest
 from quarry.client import QuarryError
 from quarry.memory_types import MemoryType
 from quarry.mission_filed import FiledRounds
-from quarry.mission_review import FiledState
+from quarry.mission_review import CorruptFiledStateError, FiledState
 from quarry.mission_store import MissionStore
 from quarry.mission_sync_types import MissionSyncOutcome, SyncOptions, SyncTally
 
@@ -133,7 +133,7 @@ class MissionMemoryComposer:
                 sections.extend(("", "## Open questions (worker)"))
                 sections.extend(f"- {q}" for q in result.open_questions)
             sections.extend(("", "## Worker report", result.prose))
-        return "\n".join(sections) + "\n"
+        return FiledState.shield("\n".join(sections) + "\n")
 
     @staticmethod
     def _review(contract: MissionContract, round_: MissionRound) -> list[str]:
@@ -255,8 +255,11 @@ class MissionMemorySync:
                 self._sync_round(header, request, filed, tally)
             except QuarryError as exc:
                 tally.record_error(f"{request.name}: {self._describe(exc)}")
-            except ValueError as exc:
-                tally.record_error(f"{request.name}: {exc}")
+            except CorruptFiledStateError as exc:
+                tally.record_error(
+                    f"{request.name}: stored filing is unreadable ({exc}); "
+                    "rerun with --force to rewrite it"
+                )
         return tally.outcome(dry_run=self._options.dry_run)
 
     def _sync_round(

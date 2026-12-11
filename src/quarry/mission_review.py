@@ -27,6 +27,11 @@ if TYPE_CHECKING:
 type ReviewKind = Literal["none", "decision", "full"]
 type ReviewSource = Literal["none", "contract", "reflection"]
 
+
+class CorruptFiledStateError(ValueError):
+    """A stored filing carries a state line that is misplaced or unreadable."""
+
+
 _PREFIX = "Filed state:"
 _LINE = re.compile(
     rf"{_PREFIX} v1 result=(?P<result>yes|no) "
@@ -91,23 +96,42 @@ class FiledState:
     ) -> Self | None:  # None: filed before bodies carried the line
         """Return the state on the line under the header of *first_page*.
 
-        Only that one line counts, so text further down never passes for it.
-        A line that claims to be the state and does not parse is corruption,
-        not an old filing, and raises.
+        Only the line directly under the header counts. A line that claims to
+        be the state anywhere else, or that does not parse, is corruption, not
+        an old filing, and raises: reading it as old would let a thinner body
+        overwrite a fuller one.
         """
-        lines = first_page.lstrip().splitlines()
-        if len(lines) <= _STATE_LINE or not lines[_STATE_LINE].startswith(_PREFIX):
+        if (line := cls._claimed_line(first_page)) is None:
             return None
-        line = lines[_STATE_LINE].strip()
         if (match := _LINE.fullmatch(line)) is None:
             msg = f"unreadable filed state line: {line!r}"
-            raise ValueError(msg)
+            raise CorruptFiledStateError(msg)
         return cls(
             match["result"] == "yes",
             _REVIEWS[match["review"]],
             _SOURCES[match["source"]],
             match["digest"],
         )
+
+    @staticmethod
+    def _claimed_line(
+        page: str,
+    ) -> str | None:  # None: no line claims to be the state
+        """Return the stripped state line, raising if one is misplaced."""
+        lines = [line.strip() for line in page.lstrip().splitlines()]
+        claims = FiledState._claims(lines)
+        if claims not in ([], [_STATE_LINE]):
+            msg = (
+                "filed state line is not directly under the header: "
+                f"{lines[claims[0]]!r}"
+            )
+            raise CorruptFiledStateError(msg)
+        return lines[_STATE_LINE] if claims else None
+
+    @staticmethod
+    def _claims(lines: list[str]) -> list[int]:
+        """Return the indexes of the lines that open with the marker."""
+        return [i for i, line in enumerate(lines) if line.startswith(_PREFIX)]
 
     @classmethod
     def required(cls, body: str) -> Self:
@@ -116,6 +140,20 @@ class FiledState:
             msg = "composed round memory has no 'Filed state:' line"
             raise ValueError(msg)
         return state
+
+    @staticmethod
+    def shield(body: str) -> str:
+        """Return *body* with no free-text line that could pass for the state.
+
+        Review prose is free text; a line of it that opens with the marker
+        would make the composed body read back as corrupt. A backslash in
+        front keeps the text and takes the marker out of line-start position.
+        """
+        lines = body.splitlines(keepends=True)
+        for i in range(_STATE_LINE + 1, len(lines)):
+            if lines[i].strip().startswith(_PREFIX):
+                lines[i] = "\\" + lines[i].lstrip()
+        return "".join(lines)
 
     def line(self) -> str:
         """Return the line :meth:`read` reads back."""

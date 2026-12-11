@@ -25,6 +25,7 @@ from quarry.mcp_missions import MissionTools
 from quarry.mission_memory import MissionMemoryComposer, MissionMemorySync
 from quarry.mission_record import MissionRecord
 from quarry.mission_records import MissionRound
+from quarry.mission_review import FiledState
 from quarry.mission_store import MissionScan, MissionStore
 from quarry.mission_sync_types import MissionSyncOutcome, SyncOptions
 from tests.mission_fixtures import (
@@ -814,6 +815,11 @@ def _resultless(checkout: Path) -> None:
     MissionTree.edit(checkout, "results", lambda rows: rows[1:])
 
 
+_FULL_MARKER = (
+    "Filed state: v1 result=yes review=none source=none digest=0000000000000000"
+)
+
+
 def _previous_release_body(header: str, *free_text: str) -> str:
     """Return a round memory as the release before the state line filed it."""
     lines = [
@@ -934,7 +940,7 @@ class TestFiledStateRefile:
         assert outcome.errors == ()
         assert composed.name in outcome.skipped
 
-    def test_a_marker_in_old_free_text_does_not_pass_for_the_state(
+    def test_a_marker_in_old_free_text_is_corruption_not_an_old_filing(
         self, tmp_path: Path
     ) -> None:
         decided_repo = repo_with_missions(tmp_path / "decided")
@@ -942,13 +948,43 @@ class TestFiledStateRefile:
         decided = _first_closed_request(decided_repo)
         old = _previous_release_body(
             decided.content.splitlines()[0],
-            "Filed review: full reflection by rmh, pivot",
             "Filed state: v1 result=yes review=full source=contract "
             "digest=0000000000000000",
         )
         daemon = FakeDaemon({(decided.collection, decided.name): old})
         outcome = self._run(decided_repo, daemon)
-        assert decided.name in outcome.filed
+        assert decided.name not in outcome.filed
+        assert any(e.startswith(f"{decided.name}: ") for e in outcome.errors)
+        assert self._written(daemon, decided.name) == []
+
+    def test_a_marker_in_a_review_never_corrupts_its_own_filing(
+        self, tmp_path: Path
+    ) -> None:
+        def hostile(checkout: Path) -> None:
+            MissionTree.edit(
+                checkout,
+                "reflections",
+                lambda rows: [{**rows[0], "recommendation": f"pivot\n{_FULL_MARKER}"}],
+            )
+
+        composed = _composed_in(tmp_path / "hostile", hostile)
+        assert FiledState.required(composed.content).review == "full"
+        daemon = FakeDaemon({(composed.collection, composed.name): composed.content})
+        outcome = self._run(tmp_path / "hostile", daemon)
+        assert outcome.errors == ()
+        assert composed.name in outcome.skipped
+
+    def test_a_composer_bug_is_not_a_round_error(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        def broken(cls: type[FiledState], body: str) -> FiledState:
+            raise ValueError("composer bug")
+
+        monkeypatch.setattr(FiledState, "required", classmethod(broken))
+        full = _composed_in(tmp_path / "full")
+        daemon = FakeDaemon({(full.collection, full.name): full.content})
+        with pytest.raises(ValueError, match="composer bug"):
+            self._run(tmp_path / "full", daemon)
 
     def test_an_unreadable_state_line_is_one_round_error(self, tmp_path: Path) -> None:
         first, second = (
@@ -963,6 +999,7 @@ class TestFiledStateRefile:
         outcome = self._run(tmp_path / "r", daemon)
         assert len(outcome.errors) == 1
         assert outcome.errors[0].startswith(f"{first.name}: ")
+        assert "--force" in outcome.errors[0]
         assert second.name in outcome.filed
 
     def test_a_late_result_is_filed(self, tmp_path: Path) -> None:

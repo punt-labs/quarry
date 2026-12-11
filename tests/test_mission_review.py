@@ -6,7 +6,7 @@ import pytest
 
 from quarry.mission_decisions import RoundDecision, RoundDecisions
 from quarry.mission_records import MissionRound
-from quarry.mission_review import FiledState
+from quarry.mission_review import CorruptFiledStateError, FiledState
 from tests.mission_fixtures import Rounds
 
 _HEADER = "# Mission m-1 — round 1"
@@ -42,9 +42,23 @@ class TestLine:
     def test_a_body_without_the_line_has_no_state(self) -> None:
         assert FiledState.read(f"{_HEADER}\n\nWorker verdict: pass\n") is None
 
-    def test_only_the_line_under_the_header_counts(self) -> None:
+    def test_a_line_indented_under_the_header_still_reads(self) -> None:
+        body = f"{_HEADER}\n   {_FULL.line()}  \n\nprose\n"
+        assert FiledState.read(body) == _FULL
+
+    def test_a_line_moved_off_line_two_is_corruption(self) -> None:
         body = f"{_HEADER}\n\nprose\n{_FULL.line()}\n"
-        assert FiledState.read(body) is None
+        with pytest.raises(
+            CorruptFiledStateError, match="not directly under the header"
+        ):
+            FiledState.read(body)
+
+    def test_a_second_line_below_the_real_one_is_corruption(self) -> None:
+        body = f"{_HEADER}\n{_FULL.line()}\n\n  {_NONE.line()}\n"
+        with pytest.raises(
+            CorruptFiledStateError, match="not directly under the header"
+        ):
+            FiledState.read(body)
 
     @pytest.mark.parametrize(
         "line",
@@ -58,7 +72,7 @@ class TestLine:
         ],
     )
     def test_an_unreadable_state_line_raises(self, line: str) -> None:
-        with pytest.raises(ValueError, match="unreadable filed state line"):
+        with pytest.raises(CorruptFiledStateError, match="unreadable filed state line"):
             FiledState.read(f"{_HEADER}\n{line}\n")
 
     def test_a_composed_body_must_carry_the_line(self) -> None:

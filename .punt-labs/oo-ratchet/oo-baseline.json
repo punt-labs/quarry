@@ -5335,7 +5335,7 @@
     "avg_params": 1.94,
     "max_complexity": 6.0,
     "avg_complexity": 2.81,
-    "module_size": 202.0,
+    "module_size": 205.0,
     "init_violations": 0.0,
     "public_attr_violations": 0.0,
     "future_annotations": 1.0
@@ -5362,10 +5362,10 @@
   },
   "src/quarry/mission_review.py": {
     "encapsulation_ratio": 1.0,
-    "avg_params": 0.9,
+    "avg_params": 0.92,
     "max_complexity": 4.0,
-    "avg_complexity": 2.8,
-    "module_size": 111.0,
+    "avg_complexity": 2.85,
+    "module_size": 133.0,
     "init_violations": 0.0,
     "public_attr_violations": 0.0,
     "future_annotations": 1.0
