@@ -5,8 +5,9 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from quarry.api import ShowRequest
+from quarry.mission_composer import MissionMemoryComposer
 from quarry.mission_filed import FiledRounds
-from quarry.mission_memory import MissionMemoryComposer, MissionMemorySync
+from quarry.mission_memory import MissionMemorySync
 from quarry.mission_refile import Disposition
 from quarry.mission_review import FiledState
 from quarry.mission_store import MissionStore
@@ -58,7 +59,7 @@ class TestIdentityCheckRoundTrip:
             stored = FiledRounds(client).lookup(request.name, request.collection)
             assert stored is not None
             assert stored.state == FiledState.of(round_)
-            assert stored.verdict(FiledState.of(round_)).disposition is Disposition.KEEP
+            assert stored.verdict(request.content).disposition is Disposition.KEEP
 
     def test_a_different_round_under_the_same_name_never_replaces_the_first(
         self, tmp_path: Path

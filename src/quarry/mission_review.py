@@ -28,10 +28,6 @@ type ReviewKind = Literal["none", "decision", "full"]
 type ReviewSource = Literal["none", "contract", "reflection"]
 
 
-class CorruptFiledStateError(ValueError):
-    """A stored filing carries a state line that is misplaced or unreadable."""
-
-
 _PREFIX = "Filed state:"
 _LINE = re.compile(
     rf"{_PREFIX} v1 result=(?P<result>yes|no) "
@@ -80,6 +76,9 @@ class FiledState:
     carrying either.
     """
 
+    class CorruptError(ValueError):
+        """A stored filing carries a state line that is misplaced or unreadable."""
+
     has_result: bool
     review: ReviewKind
     source: ReviewSource
@@ -118,7 +117,7 @@ class FiledState:
             return cls._legacy(first_page)
         if (match := _LINE.fullmatch(line)) is None:
             msg = f"unreadable filed state line: {line!r}"
-            raise CorruptFiledStateError(msg)
+            raise FiledState.CorruptError(msg)
         return cls(
             match["result"] == "yes",
             _REVIEWS[match["review"]],
@@ -167,7 +166,7 @@ class FiledState:
                 "filed state line is not directly under the header: "
                 f"{lines[claims[0]]!r}"
             )
-            raise CorruptFiledStateError(msg)
+            raise FiledState.CorruptError(msg)
         return lines[_STATE_LINE] if claims else None
 
     @staticmethod

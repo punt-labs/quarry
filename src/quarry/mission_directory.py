@@ -4,15 +4,11 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Self, final
 
-from quarry.mission_decisions import RoundDecisions
 from quarry.mission_file import MissionFile
 from quarry.mission_record import MissionRecord
-from quarry.mission_records import MissionContract, MissionRound
-from quarry.mission_round_parts import EvaluatorReflection, WorkerResult
 from quarry.path_guard import FOLLOW_SYMLINKS
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
     from pathlib import Path
 
     from quarry.path_guard import PathGuard
@@ -69,60 +65,12 @@ class MissionDirectory:
         is kept even with nothing else in it, so the memory filed from the
         refused reflection is replaced by what the authority says.
         """
-        mapping = self._file("contract.yaml").mapping()
-        contract = MissionContract.from_mapping(mapping, default_repo=default_repo)
-        decisions = RoundDecisions.from_contract(
-            mapping, current_round=contract.current_round
+        return MissionRecord.assemble(
+            self._file("contract.yaml").mapping(),
+            results=self._file("results.yaml").entries("results"),
+            reflections=self._file("reflections.yaml").entries("reflections"),
+            default_repo=default_repo,
         )
-        results = {
-            r.round: r
-            for r in map(
-                WorkerResult.from_mapping,
-                self._file("results.yaml").entries("results"),
-            )
-        }
-        reflections, rejected = self._split(
-            self._file("reflections.yaml").entries("reflections"),
-            decisions,
-            contract.current_round,
-        )
-        numbers = sorted(
-            results.keys() | reflections.keys() | decisions.rounds() | rejected
-        )
-        return MissionRecord(
-            contract=contract,
-            rounds=tuple(
-                MissionRound(
-                    n,
-                    results.get(n),
-                    reflections.get(n),
-                    decisions,
-                    reflection_rejected=n in rejected and n not in reflections,
-                )
-                for n in numbers
-            ),
-        )
-
-    @staticmethod
-    def _split(
-        entries: list[Mapping[str, object]],
-        decisions: RoundDecisions,
-        current_round: int,
-    ) -> tuple[dict[int, EvaluatorReflection], set[int]]:
-        """Split the local reflections into admitted ones and refused rounds.
-
-        A refused round is kept only when the mission reached it: a refused
-        reflection numbered past ``current_round`` names no round that ran,
-        so it must not conjure a memory.
-        """
-        local = [EvaluatorReflection.from_mapping(entry) for entry in entries]
-        admitted = {r.round: r for r in local if decisions.admits(r)}
-        rejected = {
-            r.round
-            for r in local
-            if not decisions.admits(r) and 1 <= r.round <= current_round
-        }
-        return admitted, rejected
 
     def _file(self, name: str) -> MissionFile:
         return MissionFile(self._path / name, self._guard)

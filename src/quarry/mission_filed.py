@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING, Self, final
 
 from quarry.api import ShowRequest
 from quarry.client import HttpError
-from quarry.mission_stored import LostFirstPage, StoredRound
+from quarry.mission_stored import StoredRound
 
 if TYPE_CHECKING:
     from quarry.api import DocumentInfo
@@ -54,18 +54,21 @@ class FiledRounds:
         if (info := self._listing(collection).get(name)) is None:
             return None
         complete = info.indexed_pages >= info.total_pages
-        return self._first_page(name, collection, complete=complete)
+        return self._first_page(self._client, name, collection, complete=complete)
 
-    def _first_page(self, name: str, collection: str, *, complete: bool) -> StoredRound:
+    @staticmethod
+    def _first_page(
+        client: QuarryClient, name: str, collection: str, *, complete: bool
+    ) -> StoredRound:
         """Read the first page of a filing the listing names."""
         try:
-            page = self._client.show_page(
+            page = client.show_page(
                 ShowRequest(document=name, collection=collection, page=1)
             )
         except HttpError as exc:
             if complete or exc.status != _NOT_FOUND:
                 raise
-            return LostFirstPage()
+            return StoredRound.lost()
         return StoredRound(page.text, complete=complete)
 
     def _listing(self, collection: str) -> dict[str, DocumentInfo]:

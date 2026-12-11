@@ -22,7 +22,8 @@ from quarry.client import (
 from quarry.client.transport import Response
 from quarry.ingestion.section_splitter import SectionSplitter
 from quarry.mcp_missions import MissionTools
-from quarry.mission_memory import MissionMemoryComposer, MissionMemorySync
+from quarry.mission_composer import MissionMemoryComposer
+from quarry.mission_memory import MissionMemorySync
 from quarry.mission_record import MissionRecord
 from quarry.mission_records import MissionRound
 from quarry.mission_review import FiledState

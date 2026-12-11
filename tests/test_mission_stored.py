@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from quarry.mission_refile import Disposition
 from quarry.mission_review import FiledState
-from quarry.mission_stored import LostFirstPage, StoredRound
+from quarry.mission_stored import StoredRound
 
 _HEADER = "# Mission m-1 — round 1"
 _DECIDED_LINE = (
@@ -13,7 +13,8 @@ _DECIDED_LINE = (
 _FULL_LINE = _DECIDED_LINE.replace("review=decision", "review=full")
 _PAGE = f"{_HEADER}\n{_DECIDED_LINE}\n\nWorker verdict: pass\n"
 _DECIDED = FiledState.required(_PAGE)
-_FULL = FiledState.required(f"{_HEADER}\n{_FULL_LINE}\n")
+_FULL_PAGE = f"{_HEADER}\n{_FULL_LINE}\n"
+_FULL = FiledState.required(_FULL_PAGE)
 
 
 class TestStoredRound:
@@ -50,27 +51,27 @@ class TestStoredRound:
         assert StoredRound(f"{_HEADER}\n", complete=True).state is None
 
     def test_the_same_state_is_kept(self) -> None:
-        verdict = StoredRound(_PAGE, complete=True).verdict(_DECIDED)
+        verdict = StoredRound(_PAGE, complete=True).verdict(_PAGE)
         assert verdict.disposition is Disposition.KEEP
 
     def test_a_fuller_state_is_written(self) -> None:
-        verdict = StoredRound(_PAGE, complete=True).verdict(_FULL)
+        verdict = StoredRound(_PAGE, complete=True).verdict(_FULL_PAGE)
         assert verdict.disposition is Disposition.WRITE
 
     def test_an_incomplete_filing_is_repaired_by_the_same_state(self) -> None:
-        verdict = StoredRound(_PAGE, complete=False).verdict(_DECIDED)
+        verdict = StoredRound(_PAGE, complete=False).verdict(_PAGE)
         assert verdict.disposition is Disposition.WRITE
 
     def test_an_incomplete_filing_is_refused_a_thinner_state(self) -> None:
         full_page = f"{_HEADER}\n{_FULL_LINE}\n"
-        verdict = StoredRound(full_page, complete=False).verdict(_DECIDED)
+        verdict = StoredRound(full_page, complete=False).verdict(_PAGE)
         assert verdict.disposition is Disposition.REFUSE
         assert "partly indexed" in verdict.reason
 
     def test_a_filing_without_its_first_page_is_refused(self) -> None:
-        headless = LostFirstPage()
+        headless = StoredRound.lost()
         assert headless.holds(_HEADER)
         assert headless.state is None
-        verdict = headless.verdict(_DECIDED)
+        verdict = headless.verdict(_PAGE)
         assert verdict.disposition is Disposition.REFUSE
         assert "first page not indexed yet" in verdict.reason

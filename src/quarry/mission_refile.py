@@ -30,8 +30,10 @@ from dataclasses import dataclass
 from enum import Enum
 from typing import TYPE_CHECKING, Self, final
 
+from quarry.mission_review import FiledState
+
 if TYPE_CHECKING:
-    from quarry.mission_review import FiledState
+    from quarry.mission_sync_types import SyncTally
 
 _CONFLICT = (
     "stored contract decision differs from this checkout's contract; "
@@ -66,10 +68,44 @@ class Verdict:
     disposition: Disposition
     reason: str = ""
 
+    def settle(self, tally: SyncTally, name: str) -> bool:
+        """Record a refusal or a skip for *name*; return whether to write it."""
+        if self.disposition is Disposition.REFUSE:
+            tally.record_error(f"{name}: {self.reason}")
+        elif self.disposition is Disposition.KEEP:
+            tally.record_skipped(name)
+        return self.disposition is Disposition.WRITE
+
+    @classmethod
+    def write(cls) -> Self:
+        """Return the plain instruction to write: a first filing or ``--force``."""
+        return cls(Disposition.WRITE)
+
+    @classmethod
+    def unreadable(cls, detail: str) -> Self:
+        """Return the refusal for a stored state line that does not parse."""
+        return cls(
+            Disposition.REFUSE,
+            f"stored filing is unreadable ({detail}); rerun with --force to rewrite it",
+        )
+
     @classmethod
     def lost_first_page(cls) -> Self:
         """Return the refusal for a filing whose owner cannot be read."""
         return cls(Disposition.REFUSE, _LOST_FIRST_PAGE)
+
+    @classmethod
+    def against(cls, stored_page: str, composed: FiledState, *, complete: bool) -> Self:
+        """Return the verdict for *composed* against a stored first page.
+
+        A state line that does not parse is a refusal that names ``--force``,
+        not a crash: the filing cannot be compared, only rewritten.
+        """
+        try:
+            stored = FiledState.read(stored_page)
+        except FiledState.CorruptError as exc:
+            return cls.unreadable(str(exc))
+        return cls.between(composed, stored, complete=complete)
 
     @classmethod
     def between(
