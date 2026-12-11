@@ -5,6 +5,7 @@ from __future__ import annotations
 import pytest
 
 from quarry.mission_decisions import RoundDecision, RoundDecisions
+from quarry.mission_round_parts import EvaluatorReflection
 
 _ENTRY: dict[str, object] = {
     "id": "0123456789abcdef0123456789abcdef",
@@ -57,3 +58,30 @@ def test_duplicate_round_is_rejected_at_construction() -> None:
     decision = RoundDecision(1, "rmh", "pivot")
     with pytest.raises(ValueError, match="round 1 is decided twice"):
         RoundDecisions((decision, decision), recorded=True)
+
+
+def _reflection(author: str, recommendation: str) -> EvaluatorReflection:
+    return EvaluatorReflection.from_mapping(
+        {"round": 1, "author": author, "recommendation": recommendation}
+    )
+
+
+class TestAdmits:
+    _DECIDED = RoundDecisions((RoundDecision(1, "rmh", "pivot"),), recorded=True)
+
+    def test_a_matching_reflection_is_admitted(self) -> None:
+        assert self._DECIDED.admits(_reflection("rmh", "pivot"))
+
+    @pytest.mark.parametrize(
+        ("author", "recommendation"), [("djb", "pivot"), ("rmh", "continue")]
+    )
+    def test_a_conflicting_reflection_is_refused(
+        self, author: str, recommendation: str
+    ) -> None:
+        assert not self._DECIDED.admits(_reflection(author, recommendation))
+
+    def test_an_undecided_round_admits_no_reflection_under_the_block(self) -> None:
+        assert not RoundDecisions((), recorded=True).admits(_reflection("rmh", "pivot"))
+
+    def test_a_legacy_contract_admits_every_reflection(self) -> None:
+        assert RoundDecisions.legacy().admits(_reflection("anyone", "anything"))

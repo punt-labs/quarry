@@ -322,6 +322,53 @@ class TestInlineRoundDecisions:
             "Evaluator reflection: never submitted — mission closed at round 2"
         ) in second.content
 
+    @staticmethod
+    def _decide_with_local_reflection(repo: Path, decision: dict[str, object]) -> None:
+        """Add the v1 block to the closed fixture, keeping its local reflection."""
+        contract = repo / ".punt-labs/ethos/missions" / CLOSED_MISSION / "contract.yaml"
+        data = yaml.safe_load(contract.read_text())
+        data["round_decisions"] = {"version": 1, "entries": [decision]}
+        contract.write_text(yaml.safe_dump(data))
+
+    def test_a_decision_overrides_a_conflicting_local_reflection(
+        self, repo: Path
+    ) -> None:
+        """The fixture's local reflection says pivot by rmh; ethos decided continue."""
+        self._decide_with_local_reflection(
+            repo,
+            {
+                "id": _DECISION_ID,
+                "round": 1,
+                "created_at": "2026-09-09T05:50:07Z",
+                "author": "djb",
+                "recommendation": "continue",
+            },
+        )
+        (_h1, first), _second = MissionMemorySync.requests(_scan(repo, CLOSED_MISSION))
+        assert first.summary == "m-2026-09-09-001 r1 (quarry): worker pass/continue"
+        assert "Evaluator reflection: continue, authored by djb" in first.content
+        assert "## Reflection signals" not in first.content
+        assert "pivot" not in first.content
+
+    def test_a_local_reflection_matching_the_decision_is_rendered(
+        self, repo: Path
+    ) -> None:
+        self._decide_with_local_reflection(
+            repo,
+            {
+                "id": _DECISION_ID,
+                "round": 1,
+                "created_at": "2026-09-09T05:50:07Z",
+                "author": "rmh",
+                "recommendation": "pivot",
+            },
+        )
+        (_h1, first), _second = MissionMemorySync.requests(_scan(repo, CLOSED_MISSION))
+        assert "## Reflection signals" in first.content
+        assert first.summary.startswith(
+            "m-2026-09-09-001 r1 (quarry): worker pass/pivot — CRITICAL"
+        )
+
 
 class TestRun:
     @staticmethod

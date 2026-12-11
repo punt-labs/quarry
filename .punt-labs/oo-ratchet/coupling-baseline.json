@@ -2852,8 +2852,8 @@
     "efferent_coupling": 1.0,
     "public_names": 2.0,
     "circular_imports": 0.0,
-    "max_lcom": 0.3,
-    "avg_lcom": 0.3
+    "max_lcom": 0.2,
+    "avg_lcom": 0.2
   },
   "src/quarry/mission_directory.py": {
     "efferent_coupling": 6.0,

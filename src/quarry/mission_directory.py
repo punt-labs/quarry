@@ -63,7 +63,8 @@ class MissionDirectory:
         mid-scan cannot pair one version's status with another's decisions.
         *default_repo* stands in for a missing ``repo:``. A round with only a
         contract decision is still a round: its reflection is held in another
-        checkout, not missing.
+        checkout, not missing. A local reflection the decision does not admit
+        is dropped, so the decision alone is filed for that round.
         """
         mapping = self._file("contract.yaml").mapping()
         contract = MissionContract.from_mapping(mapping, default_repo=default_repo)
@@ -83,6 +84,7 @@ class MissionDirectory:
                 EvaluatorReflection.from_mapping,
                 self._file("reflections.yaml").entries("reflections"),
             )
+            if decisions.admits(r)
         }
         numbers = sorted(results.keys() | reflections.keys() | decisions.rounds())
         return MissionRecord(

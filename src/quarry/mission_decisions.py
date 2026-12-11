@@ -19,6 +19,8 @@ from quarry.mission_round_parts import RoundEntry
 if TYPE_CHECKING:
     from collections.abc import Mapping, Set
 
+    from quarry.mission_round_parts import EvaluatorReflection
+
 _KEY = "round_decisions"
 _VERSION = 1
 
@@ -103,6 +105,23 @@ class RoundDecisions:
     def for_round(self, number: int) -> RoundDecision | None:
         """Return round *number*'s decision; ``None`` when none is recorded."""
         return self._by_round.get(number)
+
+    def admits(self, reflection: EvaluatorReflection) -> bool:
+        """Return whether a local reflection may stand for its round.
+
+        Under the block the decision is the authority: a local reflection that
+        does not match its round's decision on author and recommendation, or
+        has no decision at all, was never accepted and is ignored. A contract
+        without the block has no authority to check against.
+        """
+        if not self._recorded:
+            return True
+        decision = self._by_round.get(reflection.round)
+        return (
+            decision is not None
+            and decision.author == reflection.author.strip()
+            and decision.recommendation == reflection.recommendation.strip()
+        )
 
     def _check_history(self, current_round: int) -> None:
         for number in range(1, current_round):
