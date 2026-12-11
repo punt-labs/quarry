@@ -1078,3 +1078,5 @@
 {"ts":"2026-12-11T15:48:43Z","commit":"00097c2","source":null,"files_scored":558,"files_improved":0,"files_regressed":0,"verdict":"pass","reason":null,"deltas":{}}
 {"ts":"2026-12-11T16:35:51Z","commit":"d7ea0e7","source":null,"files_scored":559,"files_improved":1,"files_regressed":0,"verdict":"pass","reason":null,"deltas":{"src/quarry/mission_sync_types.py":{"efferent_coupling":[0.0,1.0]}},"backfilled":["src/quarry/mission_admission.py"]}
 {"ts":"2026-12-11T16:44:27Z","commit":"3a85f55","source":null,"files_scored":559,"files_improved":0,"files_regressed":0,"verdict":"pass","reason":null,"deltas":{}}
+{"ts":"2026-12-11T16:45:40Z","commit":"acd6002","source":null,"files_scored":559,"files_improved":1,"files_regressed":0,"verdict":"pass","reason":null,"deltas":{"src/quarry/mission_review.py":{"efferent_coupling":[0.0,1.0]}}}
+{"ts":"2026-12-11T16:46:05Z","commit":"acd6002","source":null,"files_scored":559,"files_improved":0,"files_regressed":0,"verdict":"pass","reason":null,"deltas":{}}

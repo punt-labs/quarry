@@ -107,11 +107,17 @@ class Verdict:
         """Return the verdict for *composed* against a stored first page.
 
         A state line that does not parse is a refusal that names ``--force``,
-        not a crash: the filing cannot be compared, only rewritten.
+        not a crash: the filing cannot be compared, only rewritten. One the
+        daemon's hostname redaction turned into this very state is not
+        corrupt: it is settled.
         """
         try:
             stored = FiledState.read(stored_page)
         except FiledState.CorruptError as exc:
+            if composed.redacts_to(exc.line):
+                # The daemon's own scrub of this very state: settled, unless
+                # the filing still lacks pages.
+                return cls(Disposition.KEEP if complete else Disposition.WRITE)
             return cls.unreadable(str(exc))
         return cls.between(composed, stored, complete=complete)
 

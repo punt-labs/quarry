@@ -21,6 +21,8 @@ import re
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal, Self, final
 
+from quarry.scrub import ScrubConfig
+
 if TYPE_CHECKING:
     from quarry.mission_decisions import RoundDecision
     from quarry.mission_records import MissionRound
@@ -29,6 +31,7 @@ type ReviewKind = Literal["none", "decision", "full"]
 type ReviewSource = Literal["none", "unrecorded", "contract", "reflection"]
 
 
+_REDACTED = ScrubConfig().hostname_placeholder
 _PREFIX = "Filed state:"
 _LINE = re.compile(
     rf"{_PREFIX} v1 result=(?P<result>yes|no) "
@@ -89,6 +92,15 @@ class FiledState:
     class CorruptError(ValueError):
         """A stored filing carries a state line that is misplaced or unreadable."""
 
+        @property
+        def line(self) -> str:
+            """Return the offending state line, or ``""`` when none was kept."""
+            return str(self.args[1]) if len(self.args) > 1 else ""
+
+        def __str__(self) -> str:
+            """Return the message alone, without the kept line."""
+            return str(self.args[0])
+
     has_result: bool
     review: ReviewKind
     source: ReviewSource
@@ -129,7 +141,7 @@ class FiledState:
             return cls._legacy(first_page)
         if (match := _LINE.fullmatch(line)) is None:
             msg = f"unreadable filed state line: {line!r}"
-            raise FiledState.CorruptError(msg)
+            raise FiledState.CorruptError(msg, line)
         return cls(
             match["result"] == "yes",
             _REVIEWS[match["review"]],
@@ -237,6 +249,18 @@ class FiledState:
         if not ident:
             return _NO_ID
         return hashlib.sha256(ident.encode()).hexdigest()[:_DIGEST_CHARS]
+
+    def redacts_to(self, line: str) -> bool:
+        """Return whether the daemon's hostname redaction turns this state into *line*.
+
+        The daemon scrubs a body on the way in, so a hostname equal to a word
+        of the state line (``review``, say) leaves the placeholder in its
+        place. The stored line then no longer parses, yet it is this state's.
+        """
+        parts = line.split(_REDACTED)
+        if len(parts) < 2:
+            return False
+        return re.fullmatch(".+".join(map(re.escape, parts)), self.line()) is not None
 
     def same_decision(self, other: Self) -> bool:
         """Return whether both record one decision: same digest, no differing id."""

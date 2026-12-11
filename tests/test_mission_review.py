@@ -89,6 +89,25 @@ class TestLine:
             FiledState.required(f"{_HEADER}\n")
 
 
+class TestRedaction:
+    def test_a_line_with_a_word_redacted_is_that_states_line(self) -> None:
+        redacted = _FULL.line().replace("review", "[REDACTED:hostname]")
+        assert _FULL.redacts_to(redacted)
+
+    def test_a_line_redacted_from_another_state_is_not(self) -> None:
+        redacted = _FULL.line().replace("review=full", "[REDACTED:hostname]=none")
+        assert not _FULL.redacts_to(redacted)
+
+    def test_a_line_with_no_placeholder_is_not_a_redaction(self) -> None:
+        assert not _FULL.redacts_to(_FULL.line())
+
+    def test_the_corrupt_error_keeps_the_line(self) -> None:
+        line = _FULL.line().replace("review", "[REDACTED:hostname]")
+        with pytest.raises(FiledState.CorruptError) as caught:
+            FiledState.read(f"{_HEADER}\n{line}\n")
+        assert caught.value.line == line
+
+
 class TestOf:
     def test_a_legacy_reflection_is_its_own_source(self) -> None:
         state = FiledState.of(Rounds.full())

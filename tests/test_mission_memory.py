@@ -31,6 +31,7 @@ from quarry.mission_review import FiledState
 from quarry.mission_store import MissionScan, MissionStore
 from quarry.mission_sync_types import MissionSyncOutcome, SyncOptions
 from quarry.run_halt import RunHalt
+from quarry.scrub import Scrubber, ScrubConfig
 from tests.mission_fixtures import (
     CLOSED_MISSION,
     CONTINUE_BY_DJB,
@@ -105,6 +106,7 @@ class FakeDaemon:
         "refusals",
         "remember_errors",
         "remembered",
+        "scrub",
         "show_status",
         "shown",
     )
@@ -116,6 +118,7 @@ class FakeDaemon:
     shown: list[dict[str, str]]
     show_status: int
     refusals: int
+    scrub: Callable[[str], str] | None
     remember_errors: dict[str, QuarryError]
 
     def __new__(
@@ -126,9 +129,11 @@ class FakeDaemon:
         remember_errors: dict[str, QuarryError] | None = None,
         dropped: dict[tuple[str, str], set[int]] | None = None,
         refusals: int = 0,
+        scrub: Callable[[str], str] | None = None,
     ) -> Self:
         self = super().__new__(cls)
         self.refusals = refusals
+        self.scrub = scrub
         self.pages = dict(pages or {})
         self.dropped = dict(dropped or {})
         self.remembered = []
@@ -160,6 +165,9 @@ class FakeDaemon:
             if (error := self.remember_errors.get(str(body.get("name")))) is not None:
                 raise error
             self.remembered.append(body)
+            if self.scrub is not None:
+                key = (str(body["collection"]), str(body["name"]))
+                self.pages[key] = self.scrub(str(body["content"]))
             return Response(202, {"task_id": "t", "status": "accepted"})
         raise AssertionError(f"unexpected {method} {base}")
 
@@ -855,6 +863,40 @@ class TestQueueFull:
         outcome = sync.run(scan)
         assert len(outcome.errors) == 6
         assert clock.now <= RunHalt.MAX_FULL * QueueAdmission.DEADLINE
+
+
+class TestDaemonRedactsTheStateLine:
+    """A hostname that equals a state-line word is redacted by the daemon."""
+
+    @staticmethod
+    def _redacting(word: str) -> Callable[[str], str]:
+        scrubber = Scrubber(ScrubConfig(local_hostname=word))
+        return lambda text: scrubber.scrub(text)[0]
+
+    @pytest.mark.parametrize("word", ["review", "digest", "source", "result"])
+    def test_a_filing_and_a_rerun_settle(self, repo: Path, word: str) -> None:
+        daemon = FakeDaemon(scrub=self._redacting(word))
+        first = MissionMemorySync(daemon.client(), SyncOptions())
+        assert first.run(_scan(repo, CLOSED_MISSION)).errors == ()
+        written = len(daemon.remembered)
+        assert "[REDACTED:hostname]" in next(iter(daemon.pages.values()))
+        rerun = MissionMemorySync(daemon.client(), SyncOptions())
+        outcome = rerun.run(_scan(repo, CLOSED_MISSION))
+        assert outcome.errors == ()
+        assert outcome.filed == ()
+        assert len(daemon.remembered) == written
+
+    def test_a_redacted_line_that_cannot_be_the_composed_one_is_refused(
+        self, repo: Path
+    ) -> None:
+        full = _first_closed_request(repo)
+        other = full.content.replace("review=full", "review=none")
+        redacted = self._redacting("source")(other)
+        daemon = FakeDaemon({(full.collection, full.name): redacted})
+        outcome = MissionMemorySync(daemon.client(), SyncOptions()).run(
+            _scan(repo, CLOSED_MISSION)
+        )
+        assert any("--force" in e for e in outcome.errors)
 
 
 class TestUnencodableText:
