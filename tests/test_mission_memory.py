@@ -741,6 +741,30 @@ class TestUpgradeOnlyRefile:
         assert all("page" in q for q in daemon.shown)
 
 
+class TestUnencodableText:
+    """Text that cannot be sent is one round's error, never the sync's."""
+
+    @pytest.mark.parametrize("field", ["author", "recommendation"])
+    def test_a_lone_surrogate_fails_its_round_and_the_rest_file(
+        self, field: str
+    ) -> None:
+        contract = Rounds.contract(status="closed", current_round=3)
+        bad = MissionRound(
+            1, Rounds.result(1), Rounds.reflection(1, **{field: "\udcff"})
+        )
+        good = Rounds.full(2)
+        scan = MissionScan(missions=(MissionRecord(contract, (bad, good)),), errors=())
+        daemon = FakeDaemon()
+        outcome = MissionMemorySync(daemon.client(), SyncOptions()).run(scan)
+        bad_name = MissionMemoryComposer.document_name(contract, bad)
+        good_name = MissionMemoryComposer.document_name(contract, good)
+        assert outcome.filed == (good_name,)
+        (error,) = outcome.errors
+        assert error.startswith(f"{bad_name}: ")
+        assert "UTF-8" in error
+        assert [r["name"] for r in daemon.remembered] == [good_name]
+
+
 class TestRejectedReflectionRounds:
     def test_a_round_with_only_a_rejected_reflection_is_still_filed(
         self, repo: Path

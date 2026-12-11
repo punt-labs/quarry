@@ -27,6 +27,7 @@ from quarry.mission_store import MissionStore
 from quarry.mission_sync_types import MissionSyncOutcome, SyncOptions, SyncTally
 
 if TYPE_CHECKING:
+    from collections.abc import Iterator
     from pathlib import Path
 
     from quarry.client import QuarryClient
@@ -219,10 +220,47 @@ class MissionMemorySync:
             )
         return tally.outcome(dry_run=options.dry_run)
 
-    @staticmethod
-    def requests(scan: MissionScan) -> list[tuple[str, RememberRequest]]:
+    @classmethod
+    def requests(cls, scan: MissionScan) -> list[tuple[str, RememberRequest]]:
         """Return ``(header, request)`` for every frozen, non-empty round in order."""
-        composed: list[tuple[str, RememberRequest]] = []
+        return [
+            cls._compose(contract, round_) for contract, round_ in cls._rounds(scan)
+        ]
+
+    def run(self, scan: MissionScan) -> MissionSyncOutcome:
+        """File, skip, or record an error for every composed round.
+
+        Every daemon failure — a non-404 on the existence check, a 503 on the
+        remember, an unreachable daemon — every stored state line that does
+        not parse, and every round whose text cannot be encoded is one error
+        line for that round, and the run continues: the rounds already filed
+        stay in the tally, and the CLI's exit 1 on errors reports the ones
+        that did not.
+        """
+        tally = SyncTally(scan.errors)
+        filed = FiledRounds(self._client)
+        for contract, round_ in self._rounds(scan):
+            name = MissionMemoryComposer.document_name(contract, round_)
+            try:
+                header, request = self._compose(contract, round_)
+                self._sync_round(header, request, filed, tally)
+            except UnicodeEncodeError as exc:
+                tally.record_error(
+                    f"{name}: text cannot be encoded as UTF-8 ({exc.reason}); "
+                    "fix the author, recommendation or report text"
+                )
+            except QuarryError as exc:
+                tally.record_error(f"{name}: {self._describe(exc)}")
+            except CorruptFiledStateError as exc:
+                tally.record_error(
+                    f"{name}: stored filing is unreadable ({exc}); "
+                    "rerun with --force to rewrite it"
+                )
+        return tally.outcome(dry_run=self._options.dry_run)
+
+    @staticmethod
+    def _rounds(scan: MissionScan) -> Iterator[tuple[MissionContract, MissionRound]]:
+        """Yield every frozen, non-empty round with its contract, in order."""
         for record in scan.missions:
             for round_ in record.frozen_rounds():
                 if round_.is_empty:
@@ -233,34 +271,21 @@ class MissionMemorySync:
                         round_.number,
                     )
                     continue
-                header = MissionMemoryComposer.header(record.contract, round_)
-                composed.append(
-                    (header, MissionMemoryComposer.compose(record.contract, round_))
-                )
-        return composed
+                yield record.contract, round_
 
-    def run(self, scan: MissionScan) -> MissionSyncOutcome:
-        """File, skip, or record an error for every composed round.
+    @staticmethod
+    def _compose(
+        contract: MissionContract, round_: MissionRound
+    ) -> tuple[str, RememberRequest]:
+        """Return the round's header and request, raising if its text cannot be sent.
 
-        Every daemon failure — a non-404 on the existence check, a 503 on the
-        remember, an unreachable daemon — and every stored state line that
-        does not parse is one error line for that round, and the run
-        continues: the rounds already filed stay in the tally, and the CLI's
-        exit 1 on errors reports the ones that did not.
+        A lone surrogate in a reflection or result cannot be encoded as UTF-8,
+        so it would fail later at the transport, outside any per-round handler.
         """
-        tally = SyncTally(scan.errors)
-        filed = FiledRounds(self._client)
-        for header, request in self.requests(scan):
-            try:
-                self._sync_round(header, request, filed, tally)
-            except QuarryError as exc:
-                tally.record_error(f"{request.name}: {self._describe(exc)}")
-            except CorruptFiledStateError as exc:
-                tally.record_error(
-                    f"{request.name}: stored filing is unreadable ({exc}); "
-                    "rerun with --force to rewrite it"
-                )
-        return tally.outcome(dry_run=self._options.dry_run)
+        request = MissionMemoryComposer.compose(contract, round_)
+        request.content.encode()
+        request.summary.encode()
+        return MissionMemoryComposer.header(contract, round_), request
 
     def _sync_round(
         self,
