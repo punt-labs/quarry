@@ -53,6 +53,37 @@ def test_git_capture_needs_the_private_zone_ignored(tmp_path: Path) -> None:
     assert _write(tmp_path) is CaptureOutcome.FAILED
 
 
+def test_a_checkout_that_does_not_ignore_captures_is_refused_not_missing(
+    tmp_path: Path,
+) -> None:
+    """The refusal names the missing ignore rule; it is not a missing directory."""
+    subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True, capture_output=True)
+
+    result = CaptureFile(_request(tmp_path)).write()
+
+    assert result.outcome is CaptureOutcome.FAILED
+    assert result.cause == "EACCES"
+    assert not _captures(tmp_path).exists()
+
+
+def test_a_git_entry_git_does_not_accept_is_not_a_checkout(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A ``.git`` that git refuses as a repository leaves the project outside git.
+
+    Git decides what is a checkout; an empty ``.git`` directory with no
+    repository above it is not one, so the capture is written and protected by
+    its own marker, as for any project outside git.
+    """
+    project = tmp_path / "project"
+    (project / ".git").mkdir(parents=True)
+    monkeypatch.setenv("GIT_CEILING_DIRECTORIES", str(tmp_path.resolve()))
+
+    assert _write(project) is CaptureOutcome.WRITTEN
+    assert (_captures(project) / _NAME).is_file()
+    assert (_captures(project).parent / ".gitignore").is_file()
+
+
 def test_capture_stays_ignored_after_git_init(tmp_path: Path) -> None:
     with patch.object(CheckoutIgnore, "_has_checkout", return_value=False):
         assert _write(tmp_path) is CaptureOutcome.WRITTEN
@@ -142,6 +173,17 @@ def _content(root: Path) -> str:
 
 def _captures(root: Path) -> Path:
     return root.joinpath(*CaptureDirectory.RELATIVE)
+
+
+def _prepared(root: Path) -> None:
+    """Create the captures directory and its ignore marker, as a first write does.
+
+    Publishing the marker uses the same calls a capture write does (``open``
+    with ``O_EXCL``, ``fsync``, ``unlink``).  A test that patches one of them to
+    fail the capture write prepares the directory first, unpatched, so the
+    patch reaches the capture and not the marker.
+    """
+    os.close(CaptureDirectory(root).open(create=True, protect=True))
 
 
 def _victim(tmp_path: Path) -> Path:
@@ -315,6 +357,7 @@ def test_a_directory_swapped_for_a_symlink_after_it_was_opened_is_not_followed(
 
 
 def test_the_directory_is_synced_after_the_rename(tmp_path: Path) -> None:
+    _prepared(tmp_path)
     events: list[str] = []
     real_fsync = os.fsync
     real_rename = os.rename
@@ -357,6 +400,7 @@ def test_a_directory_that_cannot_be_synced_is_a_warning_not_a_failure(
 def test_a_write_that_fails_is_a_failed_outcome_and_leaves_no_temp_file(
     tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
+    _prepared(tmp_path)
     detail = "/home/me/secret no space"
 
     def fails(_fd: int) -> None:
@@ -375,6 +419,7 @@ def test_a_write_that_fails_is_a_failed_outcome_and_leaves_no_temp_file(
 
 
 def test_the_descriptor_is_closed_when_fdopen_raises(tmp_path: Path) -> None:
+    _prepared(tmp_path)
     opened: list[int] = []
     real_open = os.open
 
@@ -406,6 +451,7 @@ def test_nothing_to_capture_creates_nothing(tmp_path: Path) -> None:
 def test_a_failed_write_names_the_capture_and_carries_its_cause(
     tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
+    _prepared(tmp_path)
     detail = "/home/me/secret no space"
 
     def fails(_fd: int) -> None:
@@ -451,6 +497,8 @@ def test_an_unexpected_lock_failure_still_fails_the_write(tmp_path: Path) -> Non
 def test_a_temp_file_that_cannot_be_removed_is_a_debug_line_not_a_warning(
     tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
+    _prepared(tmp_path)
+
     def fails(_fd: int) -> None:
         raise OSError(errno.ENOSPC, "no space")
 

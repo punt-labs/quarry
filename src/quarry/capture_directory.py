@@ -63,12 +63,16 @@ class CaptureDirectory:
 
     @contextlib.contextmanager
     def opened_for_write(self, name: str) -> Generator[int]:
-        """Open safely and refuse writes unless the checkout excludes this target."""
+        """Open safely and refuse writes unless the checkout excludes this target.
+
+        The refusal comes before any open: opening first without creating would
+        report a missing directory instead of the ignore rule the checkout lacks.
+        """
         ignored = self.is_ignored(name, include_parents=True)
-        with self.opened(create=ignored is not False, protect=ignored is None) as fd:
-            if ignored is False:
-                msg = f"protect {self.IGNORE} in .gitignore"
-                raise PermissionError(msg)
+        if ignored is False:
+            msg = f"protect {self.IGNORE} in .gitignore"
+            raise PermissionError(errno.EACCES, msg)
+        with self.opened(create=True, protect=ignored is None) as fd:
             yield fd
 
     @contextlib.contextmanager

@@ -50,21 +50,35 @@ class CheckoutIgnore:
         git = shutil.which("git")
         if git is None:
             return False
+        # A ``.git`` entry git refuses (an empty directory, a stale pointer
+        # file) is not a checkout: ``check-ignore`` there fails as "not a git
+        # repository", which would read as "not ignored" and refuse every
+        # capture.  Outside git, the capture gets the marker that keeps it
+        # ignored by any checkout made later.
+        if cls._git(git, root, ("rev-parse", "--git-dir")).returncode != 0:
+            return None
         targets = os.fsencode("\0".join((*paths, "")))
-        flags = [] if include_parents else ["-v"]
-        result = subprocess.run(  # noqa: S603
-            [git, "check-ignore", "-z", *flags, "--stdin"],
-            cwd=root,
-            capture_output=True,
-            check=False,
-            input=targets,
-            timeout=5,
-        )
+        flags = () if include_parents else ("-v",)
+        result = cls._git(git, root, ("check-ignore", "-z", *flags, "--stdin"), targets)
         if result.returncode != 0:
             return False
         if include_parents:
             return result.stdout == targets
         return cls._from_root_rules(result.stdout, paths)
+
+    @staticmethod
+    def _git(
+        git: str, root: Path, args: tuple[str, ...], stdin: bytes = b""
+    ) -> subprocess.CompletedProcess[bytes]:
+        """Run one git command in *root*; the caller reads its exit status."""
+        return subprocess.run(  # noqa: S603
+            [git, *args],
+            cwd=root,
+            capture_output=True,
+            check=False,
+            input=stdin,
+            timeout=5,
+        )
 
     @staticmethod
     def _from_root_rules(output: bytes, paths: tuple[str, ...]) -> bool:
