@@ -51,71 +51,85 @@ class TestHasContract:
 
 class TestContract:
     def test_parses_the_fixture_contract(self, repo: Path) -> None:
-        assert _closed(repo).contract(repo).mission_id == CLOSED_MISSION
+        assert _closed(repo).record(repo).contract.mission_id == CLOSED_MISSION
 
     def test_default_repo_fills_a_contract_with_no_repo_key(self, repo: Path) -> None:
         open_ = MissionDirectory(_missions_dir(repo) / OPEN_MISSION)
-        assert open_.contract(repo).repo == str(repo)
+        assert open_.record(repo).contract.repo == str(repo)
 
     def test_non_mapping_raises(self, repo: Path) -> None:
         (_missions_dir(repo) / CLOSED_MISSION / "contract.yaml").write_text("- a\n")
         with pytest.raises(ValueError, match="not a mapping"):
-            _closed(repo).contract(repo)
+            _closed(repo).record(repo)
 
     def test_malformed_yaml_raises(self, repo: Path) -> None:
         (_missions_dir(repo) / CLOSED_MISSION / "contract.yaml").write_text(
             "mission_id: [unclosed\n"
         )
         with pytest.raises(yaml.YAMLError):
-            _closed(repo).contract(repo)
+            _closed(repo).record(repo)
 
     def test_absent_contract_raises_rather_than_returning_nothing(
         self, repo: Path
     ) -> None:
         (_missions_dir(repo) / CLOSED_MISSION / "contract.yaml").unlink()
         with pytest.raises(FileNotFoundError):
-            _closed(repo).contract(repo)
+            _closed(repo).record(repo)
 
 
 class TestRounds:
     def test_pairs_results_with_reflections_in_round_order(self, repo: Path) -> None:
-        rounds = _closed(repo).rounds()
+        rounds = _closed(repo).record(repo).rounds
         assert [r.number for r in rounds] == [1, 2]
         assert rounds[1].has_result and not rounds[1].has_reflection
 
     def test_absent_round_files_are_no_rounds(self, repo: Path) -> None:
         (_missions_dir(repo) / CLOSED_MISSION / "results.yaml").unlink()
         (_missions_dir(repo) / CLOSED_MISSION / "reflections.yaml").unlink()
-        assert _closed(repo).rounds() == ()
+        assert _closed(repo).record(repo).rounds == ()
 
     def test_an_empty_key_is_no_rounds(self, repo: Path) -> None:
         (_missions_dir(repo) / CLOSED_MISSION / "results.yaml").write_text("results:\n")
         (_missions_dir(repo) / CLOSED_MISSION / "reflections.yaml").unlink()
-        assert _closed(repo).rounds() == ()
+        assert _closed(repo).record(repo).rounds == ()
 
     def test_non_mapping_entries_are_dropped(self, repo: Path) -> None:
         (_missions_dir(repo) / CLOSED_MISSION / "results.yaml").write_text(
             "results:\n  - 3\n  - not-a-mapping\n"
         )
         (_missions_dir(repo) / CLOSED_MISSION / "reflections.yaml").unlink()
-        assert _closed(repo).rounds() == ()
+        assert _closed(repo).record(repo).rounds == ()
 
-    def test_a_results_file_that_is_not_a_mapping_raises(self, repo: Path) -> None:
-        (_missions_dir(repo) / CLOSED_MISSION / "results.yaml").write_text("- 1\n")
-        with pytest.raises(ValueError, match=r"results\.yaml is not a mapping"):
-            _closed(repo).rounds()
+    def test_a_migrated_bare_sequence_file_is_read_as_its_entries(
+        self, repo: Path
+    ) -> None:
+        """Ethos's legacy migration writes the sidecars as top-level sequences."""
+        mission = _missions_dir(repo) / CLOSED_MISSION
+        (mission / "results.yaml").write_text("- round: 1\n  verdict: pass\n")
+        (mission / "reflections.yaml").write_text(
+            "- round: 1\n  recommendation: stop\n"
+        )
+        (only,) = _closed(repo).record(repo).rounds
+        assert only.result is not None and only.result.verdict == "pass"
+        assert only.reflection is not None
+        assert only.reflection.recommendation == "stop"
+
+    def test_a_scalar_results_file_raises(self, repo: Path) -> None:
+        (_missions_dir(repo) / CLOSED_MISSION / "results.yaml").write_text("nope\n")
+        with pytest.raises(ValueError, match=r"results\.yaml is neither"):
+            _closed(repo).record(repo)
 
     def test_an_empty_results_file_is_no_rounds(self, repo: Path) -> None:
         (_missions_dir(repo) / CLOSED_MISSION / "results.yaml").write_text("")
         (_missions_dir(repo) / CLOSED_MISSION / "reflections.yaml").unlink()
-        assert _closed(repo).rounds() == ()
+        assert _closed(repo).record(repo).rounds == ()
 
     def test_non_list_raises(self, repo: Path) -> None:
         (_missions_dir(repo) / CLOSED_MISSION / "results.yaml").write_text(
             "results: nope\n"
         )
         with pytest.raises(ValueError, match="'results' is not a list"):
-            _closed(repo).rounds()
+            _closed(repo).record(repo)
 
 
 def _set_round_decisions(repo: Path, block: object) -> None:
@@ -138,14 +152,14 @@ class TestRoundDecisions:
     """The inline v1 ``round_decisions`` authority in ``contract.yaml``."""
 
     def test_legacy_contract_has_no_decision_authority(self, repo: Path) -> None:
-        rounds = _closed(repo).rounds()
+        rounds = _closed(repo).record(repo).rounds
         assert not any(r.decisions.recorded for r in rounds)
         assert all(r.decision is None for r in rounds)
 
     def test_decision_is_joined_to_its_round(self, repo: Path) -> None:
         (_missions_dir(repo) / CLOSED_MISSION / "reflections.yaml").unlink()
         _set_round_decisions(repo, {"version": 1, "entries": [_DECISION]})
-        first, second = _closed(repo).rounds()
+        first, second = _closed(repo).record(repo).rounds
         assert first.decision is not None
         assert (first.decision.author, first.decision.recommendation) == (
             "rmh",
@@ -158,14 +172,48 @@ class TestRoundDecisions:
         (_missions_dir(repo) / CLOSED_MISSION / "results.yaml").unlink()
         (_missions_dir(repo) / CLOSED_MISSION / "reflections.yaml").unlink()
         _set_round_decisions(repo, {"version": 1, "entries": [_DECISION]})
-        (only,) = _closed(repo).rounds()
+        (only,) = _closed(repo).record(repo).rounds
         assert only.number == 1 and not only.is_empty
+
+    def test_a_crossed_round_with_no_decision_is_malformed(self, repo: Path) -> None:
+        """Round 1 is behind current_round 2, so the v1 block must decide it."""
+        _set_round_decisions(repo, {"version": 1, "entries": []})
+        with pytest.raises(ValueError, match="no decision for crossed round 1"):
+            _closed(repo).record(repo)
+
+    def test_a_decision_past_the_current_round_is_malformed(self, repo: Path) -> None:
+        _set_round_decisions(
+            repo,
+            {"version": 1, "entries": [_DECISION, {**_DECISION, "round": 3}]},
+        )
+        with pytest.raises(ValueError, match="round 3 is past current_round 2"):
+            _closed(repo).record(repo)
 
     @pytest.mark.parametrize(
         ("block", "message"),
         [
             ({"version": 2, "entries": []}, "version must be 1"),
             ({"version": True, "entries": []}, "version must be 1"),
+            ({"version": 1.0, "entries": []}, "version must be 1"),
+            (
+                {"version": 1, "entries": [{**_DECISION, "recommendation": 5}]},
+                "entry 0 recommendation is not a string",
+            ),
+            (
+                {
+                    "version": 1,
+                    "entries": [{k: v for k, v in _DECISION.items() if k != "author"}],
+                },
+                "entry 0 has no author",
+            ),
+            (
+                {"version": 1, "entries": [{**_DECISION, "author": 5}]},
+                "entry 0 author is not a string",
+            ),
+            (
+                {"version": 1, "entries": [{**_DECISION, "author": "  "}]},
+                "entry 0 has no author",
+            ),
             ({"entries": []}, "version must be 1"),
             ("v1", "not a mapping"),
             (None, "not a mapping"),
@@ -191,7 +239,7 @@ class TestRoundDecisions:
     ) -> None:
         _set_round_decisions(repo, block)
         with pytest.raises(ValueError, match=message):
-            _closed(repo).rounds()
+            _closed(repo).record(repo)
 
 
 class TestGuard:
@@ -207,7 +255,7 @@ class TestGuard:
         target.unlink()
         target.symlink_to(outside)
         (_missions_dir(repo) / CLOSED_MISSION / "reflections.yaml").unlink()
-        assert _closed(repo).rounds() == ()
+        assert _closed(repo).record(repo).rounds == ()
 
     def test_sealed_guard_refuses_a_symlinked_file(
         self, repo: Path, tmp_path: Path
@@ -221,7 +269,7 @@ class TestGuard:
             _missions_dir(repo) / CLOSED_MISSION, guard=SealedTree(repo)
         )
         with pytest.raises(SealedTreeError, match="symlink"):
-            sealed.rounds()
+            sealed.record(repo)
 
     def test_sealed_guard_refuses_a_symlinked_contract(
         self, repo: Path, tmp_path: Path
@@ -236,13 +284,13 @@ class TestGuard:
         )
         assert sealed.has_contract()  # present — so the failure is loud, not a skip
         with pytest.raises(SealedTreeError, match="symlink"):
-            sealed.contract(repo)
+            sealed.record(repo)
 
     def test_sealed_guard_reads_a_real_file(self, repo: Path) -> None:
         sealed = MissionDirectory(
             _missions_dir(repo) / CLOSED_MISSION, guard=SealedTree(repo)
         )
-        assert sealed.contract(repo).mission_id == CLOSED_MISSION
+        assert sealed.record(repo).contract.mission_id == CLOSED_MISSION
 
     def test_sealed_guard_refuses_a_symlinked_mission_directory(
         self, repo: Path, tmp_path: Path
@@ -254,9 +302,9 @@ class TestGuard:
         sealed = MissionDirectory(link, guard=SealedTree(repo))
         assert sealed.has_contract()  # present — the read refuses it loudly
         with pytest.raises(SealedTreeError, match="symlink"):
-            sealed.contract(repo)
+            sealed.record(repo)
         with pytest.raises(SealedTreeError, match="symlink"):
-            sealed.rounds()
+            sealed.record(repo)
 
     def test_sealed_guard_refuses_a_directory_swapped_for_a_link_after_listing(
         self, repo: Path, tmp_path: Path
@@ -270,7 +318,7 @@ class TestGuard:
         mission.rename(tmp_path / "moved")
         mission.symlink_to(other / ".punt-labs" / "ethos" / "missions" / CLOSED_MISSION)
         with pytest.raises(SealedTreeError, match="symlink"):
-            sealed.contract(repo)
+            sealed.record(repo)
 
     def test_sealed_guard_reports_an_absent_round_file_as_no_rounds(
         self, repo: Path
@@ -280,4 +328,4 @@ class TestGuard:
         sealed = MissionDirectory(
             _missions_dir(repo) / CLOSED_MISSION, guard=SealedTree(repo)
         )
-        assert sealed.rounds() == ()
+        assert sealed.record(repo).rounds == ()

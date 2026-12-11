@@ -22,8 +22,9 @@ from quarry.client import (
 from quarry.client.transport import Response
 from quarry.mcp_missions import MissionTools
 from quarry.mission_memory import MissionMemoryComposer, MissionMemorySync
+from quarry.mission_record import MissionRecord
 from quarry.mission_records import MissionRound
-from quarry.mission_store import MissionRecord, MissionScan, MissionStore
+from quarry.mission_store import MissionScan, MissionStore
 from quarry.mission_sync_types import SyncOptions
 from tests.mission_fixtures import CLOSED_MISSION, Rounds, repo_with_missions
 

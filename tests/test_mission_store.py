@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 import pytest
 
 from quarry.mission_store import MissionScan, MissionStore
+from quarry.path_guard import SealedTree
 from tests.mission_fixtures import CLOSED_MISSION, OPEN_MISSION, repo_with_missions
 
 if TYPE_CHECKING:
@@ -52,6 +53,37 @@ class TestForRepo:
         assert any(
             "no .punt-labs/ethos/missions/" in r.getMessage() for r in caplog.records
         )
+
+
+class TestSingleContractRead:
+    """Status, current_round and decisions come from one read of the contract."""
+
+    def test_scan_reads_each_contract_once(
+        self, repo: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        reads: list[str] = []
+        real = SealedTree.read_text
+
+        def counting(self: SealedTree, path: Path) -> str:
+            reads.append(path.name)
+            return real(self, path)
+
+        monkeypatch.setattr(SealedTree, "read_text", counting)
+        scan = _store(repo).scan(CLOSED_MISSION)
+        assert scan.errors == ()
+        assert reads.count("contract.yaml") == 1
+
+
+class TestMigratedSidecars:
+    def test_a_bare_sequence_sidecar_does_not_skip_the_mission(
+        self, repo: Path
+    ) -> None:
+        mission = repo / ".punt-labs" / "ethos" / "missions" / CLOSED_MISSION
+        (mission / "results.yaml").write_text("- round: 1\n  verdict: pass\n")
+        scan = _store(repo).scan(CLOSED_MISSION)
+        assert scan.errors == ()
+        (record,) = scan.missions
+        assert [r.number for r in record.rounds] == [1]
 
 
 class TestScan:

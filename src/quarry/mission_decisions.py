@@ -12,7 +12,7 @@ contract), absence says nothing.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Self, final
+from typing import TYPE_CHECKING, Self, cast, final
 
 from quarry.mission_round_parts import RoundEntry
 
@@ -70,30 +70,26 @@ class RoundDecisions:
         return cls((), recorded=False)
 
     @classmethod
-    def from_contract(cls, contract: Mapping[str, object]) -> Self:
+    def from_contract(
+        cls, contract: Mapping[str, object], *, current_round: int
+    ) -> Self:
         """Parse the block from a contract mapping; raises on an unreadable one.
 
         An unreadable block is not treated as absent: that would turn every
         decided round into "never decided" and file it under the wrong claim.
+        Ethos advances past a round only by deciding it, so a block that does
+        not decide every round below *current_round*, or decides one beyond
+        it, is a broken history rather than a round never reflected on.
         """
         if _KEY not in contract:
             return cls.legacy()
-        block = contract[_KEY]
-        if not isinstance(block, dict):
-            msg = f"contract.yaml: {_KEY} is not a mapping"
-            raise ValueError(msg)
-        version = block.get("version")
-        if isinstance(version, bool) or version != _VERSION:
-            msg = f"contract.yaml: {_KEY} version must be {_VERSION}, got {version!r}"
-            raise ValueError(msg)
-        entries = block.get("entries")
-        if not isinstance(entries, list):
-            msg = f"contract.yaml: {_KEY} 'entries' is not a list"
-            raise ValueError(msg)
-        return cls(
+        entries = cls._entries(contract[_KEY])
+        decisions = cls(
             tuple(cls._entry(index, entry) for index, entry in enumerate(entries)),
             recorded=True,
         )
+        decisions._check_history(current_round)
+        return decisions
 
     @property
     def recorded(self) -> bool:
@@ -108,17 +104,68 @@ class RoundDecisions:
         """Return round *number*'s decision; ``None`` when none is recorded."""
         return self._by_round.get(number)
 
+    def _check_history(self, current_round: int) -> None:
+        for number in range(1, current_round):
+            if number not in self._by_round:
+                msg = (
+                    f"contract.yaml: {_KEY} has no decision for crossed round {number}"
+                )
+                raise ValueError(msg)
+        for number in self._by_round:
+            if number > current_round:
+                msg = (
+                    f"contract.yaml: {_KEY} round {number} is past "
+                    f"current_round {current_round}"
+                )
+                raise ValueError(msg)
+
+    @staticmethod
+    def _entries(block: object) -> list[object]:
+        """Return the block's entry list after checking its shape and version."""
+        if not isinstance(block, dict):
+            msg = f"contract.yaml: {_KEY} is not a mapping"
+            raise ValueError(msg)
+        fields = cast("dict[str, object]", block)
+        version = fields.get("version")
+        # YAML 1.0 and true compare equal to 1 in Python; ethos requires the int.
+        if (
+            isinstance(version, bool)
+            or not isinstance(version, int)
+            or version != _VERSION
+        ):
+            msg = f"contract.yaml: {_KEY} version must be {_VERSION}, got {version!r}"
+            raise ValueError(msg)
+        entries = fields.get("entries")
+        if not isinstance(entries, list):
+            msg = f"contract.yaml: {_KEY} 'entries' is not a list"
+            raise ValueError(msg)
+        return cast("list[object]", entries)
+
     @staticmethod
     def _entry(index: int, entry: object) -> RoundDecision:
         if not isinstance(entry, dict):
             msg = f"contract.yaml: {_KEY} entry {index} is not a mapping"
             raise ValueError(msg)
-        recommendation = RoundEntry.text(entry, "recommendation").strip()
-        if not recommendation:
-            msg = f"contract.yaml: {_KEY} entry {index} has no recommendation"
-            raise ValueError(msg)
+        fields = cast("dict[str, object]", entry)
         return RoundDecision(
-            round=RoundEntry.round_number(entry),
-            author=RoundEntry.text(entry, "author"),
-            recommendation=recommendation,
+            round=RoundEntry.round_number(fields),
+            author=RoundDecisions._text(index, fields, "author"),
+            recommendation=RoundDecisions._text(index, fields, "recommendation"),
         )
+
+    @staticmethod
+    def _text(index: int, entry: Mapping[str, object], field: str) -> str:
+        """Return a required string field, stripped; anything else is corruption.
+
+        Ethos writes both fields as non-blank strings. Coercing a number or a
+        missing value to text would file an attribution ethos never made.
+        """
+        value = entry.get(field)
+        if value is not None and not isinstance(value, str):
+            msg = f"contract.yaml: {_KEY} entry {index} {field} is not a string"
+            raise ValueError(msg)
+        text = (value or "").strip()
+        if not text:
+            msg = f"contract.yaml: {_KEY} entry {index} has no {field}"
+            raise ValueError(msg)
+        return text
