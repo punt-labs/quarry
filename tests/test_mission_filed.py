@@ -4,14 +4,27 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from quarry.api import ShowRequest
 from quarry.mission_filed import FiledRounds
-from quarry.mission_memory import MissionMemoryComposer
-from quarry.mission_review import FiledReview
+from quarry.mission_memory import MissionMemoryComposer, MissionMemorySync
+from quarry.mission_review import FiledState
+from quarry.mission_store import MissionStore
+from quarry.mission_sync_types import SyncOptions
 from tests.inproc_daemon import InProcessDaemon
-from tests.mission_fixtures import Rounds
+from tests.mission_fixtures import (
+    CLOSED_MISSION,
+    PIVOT_BY_RMH,
+    MissionTree,
+    Rounds,
+    repo_with_missions,
+)
 
 if TYPE_CHECKING:
     from pathlib import Path
+
+    from quarry.api import RememberRequest
+    from quarry.client import QuarryClient
+    from quarry.mission_sync_types import MissionSyncOutcome
 
 
 class TestIdentityCheckRoundTrip:
@@ -43,8 +56,8 @@ class TestIdentityCheckRoundTrip:
             assert client.await_task(client.remember(request).task_id).is_completed
             stored = FiledRounds(client).lookup(request.name, request.collection)
             assert stored is not None
-            assert stored.review == FiledReview.of(round_)
-            assert not stored.needs_refile(FiledReview.of(round_))
+            assert stored.state == FiledState.of(round_)
+            assert not stored.needs_refile(FiledState.of(round_))
 
     def test_a_different_round_under_the_same_name_never_replaces_the_first(
         self, tmp_path: Path
@@ -80,3 +93,92 @@ class TestIdentityCheckRoundTrip:
             restored = FiledRounds(client).lookup(first.name, first.collection)
             assert restored is not None
             assert restored.header == other_header
+
+
+class TestSyncSettlesAgainstARealDaemon:
+    """Whole syncs from several checkouts against the real daemon's storage."""
+
+    @staticmethod
+    def _sync(client: QuarryClient, checkout: Path) -> MissionSyncOutcome:
+        store = MissionStore.for_repo(checkout)
+        assert store is not None
+        outcome = MissionMemorySync(client, SyncOptions()).run(
+            store.scan(CLOSED_MISSION)
+        )
+        assert outcome.errors == ()
+        return outcome
+
+    @staticmethod
+    def _round_one(checkout: Path) -> RememberRequest:
+        store = MissionStore.for_repo(checkout)
+        assert store is not None
+        (_header, request), *_rest = MissionMemorySync.requests(
+            store.scan(CLOSED_MISSION)
+        )
+        return request
+
+    def test_a_previous_release_filing_settles_with_no_ping_pong(
+        self, tmp_path: Path
+    ) -> None:
+        prose = repo_with_missions(tmp_path / "prose")
+        MissionTree.decide(prose, [PIVOT_BY_RMH], keep_prose=True)
+        thin = repo_with_missions(tmp_path / "thin")
+        MissionTree.decide(thin, [PIVOT_BY_RMH], keep_prose=False)
+        fullest = self._round_one(prose)
+        header = fullest.content.splitlines()[0]
+        old = fullest.model_copy(
+            update={
+                "content": (
+                    f"{header}\n\nWorker verdict (self-assessed): pass, "
+                    "confidence 0.85\nEvaluator reflection: none — mission "
+                    "closed at round 2\n\n## Worker report\nDesign complete.\n"
+                )
+            }
+        )
+        daemon = InProcessDaemon(tmp_path / "daemon")
+        with daemon.client(settle=True) as client:
+            assert client.await_task(client.remember(old).task_id).is_completed
+            assert fullest.name in self._sync(client, thin).filed
+            assert fullest.name in self._sync(client, prose).filed
+            for checkout in (thin, prose, thin, prose):
+                assert fullest.name in self._sync(client, checkout).skipped
+            page = client.show_page(
+                ShowRequest(
+                    document=fullest.name, collection=fullest.collection, page=1
+                )
+            )
+            assert "converging: false" in page.text
+
+    def test_a_result_that_arrives_late_is_filed_once(self, tmp_path: Path) -> None:
+        checkout = repo_with_missions(tmp_path / "repo")
+        results = MissionTree.directory(checkout) / "results.yaml"
+        complete = results.read_text()
+        MissionTree.edit(checkout, "results", lambda rows: rows[1:])
+        name = self._round_one(checkout).name
+        daemon = InProcessDaemon(tmp_path / "daemon")
+        with daemon.client(settle=True) as client:
+            assert name in self._sync(client, checkout).filed
+            assert name in self._sync(client, checkout).skipped
+            results.write_text(complete)
+            assert name in self._sync(client, checkout).filed
+            assert name in self._sync(client, checkout).skipped
+
+    def test_a_scrubbed_review_reads_back_as_unchanged(self, tmp_path: Path) -> None:
+        """The daemon redacts the address; the stored state still matches."""
+        checkout = repo_with_missions(tmp_path / "repo")
+        MissionTree.edit(
+            checkout,
+            "reflections",
+            lambda rows: [
+                {
+                    **rows[0],
+                    "author": "rmh someone@example.com",
+                    "recommendation": "pivot to /home/someone/plan.md",
+                }
+            ],
+        )
+        name = self._round_one(checkout).name
+        daemon = InProcessDaemon(tmp_path / "daemon")
+        with daemon.client(settle=True) as client:
+            assert name in self._sync(client, checkout).filed
+            assert name in self._sync(client, checkout).skipped

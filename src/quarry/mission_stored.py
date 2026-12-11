@@ -2,19 +2,19 @@
 
 from __future__ import annotations
 
-from typing import Self, final
+from typing import Self, final, override
 
-from quarry.mission_review import FiledReview
+from quarry.mission_review import FiledState
 
 
-@final
 class StoredRound:
     """A filed round: its first page and whether every page was indexed.
 
     The first page holds everything the sync compares — the identity header
-    and the ``Filed review:`` line — so later pages are never read. A filing
-    the daemon indexed only partly is still identified by its first page, and
-    reads as incomplete rather than as an error, so the sync can repair it.
+    and the ``Filed state:`` line under it — so later pages are never read. A
+    filing the daemon indexed only partly is still identified by its first
+    page, and reads as incomplete rather than as an error, so the sync can
+    repair it.
     """
 
     __slots__ = ("_complete", "_first_page")
@@ -36,16 +36,53 @@ class StoredRound:
         return lines[0].strip() if lines else ""
 
     @property
-    def review(self) -> FiledReview | None:  # None: filed before the review line
-        """Return the review the stored filing records."""
-        return FiledReview.find(self._first_page)
+    def state(self) -> FiledState | None:  # None: filed before the state line
+        """Return the state the stored filing records."""
+        return FiledState.read(self._first_page)
 
-    def needs_refile(self, composed: FiledReview) -> bool:
+    def holds(self, header: str) -> bool:
+        """Return whether this filing is the round whose first line is *header*."""
+        return self.header == header
+
+    def needs_refile(self, composed: FiledState) -> bool:
         """Return whether a round composing *composed* should replace this filing.
 
-        An incomplete filing is always replaced. A complete one is replaced
-        only when *composed* supersedes what it holds, so the write can only
-        put back the same review or a fuller one.
+        A filing is replaced by a state that replaces it, and an incomplete
+        one is also repaired by a state at least as full.
         """
-        stored = FiledReview.find(self._first_page)
-        return not self._complete or composed.supersedes(stored)
+        stored = self.state
+        return composed.replaces(stored) or self._repairable_by(composed, stored)
+
+    def _repairable_by(
+        self,
+        composed: FiledState,
+        stored: FiledState | None,  # None: filed before the state line
+    ) -> bool:
+        """Return whether an incomplete filing may be rewritten by *composed*."""
+        return not self._complete and composed.repairs(stored)
+
+
+@final
+class LostFirstPage(StoredRound):
+    """A filing the daemon lists as incomplete whose first page was not indexed.
+
+    Only the listing vouches for it: it named this exact document in this
+    collection, so it is this round's filing, and nothing on the daemon says
+    what it holds. It is therefore always rewritten, which repairs it.
+    """
+
+    __slots__ = ()
+
+    def __new__(cls) -> Self:
+        """Hold an incomplete filing with no readable first page."""
+        return super().__new__(cls, "", complete=False)
+
+    @override
+    def holds(self, header: str) -> bool:
+        """Return true: the listing matched the exact name, and no page disagrees."""
+        return True
+
+    @override
+    def needs_refile(self, composed: FiledState) -> bool:
+        """Return true: there is no stored state to compare *composed* against."""
+        return True

@@ -2,35 +2,50 @@
 
 from __future__ import annotations
 
-from quarry.mission_review import FiledReview
-from quarry.mission_stored import StoredRound
+from quarry.mission_review import FiledState
+from quarry.mission_stored import LostFirstPage, StoredRound
 
-_FULL = FiledReview("full reflection", "rmh", "pivot")
-_DECIDED = FiledReview("decision", "rmh", "pivot")
-_PAGE = f"# Mission m-1 — round 1\n\nWorker verdict: pass\n{_DECIDED.line()}\n"
+_HEADER = "# Mission m-1 — round 1"
+_DECIDED_LINE = (
+    "Filed state: v1 result=yes review=decision source=contract digest=aaaaaaaaaaaaaaaa"
+)
+_FULL_LINE = _DECIDED_LINE.replace("review=decision", "review=full")
+_PAGE = f"{_HEADER}\n{_DECIDED_LINE}\n\nWorker verdict: pass\n"
+_DECIDED = FiledState.required(_PAGE)
+_FULL = FiledState.required(f"{_HEADER}\n{_FULL_LINE}\n")
 
 
 class TestStoredRound:
     def test_header_is_the_first_stored_line(self) -> None:
         stored = StoredRound(f"\n  {_PAGE}", complete=True)
         assert stored.header == "# Mission m-1 — round 1"
+        assert stored.holds(_HEADER)
+        assert not stored.holds("# Mission m-2 — round 1")
 
     def test_an_empty_document_has_an_empty_header(self) -> None:
         assert StoredRound("", complete=True).header == ""
 
-    def test_the_review_line_is_read_from_the_first_page(self) -> None:
-        assert StoredRound(_PAGE, complete=True).review == _DECIDED
+    def test_the_state_is_read_from_the_first_page(self) -> None:
+        assert StoredRound(_PAGE, complete=True).state == _DECIDED
 
-    def test_a_filing_without_the_line_has_no_review(self) -> None:
-        assert StoredRound("# Mission m-1 — round 1\n", complete=True).review is None
+    def test_a_filing_without_the_line_has_no_state(self) -> None:
+        assert StoredRound(f"{_HEADER}\n", complete=True).state is None
 
-    def test_the_same_review_needs_no_refile(self) -> None:
+    def test_the_same_state_needs_no_refile(self) -> None:
         assert not StoredRound(_PAGE, complete=True).needs_refile(_DECIDED)
 
-    def test_a_fuller_review_needs_a_refile(self) -> None:
+    def test_a_fuller_state_needs_a_refile(self) -> None:
         assert StoredRound(_PAGE, complete=True).needs_refile(_FULL)
 
-    def test_an_incomplete_filing_needs_a_refile_even_with_the_same_review(
-        self,
-    ) -> None:
+    def test_an_incomplete_filing_is_repaired_by_the_same_state(self) -> None:
         assert StoredRound(_PAGE, complete=False).needs_refile(_DECIDED)
+
+    def test_an_incomplete_filing_is_not_repaired_by_a_thinner_state(self) -> None:
+        full_page = f"{_HEADER}\n{_FULL_LINE}\n"
+        assert not StoredRound(full_page, complete=False).needs_refile(_DECIDED)
+
+    def test_a_filing_without_its_first_page_is_always_rewritten(self) -> None:
+        headless = LostFirstPage()
+        assert headless.holds(_HEADER)
+        assert headless.state is None
+        assert headless.needs_refile(_DECIDED)

@@ -5,11 +5,14 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Self, final
 
 from quarry.api import ShowRequest
-from quarry.mission_stored import StoredRound
+from quarry.client import HttpError
+from quarry.mission_stored import LostFirstPage, StoredRound
 
 if TYPE_CHECKING:
     from quarry.api import DocumentInfo
     from quarry.client import QuarryClient
+
+_NOT_FOUND = 404
 
 
 @final
@@ -43,14 +46,27 @@ class FiledRounds:
         The lookup is scoped to *collection* — the same one the remember
         names — so only this worker's memory of the round counts as filed.
         Any daemon failure propagates so the caller records it instead of
-        treating the round as filed.
+        treating the round as filed — except a missing first page of a filing
+        the listing reports incomplete: that filing exists under exactly this
+        name and lost its first page, so it is returned for repair rather than
+        erroring on every sync.
         """
         if (info := self._listing(collection).get(name)) is None:
             return None
-        page = self._client.show_page(
-            ShowRequest(document=name, collection=collection, page=1)
-        )
-        return StoredRound(page.text, complete=info.indexed_pages >= info.total_pages)
+        complete = info.indexed_pages >= info.total_pages
+        return self._first_page(name, collection, complete=complete)
+
+    def _first_page(self, name: str, collection: str, *, complete: bool) -> StoredRound:
+        """Read the first page of a filing the listing names."""
+        try:
+            page = self._client.show_page(
+                ShowRequest(document=name, collection=collection, page=1)
+            )
+        except HttpError as exc:
+            if complete or exc.status != _NOT_FOUND:
+                raise
+            return LostFirstPage()
+        return StoredRound(page.text, complete=complete)
 
     def _listing(self, collection: str) -> dict[str, DocumentInfo]:
         if (listing := self._listings.get(collection)) is None:

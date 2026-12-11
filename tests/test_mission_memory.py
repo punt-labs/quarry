@@ -26,11 +26,18 @@ from quarry.mission_memory import MissionMemoryComposer, MissionMemorySync
 from quarry.mission_record import MissionRecord
 from quarry.mission_records import MissionRound
 from quarry.mission_store import MissionScan, MissionStore
-from quarry.mission_sync_types import SyncOptions
-from tests.mission_fixtures import CLOSED_MISSION, Rounds, repo_with_missions
+from quarry.mission_sync_types import MissionSyncOutcome, SyncOptions
+from tests.mission_fixtures import (
+    CLOSED_MISSION,
+    CONTINUE_BY_DJB,
+    PIVOT_BY_RMH,
+    MissionTree,
+    Rounds,
+    repo_with_missions,
+)
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Callable, Mapping
 
 runner = CliRunner()
 
@@ -224,8 +231,12 @@ class TestComposer:
         doc = MissionMemoryComposer.document(Rounds.contract(), Rounds.full())
         lines = doc.splitlines()
         assert lines[0] == _EXPECTED_HEADER
-        assert lines[2] == "Worker verdict (self-assessed): pass, confidence 0.90"
-        assert lines[3] == (
+        assert lines[1].startswith(
+            "Filed state: v1 result=yes review=full source=reflection digest="
+        )
+        assert lines[2] == ""
+        assert lines[3] == "Worker verdict (self-assessed): pass, confidence 0.90"
+        assert lines[4] == (
             "Evaluator reflection: continue (converging: true), authored by claude"
         )
         order = [
@@ -649,7 +660,9 @@ class TestUpgradeOnlyRefile:
 
     def test_a_late_decision_only_sync_keeps_a_full_filing(self, repo: Path) -> None:
         """The checkout without the prose must not overwrite the one with it."""
-        full = _first_closed_request(repo)
+        prose = repo_with_missions(repo.parent / "prose")
+        TestInlineRoundDecisions.decide_with_local_reflection(prose, _PIVOT_BY_RMH)
+        full = _first_closed_request(prose)
         _adopt_inline_decisions(repo, [_PIVOT_BY_RMH])
         decided = _first_closed_request(repo)
         assert "## Reflection signals" not in decided.content
@@ -661,6 +674,7 @@ class TestUpgradeOnlyRefile:
     def test_a_decision_only_filing_is_upgraded_by_the_reflection(
         self, repo: Path
     ) -> None:
+        TestInlineRoundDecisions.decide_with_local_reflection(repo, _PIVOT_BY_RMH)
         full = _first_closed_request(repo)
         other = repo.parent / "other"
         _adopt_inline_decisions(repo_with_missions(other), [_PIVOT_BY_RMH])
@@ -770,3 +784,241 @@ class TestFourSurfaceParity:
         mcp_requests = [RememberRequest.model_validate(b) for b in via_mcp.remembered]
         assert cli_requests == mcp_requests
         assert len(cli_requests) == 3
+
+
+def _composed_in(root: Path, *edits: Callable[[Path], None]) -> RememberRequest:
+    """Return round 1 of the closed fixture as a checkout at *root* composes it."""
+    checkout = repo_with_missions(root)
+    for edit in edits:
+        edit(checkout)
+    return _first_closed_request(checkout)
+
+
+def _decided(checkout: Path) -> None:
+    MissionTree.decide(checkout, [PIVOT_BY_RMH], keep_prose=False)
+
+
+def _decided_with_prose(checkout: Path) -> None:
+    MissionTree.decide(checkout, [PIVOT_BY_RMH], keep_prose=True)
+
+
+def _overruled(checkout: Path) -> None:
+    MissionTree.decide(checkout, [CONTINUE_BY_DJB], keep_prose=True)
+
+
+def _unreflected(checkout: Path) -> None:
+    (MissionTree.directory(checkout) / "reflections.yaml").unlink()
+
+
+def _resultless(checkout: Path) -> None:
+    MissionTree.edit(checkout, "results", lambda rows: rows[1:])
+
+
+def _previous_release_body(header: str, *free_text: str) -> str:
+    """Return a round memory as the release before the state line filed it."""
+    lines = [
+        header,
+        "",
+        "Worker verdict (self-assessed): pass, confidence 0.85",
+        "Evaluator reflection: none — mission closed at round 2",
+        *free_text,
+        "",
+        "## Worker report",
+        "Design complete.",
+    ]
+    return "\n".join(lines) + "\n"
+
+
+class TestFiledStateRefile:
+    """A stored round is replaced only by what settles: no downgrade, no ping-pong."""
+
+    @staticmethod
+    def _run(repo: Path, daemon: FakeDaemon) -> MissionSyncOutcome:
+        return MissionMemorySync(daemon.client(), SyncOptions()).run(
+            _scan(repo, CLOSED_MISSION)
+        )
+
+    @staticmethod
+    def _written(daemon: FakeDaemon, name: str) -> list[dict[str, object]]:
+        return [r for r in daemon.remembered if r["name"] == name]
+
+    def test_a_none_review_never_replaces_a_stored_decision(
+        self, tmp_path: Path
+    ) -> None:
+        decided = _composed_in(tmp_path / "decided", _decided)
+        bare = repo_with_missions(tmp_path / "bare")
+        _unreflected(bare)
+        daemon = FakeDaemon({(decided.collection, decided.name): decided.content})
+        outcome = self._run(bare, daemon)
+        assert decided.name in outcome.skipped
+        assert self._written(daemon, decided.name) == []
+
+    def test_a_none_review_never_replaces_a_stored_full_reflection(
+        self, tmp_path: Path
+    ) -> None:
+        full = _composed_in(tmp_path / "full")
+        bare = repo_with_missions(tmp_path / "bare")
+        _unreflected(bare)
+        daemon = FakeDaemon({(full.collection, full.name): full.content})
+        outcome = self._run(bare, daemon)
+        assert full.name in outcome.skipped
+
+    def test_a_previous_release_filing_is_replaced_by_a_contract_decision(
+        self, tmp_path: Path
+    ) -> None:
+        decided_repo = repo_with_missions(tmp_path / "decided")
+        _decided(decided_repo)
+        decided = _first_closed_request(decided_repo)
+        header = decided.content.splitlines()[0]
+        old = _previous_release_body(header)
+        daemon = FakeDaemon({(decided.collection, decided.name): old})
+        outcome = self._run(decided_repo, daemon)
+        assert decided.name in outcome.filed
+        (write,) = self._written(daemon, decided.name)
+        assert write["overwrite"] is True
+        assert write["content"] == decided.content
+
+    def test_a_previous_release_filing_is_replaced_when_the_contract_refuses(
+        self, tmp_path: Path
+    ) -> None:
+        """The local reflection is refused; the contract's decision is filed."""
+        overruled_repo = repo_with_missions(tmp_path / "overruled")
+        _overruled(overruled_repo)
+        composed = _first_closed_request(overruled_repo)
+        old = _previous_release_body(composed.content.splitlines()[0])
+        daemon = FakeDaemon({(composed.collection, composed.name): old})
+        outcome = self._run(overruled_repo, daemon)
+        assert composed.name in outcome.filed
+
+    def test_a_stale_reflection_never_restores_what_the_contract_refused(
+        self, tmp_path: Path
+    ) -> None:
+        overruled = _composed_in(tmp_path / "current", _overruled)
+        stale = repo_with_missions(tmp_path / "stale")
+        daemon = FakeDaemon({(overruled.collection, overruled.name): overruled.content})
+        outcome = self._run(stale, daemon)
+        assert overruled.name in outcome.skipped
+        assert self._written(daemon, overruled.name) == []
+
+    def test_an_empty_author_does_not_abort_the_sync(self, tmp_path: Path) -> None:
+        def anonymous(checkout: Path) -> None:
+            MissionTree.edit(
+                checkout,
+                "reflections",
+                lambda rows: [{**rows[0], "author": ""}],
+            )
+
+        composed = _composed_in(tmp_path / "anon", anonymous)
+        daemon = FakeDaemon({(composed.collection, composed.name): composed.content})
+        outcome = self._run(tmp_path / "anon", daemon)
+        assert outcome.errors == ()
+        assert composed.name in outcome.skipped
+
+    @pytest.mark.parametrize(
+        "recommendation",
+        ["pivot, then stop", "pivot\n# Rethink the plan", "Filed review: none"],
+    )
+    def test_free_text_in_the_review_reads_back_as_unchanged(
+        self, tmp_path: Path, recommendation: str
+    ) -> None:
+        def odd(checkout: Path) -> None:
+            MissionTree.edit(
+                checkout,
+                "reflections",
+                lambda rows: [{**rows[0], "recommendation": recommendation}],
+            )
+
+        composed = _composed_in(tmp_path / "odd", odd)
+        daemon = FakeDaemon({(composed.collection, composed.name): composed.content})
+        outcome = self._run(tmp_path / "odd", daemon)
+        assert outcome.errors == ()
+        assert composed.name in outcome.skipped
+
+    def test_a_marker_in_old_free_text_does_not_pass_for_the_state(
+        self, tmp_path: Path
+    ) -> None:
+        decided_repo = repo_with_missions(tmp_path / "decided")
+        _decided(decided_repo)
+        decided = _first_closed_request(decided_repo)
+        old = _previous_release_body(
+            decided.content.splitlines()[0],
+            "Filed review: full reflection by rmh, pivot",
+            "Filed state: v1 result=yes review=full source=contract "
+            "digest=0000000000000000",
+        )
+        daemon = FakeDaemon({(decided.collection, decided.name): old})
+        outcome = self._run(decided_repo, daemon)
+        assert decided.name in outcome.filed
+
+    def test_an_unreadable_state_line_is_one_round_error(self, tmp_path: Path) -> None:
+        first, second = (
+            req
+            for _h, req in MissionMemorySync.requests(
+                _scan(repo_with_missions(tmp_path / "r"), CLOSED_MISSION)
+            )
+        )
+        header = first.content.splitlines()[0]
+        corrupt = f"{header}\nFiled state: v9 result=perhaps\n\nWorker verdict: none\n"
+        daemon = FakeDaemon({(first.collection, first.name): corrupt})
+        outcome = self._run(tmp_path / "r", daemon)
+        assert len(outcome.errors) == 1
+        assert outcome.errors[0].startswith(f"{first.name}: ")
+        assert second.name in outcome.filed
+
+    def test_a_late_result_is_filed(self, tmp_path: Path) -> None:
+        early = _composed_in(tmp_path / "early", _resultless)
+        assert "Worker verdict: none" in early.content
+        later = repo_with_missions(tmp_path / "later")
+        daemon = FakeDaemon({(early.collection, early.name): early.content})
+        outcome = self._run(later, daemon)
+        assert early.name in outcome.filed
+
+    def test_a_partial_filing_is_not_replaced_by_a_thinner_review(
+        self, tmp_path: Path
+    ) -> None:
+        full = _composed_in(tmp_path / "full", _decided_with_prose)
+        thin = repo_with_missions(tmp_path / "thin")
+        _decided(thin)
+        key = (full.collection, full.name)
+        daemon = FakeDaemon({key: full.content}, dropped={key: {2}})
+        outcome = self._run(thin, daemon)
+        assert full.name in outcome.skipped
+        assert self._written(daemon, full.name) == []
+
+    def test_a_partial_filing_without_its_first_page_is_repaired(
+        self, tmp_path: Path
+    ) -> None:
+        full = _composed_in(tmp_path / "full")
+        key = (full.collection, full.name)
+        daemon = FakeDaemon({key: full.content}, dropped={key: {1}})
+        outcome = self._run(tmp_path / "full", daemon)
+        assert outcome.errors == ()
+        assert full.name in outcome.filed
+        (write,) = self._written(daemon, full.name)
+        assert write["overwrite"] is True
+
+    def test_checkouts_settle_on_the_fullest_admitted_filing(
+        self, tmp_path: Path
+    ) -> None:
+        """Contract-only, prose-holding and stale checkouts sync in turn."""
+        prose = repo_with_missions(tmp_path / "prose")
+        _decided_with_prose(prose)
+        thin = repo_with_missions(tmp_path / "thin")
+        _decided(thin)
+        stale = repo_with_missions(tmp_path / "stale")
+        fullest, thinner = _first_closed_request(prose), _first_closed_request(thin)
+        daemon = FakeDaemon()
+        for checkout in (thin, prose, thin, stale, prose, thin, stale):
+            self._run_and_store(checkout, daemon)
+        assert daemon.pages[(fullest.collection, fullest.name)] == fullest.content
+        writes = [r["content"] for r in self._written(daemon, fullest.name)]
+        assert writes == [thinner.content, fullest.content]
+
+    def _run_and_store(self, checkout: Path, daemon: FakeDaemon) -> None:
+        """Sync *checkout*, then store what it wrote, as the daemon would."""
+        before = len(daemon.remembered)
+        outcome = self._run(checkout, daemon)
+        assert outcome.errors == ()
+        for request in daemon.remembered[before:]:
+            key = (str(request["collection"]), str(request["name"]))
+            daemon.pages[key] = str(request["content"])
