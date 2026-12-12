@@ -445,7 +445,30 @@ class _RefusingLoader(_GraphLoader):
             raise _RefusalError.unconstructible(node, self.yaml_constructors) from None
 
 
-class _MissionLoader(_RefusingLoader):
+class _FirstWinsLoader(_RefusingLoader):
+    """A loader that builds only the pairs that survive a merge.
+
+    A key a mapping sets itself, or an earlier operand set, wins; PyYAML would
+    still build the value it overrides, which the graph did not read.
+    """
+
+    @override
+    def flatten_mapping(self, node: yaml.MappingNode) -> None:
+        """Flatten *node*'s merges, then drop each pair a later one overrides."""
+        super().flatten_mapping(node)
+        last = {
+            key.value: at
+            for at, (key, _) in enumerate(node.value)
+            if isinstance(key, yaml.ScalarNode)
+        }
+        node.value = [
+            (key, value)
+            for at, (key, value) in enumerate(node.value)
+            if not isinstance(key, yaml.ScalarNode) or last[key.value] == at
+        ]
+
+
+class _MissionLoader(_FirstWinsLoader):
     """A loader that reads scalars as yaml.v3 does and keeps their text.
 
     Both tables are built once, on this class, so the process-wide

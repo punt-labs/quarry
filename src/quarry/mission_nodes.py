@@ -22,6 +22,7 @@ _RATIO_LOW = 400_000
 _RATIO_HIGH = 4_000_000
 
 
+type _Edge = tuple[yaml.Node, set[str] | None, bool]
 type _OperandKeys = tuple[tuple[str | None, ...] | None, ...]
 
 
@@ -55,6 +56,7 @@ class NodeGraph:
         "_keys_of",
         "_operands",
         "_path",
+        "_quiet",
         "_strict",
     )
 
@@ -63,6 +65,7 @@ class NodeGraph:
     _operands: dict[int, tuple[_OperandKeys, ...]]
     _keys_of: dict[int, _OperandKeys]
     _count: int
+    _quiet: int
     _decodes: dict[int, int]
     _path: set[int]
     _aliased: int
@@ -79,6 +82,7 @@ class NodeGraph:
         self._operands = {}
         self._keys_of = {}
         self._count = 1  # the document node
+        self._quiet = 0
         self._decodes = {}
         self._path = set()
         self._aliased = 0
@@ -105,34 +109,76 @@ class NodeGraph:
         merges, whose values yaml.v3 does not decode.
         """
         decodes = 1
-        self._count += 1
+        self._bill(1)
         # Marked before its children: an anchor that contains its own alias ends.
         self._decodes[id(node)] = decodes
         self._path.add(id(node))
         if isinstance(node, yaml.MappingNode):
             self._record(node)
             decodes += self._merge_keys(node, merged)
-        for child, below in self._children(node, merged):
-            seen = self._decodes.get(id(child))
-            if seen is None:
-                decodes += self._walk(child, below)
-            elif id(child) in self._path:
-                msg = "an anchor contains itself"
-                raise MissionRefusalError(msg)
-            else:
-                self._alias(seen)
-                decodes += 1 + seen
+        for child, below, is_shadowed in self._children(node, merged):
+            decodes += self._visit(child, below, is_shadowed=is_shadowed)
         self._decodes[id(node)] = decodes
         self._path.discard(id(node))
         return decodes
 
-    def _alias(self, seen: int) -> None:
+    def _visit(
+        self, child: yaml.Node, below: set[str] | None, *, is_shadowed: bool
+    ) -> int:
+        """Return what *child* adds to its parent's decodes."""
+        seen = self._decodes.get(id(child))
+        if is_shadowed:
+            # Not decoded by yaml.v3, but PyYAML builds it where another mapping
+            # merges the same node, so it is read, uncharged and never refused.
+            if seen is None:
+                self._walk_quietly(child)
+            return 0
+        if seen is None:
+            return self._walk(child, below)
+        if id(child) in self._path:
+            if self._quiet:
+                return 0
+            msg = "an anchor contains itself"
+            raise MissionRefusalError(msg)
+        cost = self._aliased_cost(child, seen, below)
+        self._alias(cost)
+        return 1 + cost
+
+    def _walk_quietly(self, node: yaml.Node) -> None:
+        self._quiet += 1
+        try:
+            self._walk(node)
+        finally:
+            self._quiet -= 1
+
+    def _bill(self, decodes: int) -> None:
+        if not self._quiet:
+            self._count += decodes
+
+    def _aliased_cost(self, node: yaml.Node, seen: int, below: set[str] | None) -> int:
+        """Return the decodes an alias to *node* costs where it merges.
+
+        yaml.v3 reads every key of a merged mapping and the value of each key
+        not already set, so a shadowed value is not charged.
+        """
+        if below is None or not isinstance(node, yaml.MappingNode):
+            return seen
+        cost = 1
+        for key, value in node.value:
+            cost += self._decodes.get(id(key), 1)
+            if self._text(key) not in below:
+                cost += self._decodes.get(id(value), 1)
+        return cost
+
+    def _alias(self, cost: int) -> None:
         """Count an alias: its node, then its anchor's subtree decoded again.
 
         Only what is decoded inside an alias counts as aliased, as in yaml.v3.
         """
-        self._count += 1 + seen
-        self._aliased += seen
+        if self._quiet:
+            return
+        self._count += 1 + cost
+        self._aliased += cost
         self._refuse_aliasing(self._count)
 
     def _merge_keys(self, node: yaml.MappingNode, merged: set[str] | None) -> int:
@@ -142,16 +188,14 @@ class NodeGraph:
         """
         if merged is not None or not self._merges(node):
             return 0
-        self._count += len(node.value)
+        self._bill(len(node.value))
         return len(node.value)
 
     @staticmethod
     def _merges(node: yaml.MappingNode) -> bool:
         return any(key.tag == _MERGE_TAG for key, _ in node.value)
 
-    def _children(
-        self, node: yaml.Node, merged: set[str] | None
-    ) -> Iterator[tuple[yaml.Node, set[str] | None]]:
+    def _children(self, node: yaml.Node, merged: set[str] | None) -> Iterator[_Edge]:
         """Yield what yaml.v3 decodes under *node*, with the keys already set.
 
         A merge operand is given the one set of keys set so far, and its own
@@ -165,30 +209,30 @@ class NodeGraph:
 
     def _under_mapping(
         self, node: yaml.MappingNode, skip: set[str] | None
-    ) -> Iterator[tuple[yaml.Node, set[str] | None]]:
+    ) -> Iterator[_Edge]:
         for key, value in node.value:
-            yield key, None
-            if key.tag != _MERGE_TAG and (skip is None or self._text(key) not in skip):
-                yield value, None
+            yield key, None, False
+            if key.tag != _MERGE_TAG:
+                yield value, None, skip is not None and self._text(key) in skip
         # After the plain values: a mapping's own keys do not shadow its own
         # values, only what it merges.
         yield from self._merged_values(node, skip)
 
     def _merged_values(
         self, node: yaml.MappingNode, skip: set[str] | None
-    ) -> Iterator[tuple[yaml.Node, set[str]]]:
+    ) -> Iterator[_Edge]:
         merges = [value for key, value in node.value if key.tag == _MERGE_TAG]
         taken = set() if skip is None else skip
         if merges:
             taken.update(self._written(node))
         for value in merges:
-            yield value, taken
+            yield value, taken, False
 
     def _under_sequence(
         self, node: yaml.SequenceNode, merged: set[str] | None
-    ) -> Iterator[tuple[yaml.Node, set[str] | None]]:
+    ) -> Iterator[_Edge]:
         for item in node.value:
-            yield item, merged
+            yield item, merged, False
             if merged is not None:
                 merged.update(self._written(item))
 

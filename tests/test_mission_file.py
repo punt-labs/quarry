@@ -655,3 +655,35 @@ class TestExplicitIntSigns:
     @pytest.mark.parametrize(("written", "value"), [("+5", 5), ("-5", -5)])
     def test_one_sign_is_read(self, tmp_path: Path, written: str, value: int) -> None:
         assert _file(tmp_path, f"a: !!int {written}\n").mapping()["a"] == value
+
+
+class TestAShadowedMergeValueIsNotBuiltOrCharged:
+    """The key a mapping sets itself wins; the merged value under it is dropped."""
+
+    def test_the_explicit_value_wins_over_an_inline_operand(
+        self, tmp_path: Path
+    ) -> None:
+        text = "x: {e: [{n: 1}], <<: {e: [{n: 2}, {n: 3}]}}\n"
+        assert _file(tmp_path, text).mapping()["x"] == {"e": [{"n": 1}]}
+
+    def test_a_shadowed_value_is_built_where_another_mapping_merges_it(
+        self, tmp_path: Path
+    ) -> None:
+        text = "y: {k: 1, <<: &x {k: [{m: 1}]}}\nz: {<<: *x}\n"
+        assert _file(tmp_path, text).mapping()["z"] == {"k": [{"m": 1}]}
+
+    def test_a_result_with_a_shadowed_evidence_list_loads(self, tmp_path: Path) -> None:
+        text = (
+            "results:\n- round: 1\n  author: a\n  evidence: [{name: kept}]\n"
+            "  <<: {evidence: [{name: shadowed}]}\n"
+        )
+        (entry,) = _file(tmp_path, text).entries("results")
+        assert entry["evidence"] == [{"name": "kept"}]
+
+    def test_shadowed_values_are_not_charged_to_the_alias_budget(
+        self, tmp_path: Path
+    ) -> None:
+        big = ", ".join(str(i) for i in range(2000))
+        receivers = ", ".join(["{a: 1, <<: *big}"] * 400)
+        text = f"big: &big {{a: [{big}]}}\nrecv: [{receivers}]\n"
+        assert len(cast("list[object]", _file(tmp_path, text).mapping()["recv"])) == 400
