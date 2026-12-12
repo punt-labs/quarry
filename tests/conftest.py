@@ -44,6 +44,20 @@ def _pytest_tmp_base() -> Path:
     return candidate
 
 
+def _stamp_repository_boundary(base: Path) -> None:
+    """Make *base* a checkout boundary so no walk from a ``tmp_path`` leaves it.
+
+    Inside this repository the base is ``<repo>/.pytest-work``; without a
+    boundary, a walk up from any ``tmp_path`` project reaches the repository's
+    own enabled marker and vendored ethos tree. The ``.git`` must hold
+    something, or :class:`~quarry.git_marker.GitMarker` skips it. The home-cache
+    base used elsewhere has no repository above it and needs no stamp.
+    """
+    plant_repository(base)
+    (base / ".git" / "info").mkdir(exist_ok=True)
+    (base / ".git" / "info" / "exclude").write_text("*\n")
+
+
 @pytest.fixture()
 def unpinned_root() -> Generator[Path]:
     """Yield a repository root with no ethos sidecar in ANY ancestor directory.
@@ -73,6 +87,8 @@ def pytest_configure(config: pytest.Config) -> None:
     del config
     base = _pytest_tmp_base()
     base.mkdir(parents=True, exist_ok=True)
+    if base == _REPO_ROOT / ".pytest-work":
+        _stamp_repository_boundary(base)
     tempfile.tempdir = str(base)
 
 
