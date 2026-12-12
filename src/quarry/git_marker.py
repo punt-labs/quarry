@@ -2,12 +2,18 @@
 
 from __future__ import annotations
 
+import errno
 import stat
-from typing import TYPE_CHECKING, Self, final
+from contextlib import suppress
+from typing import TYPE_CHECKING, Final, Self, final
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
     from pathlib import Path
+
+
+# Looking at a ``.git`` that is absent, or a link that loops, is what git skips.
+_SKIPPED_ERRNOS: Final = frozenset({errno.ENOENT, errno.ELOOP})
 
 
 @final
@@ -67,29 +73,123 @@ class GitMarker:
             return True  # a dead link, or a directory that cannot be listed
 
     def is_accepted_by_git(self) -> bool:
-        """Report whether git itself would take this entry as a repository.
+        """Report whether git itself takes this entry as a repository.
 
-        Stricter than :meth:`is_repository`, which errs toward refusing a
-        write. This is for readers that must agree with git: a directory needs
-        a ``HEAD``, and a file needs a ``gitdir:`` line naming a directory.
-        Anything else makes git say "not a git repository".
+        Mirrors ethos's ``examineGit`` and ``usableGitDir``
+        (``internal/resolve/resolve.go``, ``internal/gitenv/gitenv.go``). A
+        directory needs a ``HEAD`` (a regular file, or a symlink into
+        ``refs/``) and ``objects/`` and ``refs/`` directories in its common
+        directory. A gitfile must name such a directory.
+
+        ``False`` means git skips the entry and looks in the parent: nothing
+        there, a link that leads nowhere, a FIFO, a directory that is not a
+        repository. Where git itself stops with an error instead of skipping
+        (a gitfile that is malformed or names no repository, an entry that
+        cannot be read), this raises ``OSError`` or ``ValueError``.
+        """
+        mode = self._stat_mode()
+        if mode is None:
+            return False
+        if stat.S_ISDIR(mode):
+            return self._usable_git_dir(self._path)
+        return stat.S_ISREG(mode) and self._gitfile_is_usable()
+
+    def _stat_mode(self) -> int | None:
+        """Return the mode of the entry git would open, or ``None`` if git skips it.
+
+        Nothing there and a link that loops or leads nowhere are skipped; any
+        other failure to look at the entry is an error git stops on.
         """
         try:
-            mode = self._path.stat().st_mode
-            if stat.S_ISDIR(mode):
-                return (self._path / "HEAD").is_file()
-            return stat.S_ISREG(mode) and self._gitfile_target().is_dir()
-        except (OSError, ValueError):
-            return False
+            return self._path.stat().st_mode
+        except OSError as exc:
+            if exc.errno in _SKIPPED_ERRNOS:
+                return None
+            raise
+
+    def _gitfile_is_usable(self) -> bool:
+        """Return ``True`` when the gitfile names a git directory, else raise."""
+        target = self._gitfile_target()
+        if not self._usable_git_dir(target):
+            msg = f"{self._path} names {target}, which is not a git directory"
+            raise ValueError(msg)
+        return True
 
     def _gitfile_target(self) -> Path:
-        """Return the directory a ``.git`` file's ``gitdir:`` line names."""
-        first = self._path.read_text(encoding="utf-8").partition("\n")[0]
-        prefix, _, target = first.partition(":")
-        if prefix != "gitdir" or not target.strip():
+        """Return the directory a gitfile names (``examineGit``).
+
+        The file is ``gitdir: `` at offset 0 and then a path; only trailing
+        CR and LF are stripped. A relative path is relative to the gitfile.
+        """
+        text = self._path.read_text(encoding="utf-8").rstrip("\r\n")
+        target = text.removeprefix("gitdir: ")
+        if target == text or not target:
             msg = f"no gitdir line in {self._path}"
             raise ValueError(msg)
-        return self.directory / target.strip()
+        return self.directory / target
+
+    @classmethod
+    def _usable_git_dir(cls, dot: Path) -> bool:
+        """Mirror ``usableGitDir``: HEAD, then ``objects/`` and ``refs/``."""
+        if not cls._head_is_usable(dot):
+            return False
+        common = cls._common_dir(dot)
+        return cls._is_searchable_dir(common / "objects") and cls._is_searchable_dir(
+            common / "refs"
+        )
+
+    @classmethod
+    def _head_is_usable(cls, dot: Path) -> bool:
+        """Accept a regular ``HEAD`` or a symlink into ``refs/``, dangling or not."""
+        head = dot / "HEAD"
+        if head.is_symlink():
+            return str(head.readlink()).startswith("refs/")
+        if not cls._is_regular_file(head):
+            return False
+        with head.open("rb"):
+            return True
+
+    @staticmethod
+    def _is_regular_file(path: Path) -> bool:
+        """Report whether *path* is a regular file, without opening anything."""
+        try:
+            return stat.S_ISREG(path.stat().st_mode)
+        except FileNotFoundError:
+            return False
+
+    @staticmethod
+    def _read_pointer(pointer: Path) -> str:
+        """Return the text of a regular file, or ``""`` for anything else."""
+        return pointer.read_text(encoding="utf-8").strip() if pointer.is_file() else ""
+
+    @classmethod
+    def _common_dir(cls, dot: Path) -> Path:
+        """Return the directory holding ``objects/`` and ``refs/`` for *dot*.
+
+        A linked worktree's git directory names it in ``commondir``.
+        """
+        pointer = dot / "commondir"
+        if not pointer.exists():
+            return dot
+        text = cls._read_pointer(pointer)
+        common = dot / text
+        if not (text and common.is_dir()):
+            msg = f"{pointer} does not name a directory"
+            raise ValueError(msg)
+        return common
+
+    @staticmethod
+    def _is_searchable_dir(path: Path) -> bool:
+        """Report whether *path* is a directory that can be searched."""
+        try:
+            mode = path.stat().st_mode
+        except FileNotFoundError:
+            return False
+        if not stat.S_ISDIR(mode):
+            return False
+        with suppress(FileNotFoundError):
+            (path / ".quarry-access-probe").lstat()
+        return True
 
     def is_present(self) -> bool:
         """Report whether the entry exists, a link that leads nowhere included."""

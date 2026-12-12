@@ -68,72 +68,118 @@ class TestRepoAncestors:
         ]
 
     @pytest.mark.parametrize("kind", INERT_KINDS)
-    def test_stops_at_an_inert_git_entry_yielding_nothing(
+    def test_an_inert_git_entry_is_passed_over_as_git_does(
         self, unpinned_root: Path, kind: str
     ) -> None:
-        """Ethos refuses a ``.git`` git does not accept; it never reads the repo above.
-
-        ``resolve.go`` ``walkedPast`` and ``unacceptedDotGit`` answer with an
-        error for an empty directory or a FIFO that git passed over, so a pin
-        from the enclosing checkout must not attribute the session either.
-        """
+        """Git skips a ``.git`` it does not accept and finds the repository above."""
         child = unpinned_root / "child"
         child.mkdir()
         plant_inert_git(child, kind)
-        assert list(EthosTree(child).repo_ancestors()) == []
+        assert list(EthosTree(child).repo_ancestors()) == [unpinned_root.resolve()]
 
-    @pytest.mark.parametrize("kind", INERT_KINDS)
-    def test_an_inert_git_entry_hides_the_enclosing_checkouts_pin(
-        self, unpinned_root: Path, kind: str
+    def test_a_git_directory_holding_only_head_is_passed_over(
+        self, unpinned_root: Path
     ) -> None:
-        pin = unpinned_root / ".punt-labs" / "ethos.yaml"
-        pin.parent.mkdir(parents=True, exist_ok=True)
-        pin.write_text("agent: claude\n")
+        """``usableGitDir`` also wants ``objects/`` and ``refs/``; git agrees."""
         child = unpinned_root / "child"
-        deep = child / "src"
-        deep.mkdir(parents=True)
-        plant_inert_git(child, kind)
-        assert pin not in list(EthosTree(deep).pin_files())
+        (child / ".git").mkdir(parents=True)
+        (child / ".git" / "HEAD").write_text("ref: refs/heads/main\n")
+        assert list(EthosTree(child).repo_ancestors()) == [unpinned_root.resolve()]
 
-    def test_stops_at_a_git_directory_with_no_head(self, unpinned_root: Path) -> None:
-        """Git says "not a git repository"; ethos refuses; so must quarry."""
-        pin = unpinned_root / ".punt-labs" / "ethos.yaml"
-        pin.parent.mkdir(parents=True, exist_ok=True)
-        pin.write_text("agent: claude\n")
+    def test_a_git_directory_with_no_head_is_passed_over(
+        self, unpinned_root: Path
+    ) -> None:
         child = unpinned_root / "child"
         (child / ".git").mkdir(parents=True)
         (child / ".git" / "junk").write_text("x")
-        assert list(EthosTree(child).repo_ancestors()) == []
+        assert list(EthosTree(child).repo_ancestors()) == [unpinned_root.resolve()]
+
+    def test_a_head_that_is_a_directory_is_passed_over(
+        self, unpinned_root: Path
+    ) -> None:
+        child = unpinned_root / "child"
+        plant_repository(child)
+        (child / ".git" / "HEAD").unlink()
+        (child / ".git" / "HEAD").mkdir()
+        assert list(EthosTree(child).repo_ancestors()) == [unpinned_root.resolve()]
+
+    def test_a_head_symlink_into_refs_is_a_repository_even_when_unborn(
+        self, unpinned_root: Path
+    ) -> None:
+        child = unpinned_root / "child"
+        plant_repository(child)
+        (child / ".git" / "HEAD").unlink()
+        (child / ".git" / "HEAD").symlink_to("refs/heads/unborn")
+        assert list(EthosTree(child).repo_ancestors()) == [child.resolve()]
+
+    def test_a_head_symlink_elsewhere_is_passed_over(self, unpinned_root: Path) -> None:
+        child = unpinned_root / "child"
+        plant_repository(child)
+        (child / ".git" / "HEAD").unlink()
+        (child / ".git" / "HEAD").symlink_to("../elsewhere")
+        assert list(EthosTree(child).repo_ancestors()) == [unpinned_root.resolve()]
 
     @pytest.mark.parametrize(
         "content", ["", "garbage\n", "gitdir: /does/not/exist\n", "gitdir:\n"]
     )
-    def test_stops_at_a_git_file_with_no_valid_gitdir(
+    def test_stops_at_a_git_file_git_cannot_follow(
         self, unpinned_root: Path, content: str
     ) -> None:
+        """Git dies on a malformed or dangling gitfile instead of looking upward."""
         child = unpinned_root / "child"
         child.mkdir()
         (child / ".git").write_text(content)
         assert list(EthosTree(child).repo_ancestors()) == []
 
-    def test_a_git_file_naming_a_directory_is_a_root(self, unpinned_root: Path) -> None:
+    def test_a_git_file_naming_a_directory_without_objects_stops_the_walk(
+        self, unpinned_root: Path
+    ) -> None:
         gitdir = unpinned_root / "elsewhere"
         gitdir.mkdir()
+        (gitdir / "HEAD").write_text("ref: refs/heads/main\n")
+        worktree = unpinned_root / "wt"
+        worktree.mkdir()
+        (worktree / ".git").write_text(f"gitdir: {gitdir}\n")
+        assert list(EthosTree(worktree).repo_ancestors()) == []
+
+    def test_a_git_file_naming_a_directory_is_a_root(self, unpinned_root: Path) -> None:
+        gitdir = unpinned_root / "elsewhere"
+        plant_repository(gitdir.parent / "holder")
+        (gitdir).mkdir()
+        (gitdir / "HEAD").write_text("ref: refs/heads/main\n")
+        (gitdir / "objects").mkdir()
+        (gitdir / "refs").mkdir()
         worktree = unpinned_root / "wt"
         worktree.mkdir()
         (worktree / ".git").write_text(f"gitdir: {gitdir}\n")
         assert list(EthosTree(worktree).repo_ancestors()) == [worktree.resolve()]
 
+    def test_a_linked_worktree_gitdir_uses_its_commondir(
+        self, unpinned_root: Path
+    ) -> None:
+        main = unpinned_root / "main"
+        plant_repository(main)
+        linked = main / ".git" / "worktrees" / "wt"
+        linked.mkdir(parents=True)
+        (linked / "HEAD").write_text("ref: refs/heads/wt\n")
+        (linked / "commondir").write_text("../..\n")
+        worktree = unpinned_root / "wt"
+        worktree.mkdir()
+        (worktree / ".git").write_text(f"gitdir: {linked}\n")
+        assert list(EthosTree(worktree).repo_ancestors()) == [worktree.resolve()]
+
     @pytest.mark.parametrize("target", [".git", "missing"])
-    def test_stops_at_a_dead_git_symlink_without_reading_above(
+    def test_a_dead_git_symlink_is_passed_over_as_git_does(
         self, unpinned_root: Path, target: str
     ) -> None:
-        """A link git cannot follow is skipped by git and refused by ethos."""
         child = unpinned_root / "child"
         deep = child / "src"
         deep.mkdir(parents=True)
         (child / ".git").symlink_to(target)
-        assert list(EthosTree(deep).repo_ancestors()) == [deep.resolve()]
+        assert list(EthosTree(deep).repo_ancestors()) == [
+            deep.resolve(),
+            unpinned_root.resolve(),
+        ]
 
     def test_a_home_that_is_a_checkout_is_the_repo_root(
         self, unpinned_root: Path

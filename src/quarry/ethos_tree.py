@@ -72,21 +72,17 @@ class EthosTree:
         pin and the vendored sidecar — so the two cannot disagree about which
         directories belong to "this repo". It is bounded three ways.
 
-        It stops at the first ancestor holding a ``.git`` entry. When git
-        would take that entry as a repository
-        (:meth:`GitMarker.is_accepted_by_git`: a directory with a ``HEAD``, or
-        a worktree file whose ``gitdir:`` names a directory) the root itself is
-        yielded last, so nothing above the checkout is ever consulted. The
-        operator's home is no exception: a dotfiles checkout is a root like any
-        other, and a home inside a checkout does not end the walk.
+        It stops at the first ancestor whose ``.git`` git accepts as a
+        repository (:meth:`GitMarker.is_accepted_by_git`); that root is yielded
+        last, so nothing above the checkout is consulted. The operator's home
+        is no exception: a dotfiles checkout is a root like any other.
 
-        Any other ``.git`` entry (an empty directory, a FIFO, a directory with
-        no ``HEAD``, a file with no valid ``gitdir:``, a link that leads
-        nowhere) ends the walk with nothing yielded for that directory: ethos
-        refuses to answer for a ``.git`` git rejects, rather than answering for
-        the enclosing repository, so a session there is left unattributed.
-        Capture's ignore check may treat such an entry differently; this walk
-        follows ethos.
+        A ``.git`` git skips (an empty directory, a FIFO, a directory without
+        ``HEAD``, ``objects/`` or ``refs/``, a link that leads nowhere) is
+        passed over and yields nothing, as git's own walk continues to the
+        parent. Where git stops with an error (a malformed gitfile, an entry
+        that cannot be read) the walk ends, so nothing above is attributed.
+        Capture's ignore check is stricter and fails closed on such entries.
 
         The directories are those git examines (:class:`GitWalk`, a port of
         ethos's ``gitenv.WalkEnv``): the start always, then parents up to a
@@ -94,12 +90,22 @@ class EthosTree:
         filesystem boundary.
         """
         for ancestor in GitWalk(self._start).directories():
-            marker = GitMarker(ancestor)
-            if marker.is_present():
-                if marker.is_accepted_by_git():
-                    yield ancestor
+            is_candidate, ends_walk = self._examine(GitMarker(ancestor))
+            if is_candidate:
+                yield ancestor
+            if ends_walk:
                 return
-            yield ancestor
+
+    @staticmethod
+    def _examine(marker: GitMarker) -> tuple[bool, bool]:
+        """Return whether the directory is yielded and whether the walk ends there."""
+        if not marker.is_present():
+            return True, False
+        try:
+            accepted = marker.is_accepted_by_git()
+        except (OSError, ValueError):
+            return False, True
+        return accepted, accepted
 
     def pin_files(self) -> Iterator[Path]:
         """Yield every candidate repo-pin path, nearest ancestor first.

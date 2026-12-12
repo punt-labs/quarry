@@ -28,9 +28,11 @@ def plant_inert_git(directory: Path, kind: str) -> None:
 
 
 def plant_repository(directory: Path) -> None:
-    """Create ``directory/.git`` as a directory that holds a ``HEAD``."""
-    (directory / ".git").mkdir(parents=True, exist_ok=True)
-    (directory / ".git" / "HEAD").write_text("ref: refs/heads/main\n")
+    """Create ``directory/.git`` holding ``HEAD``, ``objects/`` and ``refs/``."""
+    dot = directory / ".git"
+    (dot / "objects").mkdir(parents=True, exist_ok=True)
+    (dot / "refs").mkdir(parents=True, exist_ok=True)
+    (dot / "HEAD").write_text("ref: refs/heads/main\n")
 
 
 @contextmanager
