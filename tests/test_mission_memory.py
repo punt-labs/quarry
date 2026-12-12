@@ -598,7 +598,7 @@ class TestInlineRoundDecisions:
             ("0x10", "16", False),
             ("007", "007", True),
             ("007", "7", False),
-            ("1e3", "1e3", True),
+            ("1.5e+3", "1.5e+3", True),
             ("1e3", "1000.0", False),
             ("True", "True", True),
             ("True", "true", False),
@@ -1294,19 +1294,17 @@ class TestFiledStateRefile:
         assert overruled.name in outcome.skipped
         assert self._written(daemon, overruled.name) == []
 
-    def test_an_empty_author_does_not_abort_the_sync(self, tmp_path: Path) -> None:
-        def anonymous(checkout: Path) -> None:
-            MissionTree.edit(
-                checkout,
-                "reflections",
-                lambda rows: [{**rows[0], "author": ""}],
-            )
-
-        composed = _composed_in(tmp_path / "anon", anonymous)
-        daemon = FakeDaemon({(composed.collection, composed.name): composed.content})
-        outcome = self._run(tmp_path / "anon", daemon)
-        assert outcome.errors == ()
-        assert composed.name in outcome.skipped
+    def test_a_blank_reflection_author_is_a_sync_error(self, tmp_path: Path) -> None:
+        """Ethos refuses a blank author (reflection.go:144); it is not filed."""
+        checkout = repo_with_missions(tmp_path / "anon")
+        MissionTree.edit(
+            checkout,
+            "reflections",
+            lambda rows: [{**rows[0], "author": ""}],
+        )
+        scan = _scan(checkout, CLOSED_MISSION)
+        assert len(scan.errors) == 1
+        assert MissionMemorySync.requests(scan) == []
 
     @pytest.mark.parametrize(
         "recommendation",

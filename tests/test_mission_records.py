@@ -117,3 +117,15 @@ class TestMissionRoundHalves:
 
     def test_neither_is_empty(self) -> None:
         assert MissionRound(1, None, None).is_empty is True
+
+
+class TestContractCreatedAt:
+    def test_absent_reads_empty(self) -> None:
+        assert _contract(created_at="").created_at == ""
+
+    @pytest.mark.parametrize(
+        ("value", "kind"), [(None, "null"), (5, "int"), (["a"], "list")]
+    )
+    def test_a_non_string_is_refused_by_kind(self, value: object, kind: str) -> None:
+        with pytest.raises(ValueError, match=rf"created_at .*\(got {kind}\)"):
+            _contract(created_at=value)

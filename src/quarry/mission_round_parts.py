@@ -3,14 +3,20 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from itertools import repeat
 from typing import TYPE_CHECKING, Self, final
 
-from quarry.mission_file import SourceMapping, TimestampText
+from quarry.mission_file import SourceMapping, SourceSequence, TimestampText
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
 _SOURCE = "reflections.yaml"
+# yaml.v3 decode.go:686-692: the YAML 1.1 spellings it accepts for a bool field.
+_BOOL_WORDS = {
+    **dict.fromkeys(("y", "Y", "yes", "Yes", "YES", "on", "On", "ON"), True),
+    **dict.fromkeys(("n", "N", "no", "No", "NO", "off", "Off", "OFF"), False),
+}
 
 
 @final
@@ -56,6 +62,19 @@ class RoundEntry:
         return RoundEntry._scalar_text(mapping, key, source)
 
     @staticmethod
+    def required(mapping: Mapping[str, object], key: str, source: str) -> str:
+        """Return *key* as :meth:`string` does, but blank raises.
+
+        Ethos refuses a blank author (reflection.go:144) and an unlisted
+        recommendation (reflection.go:150).
+        """
+        text = RoundEntry.string(mapping, key, source)
+        if not text.strip():
+            msg = f"{source}: {key} is blank"
+            raise ValueError(msg)
+        return text
+
+    @staticmethod
     def optional_string(mapping: Mapping[str, object], key: str, source: str) -> str:
         """Return *key* as :meth:`string` does, but a null is allowed and reads ``""``.
 
@@ -91,7 +110,7 @@ class RoundEntry:
         """Return the ``round`` field; ethos numbers rounds from 1, so less raises."""
         value = mapping.get("round")
         if isinstance(value, bool) or not isinstance(value, int):
-            msg = f"round must be an integer, got {value!r}"
+            msg = f"round must be an integer (got {RoundEntry.describe(value)})"
             raise ValueError(msg)
         return RoundEntry._from_one(value)
 
@@ -104,12 +123,72 @@ class RoundEntry:
         return number
 
     @staticmethod
-    def strings(mapping: Mapping[str, object], key: str) -> tuple[str, ...]:
-        """Return *key* as a tuple of strings; anything else reads as empty."""
+    def strings(
+        mapping: Mapping[str, object], key: str, source: str
+    ) -> tuple[str, ...]:
+        """Return *key* as a list of strings, each as written; absent reads empty.
+
+        Ethos decodes a list of strings: a null item is ``""``, a scalar item is
+        its text, and a scalar in place of the list or a collection in place of
+        an item cannot be decoded. The message names the kind, never the value.
+        """
         value = mapping.get(key)
-        if not isinstance(value, list):
+        if value is None:
             return ()
-        return tuple(str(item) for item in value)
+        return tuple(
+            RoundEntry._item_text(key, source, item, written)
+            for item, written in RoundEntry._items(value, key, source)
+        )
+
+    @staticmethod
+    def _items(value: object, key: str, source: str) -> list[tuple[object, str | None]]:
+        """Pair each item of the list *value* with its text as written, if kept."""
+        if not isinstance(value, list):
+            msg = f"{source}: {key} is not a list (got {RoundEntry.describe(value)})"
+            raise ValueError(msg)
+        texts = value.written() if isinstance(value, SourceSequence) else repeat(None)
+        return list(zip(value, texts, strict=False))
+
+    @staticmethod
+    def _item_text(key: str, source: str, item: object, written: str | None) -> str:
+        """Return one list item's text: ``""`` for null, else as written."""
+        if item is None:
+            return ""
+        if not isinstance(item, (str, int, float)):
+            kind = RoundEntry.describe(item)
+            msg = f"{source}: {key} has an item that is not a string (got {kind})"
+            raise ValueError(msg)
+        return RoundEntry._written_or_canonical(item, written)
+
+    @staticmethod
+    def _written_or_canonical(item: str | int | float, written: str | None) -> str:
+        """Return the text as written, or the canonical text when none was kept."""
+        return RoundEntry._canonical(item) if written is None else written
+
+    @staticmethod
+    def flag(mapping: Mapping[str, object], key: str, source: str) -> bool:
+        """Return *key* as yaml.v3 decodes a bool field; absent or null is false.
+
+        Besides ``true`` and ``false`` it accepts the YAML 1.1 spellings ``y``,
+        ``yes`` and ``on`` (true) and ``n``, ``no`` and ``off`` (false), in the
+        three letter cases yaml.v3 lists (decode.go:686-692). Anything else, a
+        number included, is an error naming the kind.
+        """
+        value = mapping.get(key)
+        if value is None:
+            return False
+        if isinstance(value, bool):
+            return value
+        return RoundEntry._bool_word(value, key, source)
+
+    @staticmethod
+    def _bool_word(value: object, key: str, source: str) -> bool:
+        """Return the bool a YAML 1.1 spelling stands for; anything else raises."""
+        word = _BOOL_WORDS.get(value) if isinstance(value, str) else None
+        if word is None:
+            msg = f"{source}: {key} is not a bool (got {RoundEntry.describe(value)})"
+            raise ValueError(msg)
+        return word
 
     @staticmethod
     def number(mapping: Mapping[str, object], key: str) -> float:
@@ -144,7 +223,9 @@ class WorkerResult:
             author=RoundEntry.text(mapping, "author"),
             verdict=RoundEntry.text(mapping, "verdict"),
             confidence=RoundEntry.number(mapping, "confidence"),
-            open_questions=RoundEntry.strings(mapping, "open_questions"),
+            open_questions=RoundEntry.strings(
+                mapping, "open_questions", "results.yaml"
+            ),
             prose=RoundEntry.text(mapping, "prose").rstrip(),
         )
 
@@ -167,11 +248,11 @@ class EvaluatorReflection:
         """Parse one reflection entry; raises ``ValueError`` on a bad ``round``."""
         return cls(
             round=RoundEntry.round_number(mapping),
-            author=RoundEntry.string(mapping, "author", _SOURCE),
-            converging=mapping.get("converging") is True,
-            signals=RoundEntry.strings(mapping, "signals"),
-            recommendation=RoundEntry.string(mapping, "recommendation", _SOURCE),
-            reason=RoundEntry.text(mapping, "reason").strip(),
+            author=RoundEntry.required(mapping, "author", _SOURCE),
+            converging=RoundEntry.flag(mapping, "converging", _SOURCE),
+            signals=RoundEntry.strings(mapping, "signals", _SOURCE),
+            recommendation=RoundEntry.required(mapping, "recommendation", _SOURCE),
+            reason=RoundEntry.optional_string(mapping, "reason", _SOURCE).strip(),
             created_at=RoundEntry.optional_string(
                 mapping, "created_at", _SOURCE
             ).strip(),

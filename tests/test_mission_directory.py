@@ -107,7 +107,7 @@ class TestRounds:
         mission = _missions_dir(repo) / CLOSED_MISSION
         (mission / "results.yaml").write_text("- round: 1\n  verdict: pass\n")
         (mission / "reflections.yaml").write_text(
-            "- round: 1\n  recommendation: stop\n"
+            "- round: 1\n  author: rmh\n  recommendation: stop\n"
         )
         (only,) = _closed(repo).record(repo).rounds
         assert only.result is not None and only.result.verdict == "pass"

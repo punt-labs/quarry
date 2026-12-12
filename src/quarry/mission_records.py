@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING, Self, final
 
 from quarry.mission_decisions import RoundDecision, RoundDecisions
 from quarry.mission_file import TimestampText
+from quarry.mission_round_parts import RoundEntry
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -62,7 +63,11 @@ class MissionContract:
         """
         if isinstance(value, TimestampText):
             return value.as_datetime_text()
-        return str(value)
+        if not isinstance(value, str):
+            kind = RoundEntry.describe(value)
+            msg = f"contract.yaml: created_at is not a string (got {kind})"
+            raise ValueError(msg)
+        return value
 
     @property
     def repo_name(self) -> str:

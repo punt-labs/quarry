@@ -8,18 +8,59 @@ from typing import TYPE_CHECKING, Self, cast, final
 import yaml
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator, Mapping
+    from collections.abc import Callable, Iterator, Mapping
     from pathlib import Path
 
     from quarry.path_guard import PathGuard
 
 
 _TIMESTAMP_TAG = "tag:yaml.org,2002:timestamp"
-_BOOL_TAG = "tag:yaml.org,2002:bool"
 _MAP_TAG = "tag:yaml.org,2002:map"
-# YAML 1.2, which yaml.v3 reads: only true and false are booleans, so a bare
-# ``no`` or ``on`` is the string it looks like. PyYAML defaults to YAML 1.1.
-_BOOL_RE = re.compile(r"^(?:true|True|TRUE|false|False|FALSE)$")
+_SEQ_TAG = "tag:yaml.org,2002:seq"
+_MERGE_TAG = "tag:yaml.org,2002:merge"
+
+# Scalar resolution as yaml.v3 does it (YAML 1.2 core plus its documented
+# leniencies), not as PyYAML's YAML 1.1 does it: a bare ``no`` is a string,
+# ``1:30`` is a string (no base 60), ``0o10`` is the int 8 and ``=`` is a string.
+# Go strips ``_`` before parsing, so each class here allows it.
+_YAML12_SCALARS: tuple[tuple[str, re.Pattern[str], str], ...] = (
+    (
+        "tag:yaml.org,2002:bool",
+        re.compile(r"^(?:true|True|TRUE|false|False|FALSE)$"),
+        "tTfF",
+    ),
+    (
+        "tag:yaml.org,2002:int",
+        re.compile(
+            r"^[-+]?(?:0b_*[01][01_]*|0o_*[0-7][0-7_]*|0x_*[0-9a-fA-F][0-9a-fA-F_]*"
+            r"|0[0-7_]*|[1-9][0-9_]*)$"
+        ),
+        "-+0123456789",
+    ),
+    (
+        "tag:yaml.org,2002:float",
+        re.compile(
+            r"^(?:[-+]?(?:\.[0-9][0-9_]*|[0-9][0-9_]*(?:\.[0-9_]*)?)"
+            r"(?:[eE][-+]?[0-9][0-9_]*)?|[-+]?\.(?:inf|Inf|INF)|\.(?:nan|NaN|NAN))$"
+        ),
+        "-+0123456789.",
+    ),
+)
+_REPLACED_TAGS = frozenset({tag for tag, _, _ in _YAML12_SCALARS}) | {
+    "tag:yaml.org,2002:value"
+}
+
+
+def _yaml12_resolvers() -> dict[str | None, list[tuple[str, re.Pattern[str]]]]:
+    """Return the implicit resolvers with scalar resolution as yaml.v3 does it."""
+    table: dict[str | None, list[tuple[str, re.Pattern[str]]]] = {}
+    for tag, pattern, firsts in _YAML12_SCALARS:
+        for first in firsts:
+            table.setdefault(first, []).append((tag, pattern))
+    for first, rules in yaml.SafeLoader.yaml_implicit_resolvers.items():
+        kept = [(tag, rx) for tag, rx in rules if tag not in _REPLACED_TAGS]
+        table.setdefault(first, []).extend(kept)
+    return table
 
 
 @final
@@ -36,12 +77,56 @@ class TimestampText(str):
 
     @classmethod
     def construct(cls, loader: yaml.SafeLoader, node: yaml.ScalarNode) -> Self:
-        """Build one from a timestamp scalar node; PyYAML's constructor hook."""
-        return cls(loader.construct_scalar(node))
+        """Build one from a timestamp scalar node; PyYAML's constructor hook.
+
+        A scalar tagged ``!!timestamp`` that is no date or datetime is refused
+        here, so no later reader renders text that was never a timestamp.
+        """
+        if not loader.timestamp_regexp.match(node.value):
+            msg = "a !!timestamp scalar is not a date or datetime"
+            raise ValueError(msg)
+        loader.construct_yaml_timestamp(node)
+        return cls(node.value)
 
     def as_datetime_text(self) -> str:
         """Return the text PyYAML's datetime gave, which earlier filings carry."""
         return str(yaml.safe_load(str(self)))
+
+
+@final
+class SourceSequence(list[object]):
+    """A sequence that also remembers each scalar item's text as written.
+
+    ``signals: [0x10, ~]`` is ``["0x10", ""]`` to ethos; the native items
+    would read ``16`` and ``None``.
+    """
+
+    __slots__ = ("_written",)
+
+    _written: tuple[str | None, ...]
+
+    def __new__(cls) -> Self:
+        """Build an empty sequence with no recorded text."""
+        self = super().__new__(cls)
+        self._written = ()
+        return self
+
+    @classmethod
+    def construct(
+        cls, loader: yaml.SafeLoader, node: yaml.SequenceNode
+    ) -> Iterator[Self]:
+        """Yield one, then fill it from a sequence node; PyYAML's constructor hook."""
+        data = cls()
+        yield data
+        data.extend(loader.construct_sequence(node))
+        data._written = tuple(
+            item.value if isinstance(item, yaml.ScalarNode) else None
+            for item in node.value
+        )
+
+    def written(self) -> tuple[str | None, ...]:
+        """Return each item's text as written; ``None`` marks a collection item."""
+        return self._written
 
 
 @final
@@ -68,7 +153,14 @@ class SourceMapping(dict[str, object]):
     def construct(
         cls, loader: yaml.SafeLoader, node: yaml.MappingNode
     ) -> Iterator[Self]:
-        """Yield one, then fill it from a mapping node; PyYAML's constructor hook."""
+        """Yield one, then fill it from a mapping node; PyYAML's constructor hook.
+
+        A key written twice is refused, as yaml.v3 refuses it. The check reads
+        the literal keys before PyYAML merges ``<<`` into the node, so a key
+        that overrides a merged one is not a repeat. The message names the key,
+        never its value.
+        """
+        cls._refuse_repeats(node)
         data = cls()
         yield data
         data.update(cast("dict[str, object]", loader.construct_mapping(node)))
@@ -76,21 +168,43 @@ class SourceMapping(dict[str, object]):
             if isinstance(key, yaml.ScalarNode) and isinstance(value, yaml.ScalarNode):
                 data._written[key.value] = value.value
 
+    @staticmethod
+    def _refuse_repeats(node: yaml.MappingNode) -> None:
+        """Raise ``ValueError`` naming the first scalar key *node* writes twice."""
+        seen: set[str] = set()
+        for key, _ in node.value:
+            if not isinstance(key, yaml.ScalarNode) or key.tag == _MERGE_TAG:
+                continue
+            if key.value in seen:
+                msg = f"duplicate key {key.value!r} in a mapping"
+                raise ValueError(msg)
+            seen.add(key.value)
+
     def written(self, key: str, default: str) -> str:
         """Return *key*'s scalar text as written, or *default* when unrecorded."""
         return self._written.get(key, default)
 
 
-class _MissionLoader(yaml.SafeLoader):
-    """A ``SafeLoader`` whose timestamps stay text, on a class of its own.
+def _constructors() -> dict[str | None, Callable[..., object]]:
+    """Return the safe constructors with text-keeping ones for the three kinds."""
+    return {
+        **yaml.SafeLoader.yaml_constructors,
+        _TIMESTAMP_TAG: TimestampText.construct,
+        _MAP_TAG: SourceMapping.construct,
+        _SEQ_TAG: SourceSequence.construct,
+    }
 
-    ``add_constructor`` copies the constructor table onto the subclass, so the
-    process-wide ``SafeLoader`` other modules use is left alone.
+
+@final
+class _MissionLoader(yaml.SafeLoader):
+    """A ``SafeLoader`` that reads scalars as yaml.v3 does and keeps their text.
+
+    Both tables are built once, on this class, so the process-wide
+    ``SafeLoader`` other modules use is left alone.
     """
 
-
-_MissionLoader.add_constructor(_TIMESTAMP_TAG, TimestampText.construct)
-_MissionLoader.add_constructor(_MAP_TAG, SourceMapping.construct)
+    yaml_implicit_resolvers = _yaml12_resolvers()
+    yaml_constructors = _constructors()
 
 
 @final
@@ -157,11 +271,6 @@ class MissionFile:
     def _parse(self) -> object:
         """Parse the file through the guard as YAML 1.2, timestamps kept as text."""
         loader = _MissionLoader(self._guard.read_text(self._path))
-        resolvers = loader.yaml_implicit_resolvers
-        loader.yaml_implicit_resolvers = {
-            first: [(tag, _BOOL_RE if tag == _BOOL_TAG else rx) for tag, rx in rs]
-            for first, rs in resolvers.items()
-        }
         try:
             return loader.get_single_data()
         finally:

@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from quarry.mission_file import MissionFile, SourceMapping
+from quarry.mission_file import MissionFile, SourceMapping, SourceSequence
 from quarry.path_guard import FOLLOW_SYMLINKS
 
 if TYPE_CHECKING:
@@ -69,3 +69,54 @@ class TestSourceText:
         assert isinstance(block, dict)
         assert block["version"] == 1
         assert type(block["version"]) is int
+
+
+class TestYaml12Resolution:
+    """The loader resolves scalars as yaml.v3 does, not as YAML 1.1 PyYAML does."""
+
+    @pytest.mark.parametrize(
+        ("written", "expected"),
+        [
+            ("0o10", 8),
+            ("010", 8),
+            ("0b11", 3),
+            ("0x1F", 31),
+            ("1_000", 1000),
+            ("-5", -5),
+            ("1:30", "1:30"),
+            ("1:30:00", "1:30:00"),
+            ("08", 8.0),
+            ("1e3", 1000.0),
+            ("0.5", 0.5),
+            ("=", "="),
+            ("yes", "yes"),
+        ],
+    )
+    def test_a_scalar_resolves_as_yaml_v3_does(
+        self, tmp_path: Path, written: str, expected: object
+    ) -> None:
+        data = _file(tmp_path, f"k: {written}\n").mapping()
+        assert data["k"] == expected
+        assert type(data["k"]) is type(expected)
+
+    def test_a_sequence_item_keeps_its_text(self, tmp_path: Path) -> None:
+        data = _file(tmp_path, "k: [0x10, ~, 1_000, a]\n").mapping()
+        items = data["k"]
+        assert isinstance(items, SourceSequence)
+        assert items.written() == ("0x10", "~", "1_000", "a")
+
+    def test_a_repeated_key_is_refused_by_name(self, tmp_path: Path) -> None:
+        with pytest.raises(ValueError, match="duplicate key 'author'") as raised:
+            _file(tmp_path, "- author: a\n  author: secret-value\n").entries("r")
+        assert "secret-value" not in str(raised.value)
+
+    def test_a_merge_override_is_not_a_repeat(self, tmp_path: Path) -> None:
+        text = "base: &b {author: a, round: 1}\nentry:\n  <<: *b\n  author: z\n"
+        entry = _file(tmp_path, text).mapping()["entry"]
+        assert isinstance(entry, dict)
+        assert entry["author"] == "z"
+        assert entry["round"] == 1
+
+    def test_a_timestamp_that_is_no_date_is_refused(self, tmp_path: Path) -> None:
+        with pytest.raises(ValueError, match="timestamp"):
+            _file(tmp_path, "k: !!timestamp not-a-date\n").mapping()

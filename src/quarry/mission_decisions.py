@@ -211,7 +211,10 @@ class RoundDecisions:
             or not isinstance(version, int)
             or version != _VERSION
         ):
-            msg = f"contract.yaml: {_KEY} version must be {_VERSION}, got {version!r}"
+            msg = (
+                f"contract.yaml: {_KEY} version must be {_VERSION} "
+                f"(got {RoundEntry.describe(version)})"
+            )
             raise ValueError(msg)
         entries = fields.get("entries")
         if not isinstance(entries, list):
@@ -229,8 +232,8 @@ class RoundDecisions:
             round=RoundEntry.round_number(fields),
             author=RoundDecisions._text(index, fields, "author"),
             recommendation=RoundDecisions._text(index, fields, "recommendation"),
-            decision_id=RoundDecisions._optional_text(index, fields, "id"),
-            created_at=RoundDecisions._optional_text(index, fields, "created_at"),
+            decision_id=RoundDecisions._keyed_text(index, fields, "id"),
+            created_at=RoundDecisions._text(index, fields, "created_at"),
         )
 
     @staticmethod
@@ -245,6 +248,18 @@ class RoundDecisions:
             msg = f"contract.yaml: {_KEY} entry {index} has no {field}"
             raise ValueError(msg)
         return text
+
+    @staticmethod
+    def _keyed_text(index: int, entry: Mapping[str, object], field: str) -> str:
+        """Return a string field that must be present; its value may be blank.
+
+        Ethos writes exactly five keys per entry (round_decisions.go:67), so a
+        missing one means the entry is not ethos's.
+        """
+        if field not in entry:
+            msg = f"contract.yaml: {_KEY} entry {index} has no {field}"
+            raise ValueError(msg)
+        return RoundDecisions._optional_text(index, entry, field)
 
     @staticmethod
     def _optional_text(index: int, entry: Mapping[str, object], field: str) -> str:

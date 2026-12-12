@@ -185,3 +185,21 @@ class TestAdmits:
 
     def test_a_legacy_contract_admits_every_reflection(self) -> None:
         assert RoundDecisions.legacy().admits(_reflection("anyone", "anything"))
+
+
+class TestDecisionsAreValueFreeAndWhole:
+    def test_a_version_error_names_the_kind_not_the_value(self) -> None:
+        block = {"version": "secret prose", "entries": []}
+        with pytest.raises(ValueError, match=r"got str") as raised:
+            RoundDecisions.from_contract({"round_decisions": block}, current_round=1)
+        assert "secret" not in str(raised.value)
+
+    @pytest.mark.parametrize("field", ["id", "created_at", "author", "recommendation"])
+    def test_a_missing_key_is_malformed(self, field: str) -> None:
+        """Ethos writes exactly five keys (round_decisions.go:67)."""
+        entry = {k: v for k, v in _FIRST.items() if k != field}
+        with pytest.raises(ValueError, match=f"has no {field}"):
+            RoundDecisions.from_contract(
+                {"round_decisions": {"version": 1, "entries": [entry]}},
+                current_round=1,
+            )
