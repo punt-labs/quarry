@@ -687,3 +687,16 @@ class TestAShadowedMergeValueIsNotBuiltOrCharged:
         receivers = ", ".join(["{a: 1, <<: *big}"] * 400)
         text = f"big: &big {{a: [{big}]}}\nrecv: [{receivers}]\n"
         assert len(cast("list[object]", _file(tmp_path, text).mapping()["recv"])) == 400
+
+
+class TestAMergeDirectiveIsNeverShadowed:
+    """Only a plain key shadows; ``<<`` is a directive, whatever else is written."""
+
+    def test_an_inherited_merge_through_an_alias_is_charged(
+        self, tmp_path: Path
+    ) -> None:
+        keys = ", ".join(f"k{i}: {i}" for i in range(2000))
+        receivers = "\n".join(['  - {<<: [{"<<": 1}, *n]}'] * 300)
+        text = f"big: &n\n  <<: {{{keys}}}\npad:\n{receivers}\n"
+        with pytest.raises(ValueError, match="excessive aliasing"):
+            _file(tmp_path, text).mapping()

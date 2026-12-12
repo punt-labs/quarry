@@ -159,14 +159,15 @@ class NodeGraph:
         """Return the decodes an alias to *node* costs where it merges.
 
         yaml.v3 reads every key of a merged mapping and the value of each key
-        not already set, so a shadowed value is not charged.
+        not already set, so a shadowed value is not charged. A ``<<`` is not
+        a key that can be set: what it merges is always inherited, so always charged.
         """
         if below is None or not isinstance(node, yaml.MappingNode):
             return seen
         cost = 1
         for key, value in node.value:
             cost += self._decodes.get(id(key), 1)
-            if self._text(key) not in below:
+            if key.tag == _MERGE_TAG or self._text(key) not in below:
                 cost += self._decodes.get(id(value), 1)
         return cost
 
