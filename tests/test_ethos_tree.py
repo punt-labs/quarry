@@ -6,6 +6,7 @@ repo, whose own vendored ``.punt-labs/ethos/`` an ancestor walk would find.
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 from typing import TYPE_CHECKING
 from unittest.mock import patch
@@ -166,6 +167,58 @@ class TestRepoAncestors:
         scratch.mkdir(parents=True)
         monkeypatch.setenv("GIT_CEILING_DIRECTORIES", str(ceiling))
         assert list(EthosTree(scratch).repo_ancestors()) == [scratch.resolve()]
+
+    def test_a_ceiling_equal_to_the_start_does_not_hide_the_start(
+        self, unpinned_root: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Git applies a ceiling only to proper ancestors (``ceilingOffset``)."""
+        repo = unpinned_root / "a"
+        repo.mkdir()
+        plant_repository(repo)
+        monkeypatch.setenv("GIT_CEILING_DIRECTORIES", str(repo))
+        assert list(EthosTree(repo).repo_ancestors()) == [repo.resolve()]
+
+    def test_the_longest_ancestor_ceiling_wins(
+        self, unpinned_root: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        outer = unpinned_root / "outer"
+        inner = outer / "inner"
+        start = inner / "start"
+        start.mkdir(parents=True)
+        ceilings = os.pathsep.join([str(outer), str(inner)])
+        monkeypatch.setenv("GIT_CEILING_DIRECTORIES", ceilings)
+        assert list(EthosTree(start).repo_ancestors()) == [start.resolve()]
+
+    def test_a_relative_ceiling_is_ignored(
+        self, unpinned_root: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """``gitCeilings`` drops a relative entry, whatever the working directory."""
+        ceiling = unpinned_root / "ceiling"
+        scratch = ceiling / "scratch"
+        scratch.mkdir(parents=True)
+        monkeypatch.chdir(ceiling)
+        monkeypatch.setenv("GIT_CEILING_DIRECTORIES", ".")
+        assert list(EthosTree(scratch).repo_ancestors()) == [
+            scratch.resolve(),
+            ceiling.resolve(),
+            unpinned_root.resolve(),
+        ]
+
+    def test_an_entry_after_an_empty_one_is_not_resolved(
+        self, unpinned_root: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Git keeps such an entry as written, so a symlink names nothing it walks."""
+        real = unpinned_root / "real"
+        scratch = real / "scratch"
+        scratch.mkdir(parents=True)
+        link = unpinned_root / "link"
+        link.symlink_to(real)
+        monkeypatch.setenv("GIT_CEILING_DIRECTORIES", f"{os.pathsep}{link}")
+        assert list(EthosTree(scratch).repo_ancestors()) == [
+            scratch.resolve(),
+            real.resolve(),
+            unpinned_root.resolve(),
+        ]
 
     def test_a_session_under_the_test_home_never_reaches_the_real_home(
         self, tmp_path: Path

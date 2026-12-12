@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
-import os
 import re
 from pathlib import Path
 from typing import TYPE_CHECKING, Final, Self, final
 
 from quarry.git_marker import GitMarker
+from quarry.git_walk import GitWalk
 from quarry.home_paths import QuarryHome
 from quarry.path_guard import FOLLOW_SYMLINKS, PathGuard, SealedTree
 
@@ -88,31 +88,18 @@ class EthosTree:
         Capture's ignore check may treat such an entry differently; this walk
         follows ethos.
 
-        Like git, it never examines a directory named in
-        ``GIT_CEILING_DIRECTORIES``, nor anything above one.
+        The directories are those git examines (:class:`GitWalk`, a port of
+        ethos's ``gitenv.WalkEnv``): the start always, then parents up to a
+        ``GIT_CEILING_DIRECTORIES`` entry that is a proper ancestor, or a
+        filesystem boundary.
         """
-        for ancestor in self._below_ceilings(self._start):
+        for ancestor in GitWalk(self._start).directories():
             marker = GitMarker(ancestor)
             if marker.is_present():
                 if marker.is_accepted_by_git():
                     yield ancestor
                 return
             yield ancestor
-
-    @classmethod
-    def _below_ceilings(cls, start: Path) -> Iterator[Path]:
-        """Yield *start* and its parents up to, not including, a ceiling directory."""
-        ceilings = cls._ceilings()
-        for ancestor in (start, *start.parents):
-            if ancestor in ceilings:
-                return
-            yield ancestor
-
-    @staticmethod
-    def _ceilings() -> frozenset[Path]:
-        """Return the resolved paths named in ``GIT_CEILING_DIRECTORIES``."""
-        raw = os.environ.get("GIT_CEILING_DIRECTORIES", "")
-        return frozenset(Path(p).resolve() for p in raw.split(os.pathsep) if p)
 
     def pin_files(self) -> Iterator[Path]:
         """Yield every candidate repo-pin path, nearest ancestor first.

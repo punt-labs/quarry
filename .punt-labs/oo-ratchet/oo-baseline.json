@@ -3798,10 +3798,10 @@
   },
   "src/quarry/ethos_tree.py": {
     "encapsulation_ratio": 1.0,
-    "avg_params": 0.44,
+    "avg_params": 0.43,
     "max_complexity": 4.0,
-    "avg_complexity": 2.25,
-    "module_size": 97.0,
+    "avg_complexity": 2.14,
+    "module_size": 86.0,
     "init_violations": 0.0,
     "public_attr_violations": 0.0,
     "future_annotations": 1.0
@@ -4108,6 +4108,16 @@
     "max_complexity": 4.0,
     "avg_complexity": 2.67,
     "module_size": 66.0,
+    "init_violations": 0.0,
+    "public_attr_violations": 0.0,
+    "future_annotations": 1.0
+  },
+  "src/quarry/git_walk.py": {
+    "encapsulation_ratio": 1.0,
+    "avg_params": 0.71,
+    "max_complexity": 7.0,
+    "avg_complexity": 4.14,
+    "module_size": 83.0,
     "init_violations": 0.0,
     "public_attr_violations": 0.0,
     "future_annotations": 1.0
