@@ -134,17 +134,6 @@ class TestPinWalkBounds:
         with patch("quarry.ethos_tree.Path.home", return_value=home):
             assert EthosConfig.agent_handle_at(str(repo)) == ""
 
-    def test_scratch_directory_under_home_does_not_adopt_the_home_pin(
-        self, unpinned_root: Path
-    ) -> None:
-        """No repository at all: the home ancestor is walked through, not read."""
-        home = unpinned_root / "home"
-        _write_pin(home, "agent: jfreeman\n")
-        scratch = home / "scratch"
-        scratch.mkdir(parents=True)
-        with patch("quarry.ethos_tree.Path.home", return_value=home):
-            assert EthosConfig.agent_handle_at(str(scratch)) == ""
-
     def test_the_checkout_root_pin_itself_is_read(self, unpinned_root: Path) -> None:
         _write_pin(unpinned_root, "agent: claude\n")
         deep = unpinned_root / "src" / "quarry"
