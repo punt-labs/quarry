@@ -15,7 +15,6 @@ from quarry.db import Database
 from quarry.db.storage import get_db
 from quarry.db_pointer import SELECTION
 from quarry.ingestion.backends import clear_caches
-from quarry.scratch_paths import ScratchGuard
 from quarry.types import LanceDB
 from tests.fakes import FakeEmbeddingBackend, FakeResolver
 from tests.hermetic_env import ENV, ProductionTreeGuard
@@ -23,25 +22,19 @@ from tests.inert_git import plant_repository
 
 FIXTURES_DIR = Path(__file__).parent / "fixtures"
 
-_REPO_ROOT = Path(__file__).resolve().parent.parent
-
 
 def _pytest_tmp_base() -> Path:
-    """Return a temp base for ``tmp_path`` that the watcher/indexer never refuses.
+    """Return a temp base for ``tmp_path`` that no repository encloses.
 
-    Tests build simulated project roots via ``tmp_path``.  The workspace exports
-    ``TMPDIR=$PWD/.tmp``, so pytest would place those roots under the repo's own
-    ``.tmp`` scratch — which the guard now refuses (DES-045).  ``<repo>/.pytest-
-    work`` sidesteps that in CI.  A dev worktree can itself live under a parent
-    repo's ``.tmp`` (this one is ``<quarry>/.tmp/watch-wt``); the guard then also
-    refuses ``<repo>/.pytest-work``, so fall back to a home-cache base that no
-    repo's scratch encloses.  Either way the base is a directory the guard
-    permits, so a test's project root stays indexable.
+    Tests build simulated project roots via ``tmp_path``.  Two things must not
+    sit above them.  The workspace exports ``TMPDIR=$PWD/.tmp``, whose repo
+    scratch the guard refuses (DES-045).  And a base inside this repository
+    lets every walk up from a project root reach the repository's own enabled
+    marker, while a stamped ``.git`` at the base changes what git and the
+    watcher answer for every test below it.  A home-cache base has no checkout
+    above it, which is the layout the tests are written for.
     """
-    candidate = _REPO_ROOT / ".pytest-work"
-    if ScratchGuard().refuses_root(candidate):
-        return Path.home() / ".cache" / "quarry-pytest"
-    return candidate
+    return Path.home() / ".cache" / "quarry-pytest"
 
 
 @pytest.fixture()
