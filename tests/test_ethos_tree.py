@@ -63,40 +63,40 @@ class TestRepoAncestors:
         assert list(EthosTree(deep).repo_roots()) == [child.resolve()]
 
     @pytest.mark.parametrize("kind", INERT_KINDS)
-    def test_an_inert_git_entry_is_passed_over_as_git_does(
+    def test_an_inert_git_entry_refuses_the_walk(
         self, unpinned_root: Path, kind: str
     ) -> None:
-        """Git skips a ``.git`` it does not accept and finds the repository above."""
+        """Ethos refuses an unaccepted ``.git``, not adopting the checkout above."""
         child = unpinned_root / "child"
         child.mkdir()
         plant_inert_git(child, kind)
-        assert list(EthosTree(child).repo_roots()) == [unpinned_root.resolve()]
+        assert list(EthosTree(child).repo_roots()) == []
 
-    def test_a_git_directory_holding_only_head_is_passed_over(
+    def test_a_git_directory_holding_only_head_refuses_the_walk(
         self, unpinned_root: Path
     ) -> None:
-        """``usableGitDir`` also wants ``objects/`` and ``refs/``; git agrees."""
+        """``usableGitDir`` also wants ``objects/`` and ``refs/``."""
         child = unpinned_root / "child"
         (child / ".git").mkdir(parents=True)
         (child / ".git" / "HEAD").write_text("ref: refs/heads/main\n")
-        assert list(EthosTree(child).repo_roots()) == [unpinned_root.resolve()]
+        assert list(EthosTree(child).repo_roots()) == []
 
-    def test_a_git_directory_with_no_head_is_passed_over(
+    def test_a_git_directory_with_no_head_refuses_the_walk(
         self, unpinned_root: Path
     ) -> None:
         child = unpinned_root / "child"
         (child / ".git").mkdir(parents=True)
         (child / ".git" / "junk").write_text("x")
-        assert list(EthosTree(child).repo_roots()) == [unpinned_root.resolve()]
+        assert list(EthosTree(child).repo_roots()) == []
 
-    def test_a_head_that_is_a_directory_is_passed_over(
+    def test_a_head_that_is_a_directory_refuses_the_walk(
         self, unpinned_root: Path
     ) -> None:
         child = unpinned_root / "child"
         plant_repository(child)
         (child / ".git" / "HEAD").unlink()
         (child / ".git" / "HEAD").mkdir()
-        assert list(EthosTree(child).repo_roots()) == [unpinned_root.resolve()]
+        assert list(EthosTree(child).repo_roots()) == []
 
     def test_a_head_symlink_into_refs_is_a_repository_even_when_unborn(
         self, unpinned_root: Path
@@ -107,12 +107,14 @@ class TestRepoAncestors:
         (child / ".git" / "HEAD").symlink_to("refs/heads/unborn")
         assert list(EthosTree(child).repo_roots()) == [child.resolve()]
 
-    def test_a_head_symlink_elsewhere_is_passed_over(self, unpinned_root: Path) -> None:
+    def test_a_head_symlink_elsewhere_refuses_the_walk(
+        self, unpinned_root: Path
+    ) -> None:
         child = unpinned_root / "child"
         plant_repository(child)
         (child / ".git" / "HEAD").unlink()
         (child / ".git" / "HEAD").symlink_to("../elsewhere")
-        assert list(EthosTree(child).repo_roots()) == [unpinned_root.resolve()]
+        assert list(EthosTree(child).repo_roots()) == []
 
     @pytest.mark.parametrize(
         "content", ["", "garbage\n", "gitdir: /does/not/exist\n", "gitdir:\n"]
@@ -164,14 +166,14 @@ class TestRepoAncestors:
         assert list(EthosTree(worktree).repo_roots()) == [worktree.resolve()]
 
     @pytest.mark.parametrize("target", [".git", "missing"])
-    def test_a_dead_git_symlink_is_passed_over_as_git_does(
+    def test_a_dead_git_symlink_refuses_the_walk(
         self, unpinned_root: Path, target: str
     ) -> None:
         child = unpinned_root / "child"
         deep = child / "src"
         deep.mkdir(parents=True)
         (child / ".git").symlink_to(target)
-        assert list(EthosTree(deep).repo_roots()) == [unpinned_root.resolve()]
+        assert list(EthosTree(deep).repo_roots()) == []
 
     def test_a_home_that_is_a_checkout_is_the_repo_root(
         self, unpinned_root: Path
@@ -267,6 +269,60 @@ class TestRepoAncestors:
         walked = list(EthosTree(tmp_path).repo_roots())
         assert all(ancestor.is_relative_to(ENV.home.resolve()) for ancestor in walked)
         assert ENV.home.resolve() not in walked
+
+
+class TestUnacceptedGitRefusal:
+    """A present ``.git`` ethos does not accept hides the enclosing checkout.
+
+    ``gitLocate`` runs ``walkedPast``, whose ``unacceptedDotGit`` refuses on any
+    existing ``.git`` below the root; ethos then answers from neither the
+    enclosing repository nor the global store.
+    """
+
+    @staticmethod
+    def _pinned_parent_with_child(root: Path) -> Path:
+        plant_repository(root)
+        _vendor_identity(root, "outer")
+        (root / ".punt-labs" / "ethos.yaml").write_text("agent: outer\n")
+        child = root / "child"
+        child.mkdir()
+        return child
+
+    def _assert_refused(self, child: Path) -> None:
+        tree = EthosTree(child)
+        assert list(tree.pin_files()) == []
+        assert tree.nearest(Path(".punt-labs") / "ethos" / "identities") is None
+
+    def test_an_empty_git_directory_hides_the_enclosing_pin(
+        self, unpinned_root: Path
+    ) -> None:
+        child = self._pinned_parent_with_child(unpinned_root)
+        (child / ".git").mkdir()
+        self._assert_refused(child)
+
+    def test_a_dangling_git_symlink_hides_the_enclosing_pin(
+        self, unpinned_root: Path
+    ) -> None:
+        child = self._pinned_parent_with_child(unpinned_root)
+        (child / ".git").symlink_to("missing")
+        self._assert_refused(child)
+
+    def test_a_git_directory_without_objects_hides_the_enclosing_pin(
+        self, unpinned_root: Path
+    ) -> None:
+        child = self._pinned_parent_with_child(unpinned_root)
+        (child / ".git").mkdir()
+        (child / ".git" / "HEAD").write_text("ref: refs/heads/main\n")
+        self._assert_refused(child)
+
+    def test_a_refused_entry_below_the_start_hides_the_enclosing_pin(
+        self, unpinned_root: Path
+    ) -> None:
+        child = self._pinned_parent_with_child(unpinned_root)
+        (child / ".git").mkdir()
+        deep = child / "src" / "pkg"
+        deep.mkdir(parents=True)
+        self._assert_refused(deep)
 
 
 class TestPinFiles:

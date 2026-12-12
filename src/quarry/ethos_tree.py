@@ -77,13 +77,18 @@ class EthosTree:
 
         The directories examined are those git examines (:class:`GitWalk`, a
         port of ``gitenv.WalkEnv``). The first whose ``.git`` git accepts
-        (:meth:`GitMarker.is_accepted_by_git`) is the root. A ``.git`` git
-        skips (an empty directory, a FIFO, a directory without ``HEAD``,
-        ``objects/`` or ``refs/``, a link that leads nowhere) is passed over,
-        as git's own walk continues to the parent. Where git stops with an
-        error (a malformed gitfile, an entry that cannot be read) the walk ends
-        with nothing yielded. Capture's ignore check is stricter and fails
-        closed on such entries.
+        (:meth:`GitMarker.is_accepted_by_git`) is the root. Any other present
+        ``.git`` ends the walk with nothing yielded: an empty directory, a
+        FIFO, a directory without ``HEAD``, ``objects/`` or ``refs/``, a link
+        that leads nowhere, a malformed gitfile, or an entry that cannot be
+        read. Ethos refuses there too (``walkedPast`` runs
+        ``DanglingDotGit`` and ``unacceptedDotGit``, which refuse on every
+        existing ``.git`` below the root, in ``internal/resolve/resolve.go``),
+        and answers from neither the enclosing repository nor the global store;
+        adopting the enclosing checkout's pin would file a capture under an
+        identity the session never declared. The capture ignore check
+        (``CheckoutIgnore``) is separate and passes over an empty ``.git`` as
+        git does.
         """
         for ancestor in GitWalk(self._start).directories():
             is_root, ends_walk = self._examine(GitMarker(ancestor))
@@ -100,8 +105,8 @@ class EthosTree:
         try:
             accepted = marker.is_accepted_by_git()
         except (OSError, ValueError):
-            return False, True
-        return accepted, accepted
+            accepted = False
+        return accepted, True
 
     def pin_files(self) -> Iterator[Path]:
         """Yield every candidate repo-pin path.
