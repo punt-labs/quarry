@@ -23,6 +23,7 @@ from pathlib import Path
 from typing import Self, final
 
 from quarry.capture_directory import CaptureDirectory
+from quarry.git_marker import GitMarker
 from quarry.shadow._git import GitRunner
 from quarry.shadow.config import ShadowConfig
 from quarry.shadow.visibility import Visibility
@@ -83,8 +84,12 @@ class ShadowRepo:
 
     @property
     def is_initialized(self) -> bool:
-        """Return whether the nested git repo already exists."""
-        return (self._captures_dir / ".git").exists()
+        """Return whether the captures dir holds a ``.git`` that marks a repository.
+
+        An empty directory or a FIFO is not one: ``git init`` must still run,
+        and git commands run there would answer for the parent checkout.
+        """
+        return GitMarker(self._captures_dir).is_repository()
 
     def resolved_remote(self) -> str:
         """Return the configured remote, else derive ``<origin>-quarry``."""
@@ -217,7 +222,21 @@ class ShadowRepo:
         ):
             logger.warning("shadow: git init failed in %s", self._captures_dir)
             return False
-        return True
+        return self._is_own_work_tree()
+
+    def _is_own_work_tree(self) -> bool:
+        """Return whether git answers for the captures dir itself, not a parent.
+
+        A ``.git`` git cannot follow is skipped, and the next git command would
+        run against the parent checkout (``remote set-url`` included).
+        """
+        code, top = self._repo_git.run(["git", "rev-parse", "--show-toplevel"])
+        if code == 0 and Path(top).samefile(self._captures_dir):
+            return True
+        logger.warning(
+            "shadow: git does not treat %s as its own repository", self._captures_dir
+        )
+        return False
 
     def stage(self) -> bool:
         """Stage the working tree; the allowlist bounds it to session-*.md.

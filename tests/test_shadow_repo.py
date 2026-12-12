@@ -17,6 +17,7 @@ from quarry.shadow.repo import PARENT_TRACKED_REMEDIATION, ShadowRepo
 from quarry.shadow.rescrub import CaptureReScrubber
 from quarry.shadow.sync import CaptureSync
 from quarry.shadow.visibility import Visibility
+from tests.inert_git import INERT_KINDS, plant_inert_git
 
 _CAPTURES = (".punt-labs", "local", "quarry", "captures")
 
@@ -58,6 +59,65 @@ def _tracked_files(captures: Path) -> list[str]:
         ["git", "ls-files"], cwd=captures, capture_output=True, text=True, check=True
     )
     return sorted(out.stdout.splitlines())
+
+
+_PARENT_ORIGIN = "https://example.test/org/proj.git"
+
+
+def _parent_origin(public: Path) -> str:
+    out = subprocess.run(
+        ["git", "remote", "get-url", "origin"],
+        cwd=public,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    return out.stdout.strip()
+
+
+def _parent_with_origin(tmp_path: Path) -> Path:
+    public = _public_repo(tmp_path)
+    _git(public, "remote", "add", "origin", _PARENT_ORIGIN)
+    _repo(public).captures_dir.mkdir(parents=True)
+    return public
+
+
+class TestUnusableGitEntryInCaptures:
+    """A ``.git`` in captures that is no repository must never redirect the parent."""
+
+    @pytest.mark.parametrize("kind", INERT_KINDS)
+    def test_an_inert_entry_leaves_the_parents_origin_alone(
+        self, tmp_path: Path, kind: str
+    ) -> None:
+        public = _parent_with_origin(tmp_path)
+        repo = _repo(public)
+        plant_inert_git(repo.captures_dir, kind)
+
+        repo.bootstrap()
+
+        assert _parent_origin(public) == _PARENT_ORIGIN
+
+    @pytest.mark.parametrize("kind", INERT_KINDS)
+    def test_an_inert_entry_is_not_an_initialized_repository(
+        self, tmp_path: Path, kind: str
+    ) -> None:
+        public = _parent_with_origin(tmp_path)
+        repo = _repo(public)
+        plant_inert_git(repo.captures_dir, kind)
+
+        assert not repo.is_initialized
+
+    @pytest.mark.parametrize("target", [".git", "missing"])
+    def test_a_dead_pointer_leaves_the_parents_origin_alone(
+        self, tmp_path: Path, target: str
+    ) -> None:
+        public = _parent_with_origin(tmp_path)
+        repo = _repo(public)
+        (repo.captures_dir / ".git").symlink_to(target)
+
+        refused = not repo.bootstrap()
+
+        assert (refused, _parent_origin(public)) == (True, _PARENT_ORIGIN)
 
 
 class TestBootstrapGates:

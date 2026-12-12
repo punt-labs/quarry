@@ -16,8 +16,11 @@ def plant_inert_git(directory: Path, kind: str) -> None:
     marker = directory / ".git"
     if kind == "fifo":
         os.mkfifo(marker)
-    else:
+    elif kind == "empty_dir":
         marker.mkdir()
+    else:
+        msg = f"unknown inert .git kind: {kind!r}"
+        raise ValueError(msg)
 
 
 def plant_repository(directory: Path) -> None:
