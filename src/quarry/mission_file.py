@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, Self, cast, final
 import yaml
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Iterator, Mapping
     from pathlib import Path
 
     from quarry.path_guard import PathGuard
@@ -16,6 +16,7 @@ if TYPE_CHECKING:
 
 _TIMESTAMP_TAG = "tag:yaml.org,2002:timestamp"
 _BOOL_TAG = "tag:yaml.org,2002:bool"
+_MAP_TAG = "tag:yaml.org,2002:map"
 # YAML 1.2, which yaml.v3 reads: only true and false are booleans, so a bare
 # ``no`` or ``on`` is the string it looks like. PyYAML defaults to YAML 1.1.
 _BOOL_RE = re.compile(r"^(?:true|True|TRUE|false|False|FALSE)$")
@@ -43,6 +44,43 @@ class TimestampText(str):
         return str(yaml.safe_load(str(self)))
 
 
+@final
+class SourceMapping(dict[str, object]):
+    """A mapping that also remembers each scalar value's text as written.
+
+    Ethos decodes any scalar into a string field as its source text, so
+    ``author: 0x10`` is ``"0x10"`` and ``author: 007`` is ``"007"``. The values
+    stay native (an ``int`` for ``round``) because ethos requires ints there;
+    only the string fields read :meth:`written`.
+    """
+
+    __slots__ = ("_written",)
+
+    _written: dict[str, str]
+
+    def __new__(cls) -> Self:
+        """Build an empty mapping with no recorded text."""
+        self = super().__new__(cls)
+        self._written = {}
+        return self
+
+    @classmethod
+    def construct(
+        cls, loader: yaml.SafeLoader, node: yaml.MappingNode
+    ) -> Iterator[Self]:
+        """Yield one, then fill it from a mapping node; PyYAML's constructor hook."""
+        data = cls()
+        yield data
+        data.update(cast("dict[str, object]", loader.construct_mapping(node)))
+        for key, value in node.value:
+            if isinstance(key, yaml.ScalarNode) and isinstance(value, yaml.ScalarNode):
+                data._written[key.value] = value.value
+
+    def written(self, key: str, default: str) -> str:
+        """Return *key*'s scalar text as written, or *default* when unrecorded."""
+        return self._written.get(key, default)
+
+
 class _MissionLoader(yaml.SafeLoader):
     """A ``SafeLoader`` whose timestamps stay text, on a class of its own.
 
@@ -52,6 +90,7 @@ class _MissionLoader(yaml.SafeLoader):
 
 
 _MissionLoader.add_constructor(_TIMESTAMP_TAG, TimestampText.construct)
+_MissionLoader.add_constructor(_MAP_TAG, SourceMapping.construct)
 
 
 @final

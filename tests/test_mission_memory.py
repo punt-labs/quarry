@@ -591,6 +591,43 @@ class TestInlineRoundDecisions:
         assert f"authored by {word}" in first.content
         assert "## Reflection signals" in first.content
 
+    @pytest.mark.parametrize(
+        ("written", "decided", "pairs"),
+        [
+            ("0x10", "0x10", True),
+            ("0x10", "16", False),
+            ("007", "007", True),
+            ("007", "7", False),
+            ("1e3", "1e3", True),
+            ("1e3", "1000.0", False),
+            ("True", "True", True),
+            ("True", "true", False),
+        ],
+    )
+    def test_a_reflection_scalar_pairs_by_the_text_as_written(
+        self, repo: Path, written: str, decided: str, *, pairs: bool
+    ) -> None:
+        """Yaml.v3 decodes any scalar into a string field as its source text."""
+        self.decide_with_local_reflection(repo, {**_PIVOT_BY_RMH, "author": decided})
+        self.corrupt_reflection(repo, "author", written)
+        scan = _scan(repo, CLOSED_MISSION)
+        assert scan.errors == ()
+        (_h1, first), _second = MissionMemorySync.requests(scan)
+        assert ("## Reflection signals" in first.content) is pairs
+
+    def test_an_unquoted_number_in_a_decision_stays_malformed(
+        self, repo: Path, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        """Ethos wants a string node there; ``0x10`` is an int node."""
+        self.decide_with_local_reflection(repo, {**_PIVOT_BY_RMH, "author": "PLACE"})
+        path = repo / ".punt-labs/ethos/missions" / CLOSED_MISSION / "contract.yaml"
+        text = path.read_text()
+        assert "author: PLACE" in text
+        path.write_text(text.replace("author: PLACE", "author: 0x10"))
+        scan = _scan(repo, CLOSED_MISSION)
+        assert scan.missions == ()
+        assert "author is not a string (got int)" in caplog.text
+
     def test_a_number_in_a_reflection_field_reads_as_its_text(self, repo: Path) -> None:
         """Yaml.v3 decodes a !!int scalar into a string field as its source text."""
         self.decide_with_local_reflection(repo, {**_PIVOT_BY_RMH, "author": "7"})

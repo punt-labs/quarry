@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from quarry.mission_file import MissionFile
+from quarry.mission_file import MissionFile, SourceMapping
 from quarry.path_guard import FOLLOW_SYMLINKS
 
 if TYPE_CHECKING:
@@ -52,3 +52,20 @@ class TestMapping:
     def test_a_sequence_is_not_a_mapping(self, tmp_path: Path) -> None:
         with pytest.raises(ValueError, match=r"results\.yaml is not a mapping"):
             _file(tmp_path, "- a\n").mapping()
+
+
+class TestSourceText:
+    def test_a_scalar_keeps_its_text_and_its_native_value(self, tmp_path: Path) -> None:
+        """Ethos reads ``round`` as an int but ``author`` as the text written."""
+        (entry,) = _file(tmp_path, "- round: 1\n  author: 0x10\n").entries("results")
+        assert entry["round"] == 1
+        assert entry["author"] == 16
+        assert isinstance(entry, SourceMapping)
+        assert entry.written("author", "") == "0x10"
+
+    def test_version_stays_an_int(self, tmp_path: Path) -> None:
+        data = _file(tmp_path, "round_decisions:\n  version: 1\n").mapping()
+        block = data["round_decisions"]
+        assert isinstance(block, dict)
+        assert block["version"] == 1
+        assert type(block["version"]) is int

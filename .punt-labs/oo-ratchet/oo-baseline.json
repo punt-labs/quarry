@@ -5332,10 +5332,10 @@
   },
   "src/quarry/mission_file.py": {
     "encapsulation_ratio": 1.0,
-    "avg_params": 0.88,
+    "avg_params": 1.0,
     "max_complexity": 7.0,
-    "avg_complexity": 2.62,
-    "module_size": 66.0,
+    "avg_complexity": 2.45,
+    "module_size": 88.0,
     "init_violations": 0.0,
     "public_attr_violations": 0.0,
     "future_annotations": 1.0
@@ -5402,10 +5402,10 @@
   },
   "src/quarry/mission_round_parts.py": {
     "encapsulation_ratio": 1.0,
-    "avg_params": 1.82,
+    "avg_params": 1.75,
     "max_complexity": 3.0,
-    "avg_complexity": 2.36,
-    "module_size": 108.0,
+    "avg_complexity": 2.33,
+    "module_size": 113.0,
     "init_violations": 0.0,
     "public_attr_violations": 0.0,
     "future_annotations": 1.0

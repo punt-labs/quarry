@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Self, final
 
-from quarry.mission_file import TimestampText
+from quarry.mission_file import SourceMapping, TimestampText
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -53,7 +53,7 @@ class RoundEntry:
         """
         if key not in mapping:
             return ""
-        return RoundEntry._scalar_text(mapping[key], key, source)
+        return RoundEntry._scalar_text(mapping, key, source)
 
     @staticmethod
     def optional_string(mapping: Mapping[str, object], key: str, source: str) -> str:
@@ -63,21 +63,28 @@ class RoundEntry:
         """
         if mapping.get(key) is None:
             return ""
-        return RoundEntry._scalar_text(mapping[key], key, source)
+        return RoundEntry._scalar_text(mapping, key, source)
 
     @staticmethod
-    def _scalar_text(value: object, key: str, source: str) -> str:
-        """Return a scalar as the text yaml.v3 gives a string field; else raise.
+    def _scalar_text(mapping: Mapping[str, object], key: str, source: str) -> str:
+        """Return a scalar as yaml.v3 gives a string field: its text as written.
 
         A collection cannot be decoded into a string. The message names the
         kind of value, never the value: it may be private reflection prose.
         """
-        if isinstance(value, bool):
-            return str(value).lower()
-        if isinstance(value, (str, int, float)):
-            return str(value)
-        msg = f"{source}: {key} is not a string (got {RoundEntry.describe(value)})"
-        raise ValueError(msg)
+        value = mapping[key]
+        if not isinstance(value, (str, int, float)):
+            msg = f"{source}: {key} is not a string (got {RoundEntry.describe(value)})"
+            raise ValueError(msg)
+        text = RoundEntry._canonical(value)
+        if isinstance(mapping, SourceMapping):
+            return mapping.written(key, text)
+        return text
+
+    @staticmethod
+    def _canonical(value: str | int | float) -> str:
+        """Return the text of a scalar built by hand, with no source to read."""
+        return str(value).lower() if isinstance(value, bool) else str(value)
 
     @staticmethod
     def round_number(mapping: Mapping[str, object]) -> int:
