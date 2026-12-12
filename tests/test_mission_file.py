@@ -550,3 +550,73 @@ class TestAliasWorkIsBounded:
         refs = ", ".join(f"*a{i}" for i in range(200))
         data = _file(tmp_path, f"{anchors}\nu: [{refs}]\n").mapping()
         assert len(cast("list[object]", data["u"])) == 200
+
+
+class TestAliasCountingFollowsYamlV3:
+    """An alias to a scalar is two decodes and one alias-driven decode."""
+
+    def test_many_aliases_of_one_scalar_load(self, tmp_path: Path) -> None:
+        aliases = "\n".join(["- *q"] * 3000)
+        text = f"results:\n- open_questions:\n  - &q same\n{aliases}\n"
+        text = text.replace("\n- *q", "\n  - *q")
+        (entry,) = _file(tmp_path, text).entries("results")
+        assert len(cast("list[str]", entry["open_questions"])) == 3001
+
+    def test_a_large_mapping_aliased_often_is_still_refused(
+        self, tmp_path: Path
+    ) -> None:
+        pairs = ", ".join(f"k{i}: 1" for i in range(1500))
+        aliases = "\n".join(["  - *q"] * 400)
+        text = f"results:\n- open_questions:\n  - &q {{{pairs}}}\n{aliases}\n"
+        with pytest.raises(ValueError, match="excessive aliasing"):
+            _file(tmp_path, text).mapping()
+
+
+class TestSelfReferenceIsOnlyOnADecodedPath:
+    """A merge operand's value is not decoded where the mapping set its key."""
+
+    @pytest.mark.parametrize(
+        "tail",
+        [
+            "p: kept, <<: {p: *r}",
+            "<<: {p: *r}, p: kept",
+            "p: kept, <<: [{p: *r}]",
+            "<<: [{p: kept}, {p: *r}]",
+        ],
+    )
+    def test_a_skipped_self_reference_loads(self, tmp_path: Path, tail: str) -> None:
+        text = f"results:\n- &r {{a: 1, {tail}}}\n"
+        (entry,) = _file(tmp_path, text).entries("results")
+        assert entry["p"] == "kept"
+
+    @pytest.mark.parametrize(
+        "tail", ["<<: *r", "<<: {p: *r}", "<<: [{q: 1}, {p: *r}], p2: x"]
+    )
+    def test_a_followed_self_reference_is_refused(
+        self, tmp_path: Path, tail: str
+    ) -> None:
+        text = f"results:\n- &r {{a: 1, {tail}}}\n"
+        with pytest.raises(ValueError, match="anchor contains itself"):
+            _file(tmp_path, text).mapping()
+
+
+class TestPlainDecimalsResolveAsGoDoes:
+    """int64 or uint64 is an int, a finite float64 a float, else a string."""
+
+    @pytest.mark.parametrize(
+        ("digits", "kind"),
+        [
+            ("9" * 19, int),
+            ("18446744073709551615", int),
+            ("-9223372036854775808", int),
+            ("9" * 25, float),
+            ("9" * 308, float),
+            ("9" * 309, str),
+            ("7" * 400, str),
+            ("7" * 5000, str),
+        ],
+    )
+    def test_the_kind_follows_the_value(
+        self, tmp_path: Path, digits: str, kind: type
+    ) -> None:
+        assert type(_file(tmp_path, f"x: {digits}\n").mapping()["x"]) is kind

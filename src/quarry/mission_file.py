@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import math
 import re
 from typing import TYPE_CHECKING, ClassVar, Protocol, Self, cast, final, override
 
@@ -24,6 +25,8 @@ logger = logging.getLogger(__name__)
 
 _TIMESTAMP_TAG = "tag:yaml.org,2002:timestamp"
 _INT_TAG = "tag:yaml.org,2002:int"
+_INT64_MIN = -(2**63)
+_UINT64_MAX = 2**64 - 1
 _MAP_TAG = "tag:yaml.org,2002:map"
 _SEQ_TAG = "tag:yaml.org,2002:seq"
 
@@ -57,22 +60,46 @@ class _Matcher(Protocol):
 
 
 @final
-class _WithoutUnderscores:
-    """A pattern that reads the text with its ``_`` separators removed."""
+class _GoInt:
+    """A pattern for what Go's ``ParseInt`` or ``ParseUint`` reads as an int.
 
-    __slots__ = ("_pattern",)
+    yaml.v3 tries an int64, then a uint64; a number that fits neither falls to
+    the float pattern, and to a string when even a float64 cannot hold it.
+    """
 
-    _pattern: re.Pattern[str]
+    __slots__ = ()
 
-    def __new__(cls, pattern: re.Pattern[str]) -> Self:
-        """Wrap *pattern*."""
-        self = super().__new__(cls)
-        self._pattern = pattern
-        return self
+    @staticmethod
+    def value(text: str) -> int:
+        """Return the int *text* reads as under base 0; ``ValueError`` if none."""
+        sign, body = ("-", text[1:]) if text[:1] == "-" else ("", text.lstrip("+"))
+        is_octal = body[:1] == "0" and body[1:2].isdigit()
+        return int(sign + body, 8 if is_octal else 0)
 
     def match(self, text: str) -> object:
-        """Return the match of the text without ``_``, or ``None``."""
-        return self._pattern.match(text.replace("_", ""))
+        """Return a match when *text* is an int Go can hold, else ``None``."""
+        clean = text.replace("_", "")
+        if _INT.match(clean) is None:
+            return None
+        try:
+            number = self.value(clean)
+        except ValueError:
+            return None  # too many decimal digits for Python is too many for Go
+        return _INT64_MIN <= number <= _UINT64_MAX or None
+
+
+@final
+class _GoFloat:
+    """A pattern for a number whose ``ParseFloat`` is finite."""
+
+    __slots__ = ()
+
+    def match(self, text: str) -> object:
+        """Return a match when *text* is a float64, else ``None``."""
+        clean = text.replace("_", "")
+        if _FLOAT.match(clean) is None:
+            return None
+        return math.isfinite(float(clean)) or None
 
 
 @final
@@ -180,35 +207,28 @@ class _ScalarRules:
 
     _SCALARS: tuple[tuple[str, _Matcher, str], ...] = (
         ("tag:yaml.org,2002:bool", _BOOL, "tTfF"),
-        ("tag:yaml.org,2002:int", _WithoutUnderscores(_INT), "-+0123456789"),
+        ("tag:yaml.org,2002:int", _GoInt(), "-+0123456789"),
         ("tag:yaml.org,2002:float", _FLOAT_WORD, "-+."),
-        ("tag:yaml.org,2002:float", _WithoutUnderscores(_FLOAT), "-+0123456789."),
+        ("tag:yaml.org,2002:float", _GoFloat(), "-+0123456789."),
         (_TIMESTAMP_TAG, _Timestamp(), "0123456789"),
     )
 
     @staticmethod
-    def construct_int(loader: yaml.SafeLoader, node: yaml.ScalarNode) -> int | str:
+    def construct_int(loader: yaml.SafeLoader, node: yaml.ScalarNode) -> int | IntText:
         """Build an int as Go's ``ParseInt`` with base 0 reads it.
 
         That is ``0o``, ``0b`` and ``0x`` in either case, and a leading zero
         for octal.
         """
         text = loader.construct_scalar(node).replace("_", "")
-        sign, body = (
-            ("-", text[1:]) if text[:1] == "-" else ("", text.removeprefix("+"))
-        )
-        is_octal = body[:1] == "0" and body[1:2].isdigit()
         try:
-            return int(sign + body, 8 if is_octal else 0)
+            return _GoInt.value(text)
         except ValueError:
-            if not body.isdecimal():
+            if not text.lstrip("+-").isdecimal():
                 raise
-            if is_octal:
-                # `!!int 08`: still an int node to yaml.v3, so not a string node.
-                return IntText(sign + body)
-            # Python will not read thousands of decimal digits as an int. yaml.v3
-            # resolves such a plain scalar to a string, so the text is a string.
-            return sign + body
+            # An explicit `!!int` Python cannot read (`08`, or thousands of
+            # digits) is still an int node to yaml.v3, so not a string node.
+            return IntText(text)
 
     @classmethod
     def resolvers(cls) -> dict[str | None, list[tuple[str, _Matcher]]]:

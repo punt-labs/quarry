@@ -78,7 +78,7 @@ class NodeGraph:
         self._entries = {}
         self._operands = {}
         self._keys_of = {}
-        self._count = 0
+        self._count = 1  # the document node
         self._decodes = {}
         self._path = set()
         self._aliased = 0
@@ -98,8 +98,12 @@ class NodeGraph:
         """
         return tuple(op for group in self._operands[id(node)] for op in group)
 
-    def _walk(self, node: yaml.Node) -> int:
-        """Return the decodes *node* costs; each node is walked once."""
+    def _walk(self, node: yaml.Node, merged: frozenset[str] | None = None) -> int:
+        """Return the decodes *node* costs; each node is walked once.
+
+        *merged* is set for a merge operand: the keys already set where it
+        merges, whose values yaml.v3 does not decode.
+        """
         decodes = 1
         self._count += 1
         # Marked before its children: an anchor that contains its own alias ends.
@@ -107,31 +111,86 @@ class NodeGraph:
         self._path.add(id(node))
         if isinstance(node, yaml.MappingNode):
             self._record(node)
-        for child in self._children(node):
+            decodes += self._merge_keys(node, merged)
+        for child, below in self._children(node, merged):
             seen = self._decodes.get(id(child))
             if seen is None:
-                decodes += self._walk(child)
+                decodes += self._walk(child, below)
             elif id(child) in self._path:
                 msg = "an anchor contains itself"
                 raise MissionRefusalError(msg)
             else:
-                # An alias: its anchor's whole subtree is decoded again.
+                self._alias(seen)
                 decodes += 1 + seen
-                self._count += 1 + seen
-                self._aliased += 1 + seen
-                self._refuse_aliasing(self._count)
         self._decodes[id(node)] = decodes
         self._path.discard(id(node))
         return decodes
 
+    def _alias(self, seen: int) -> None:
+        """Count an alias: its node, then its anchor's subtree decoded again.
+
+        Only what is decoded inside an alias counts as aliased, as in yaml.v3.
+        """
+        self._count += 1 + seen
+        self._aliased += seen
+        self._refuse_aliasing(self._count)
+
+    def _merge_keys(self, node: yaml.MappingNode, merged: frozenset[str] | None) -> int:
+        """Return the decodes of the keys yaml.v3 reads again where it merges.
+
+        It does so once, at the outermost mapping that merges.
+        """
+        if merged is not None or not self._merges(node):
+            return 0
+        self._count += len(node.value)
+        return len(node.value)
+
     @staticmethod
-    def _children(node: yaml.Node) -> Iterator[yaml.Node]:
+    def _merges(node: yaml.MappingNode) -> bool:
+        return any(key.tag == _MERGE_TAG for key, _ in node.value)
+
+    def _children(
+        self, node: yaml.Node, merged: frozenset[str] | None
+    ) -> Iterator[tuple[yaml.Node, frozenset[str] | None]]:
+        """Yield what yaml.v3 decodes under *node*, with the keys already set.
+
+        A merge operand is given the keys set before it, and its own values
+        under those keys are skipped: the first to set a key wins.
+        """
         if isinstance(node, yaml.MappingNode):
-            for key, value in node.value:
-                yield key
-                yield value
-        elif isinstance(node, yaml.SequenceNode):
-            yield from node.value
+            return self._under_mapping(node, merged or frozenset())
+        if isinstance(node, yaml.SequenceNode):
+            return self._under_sequence(node, merged)
+        return iter(())
+
+    def _under_mapping(
+        self, node: yaml.MappingNode, skip: frozenset[str]
+    ) -> Iterator[tuple[yaml.Node, frozenset[str] | None]]:
+        taken = skip | self._written(node)
+        for key, value in node.value:
+            yield key, None
+            if key.tag == _MERGE_TAG:
+                yield value, taken
+            elif self._text(key) not in skip:
+                yield value, None
+
+    def _under_sequence(
+        self, node: yaml.SequenceNode, merged: frozenset[str] | None
+    ) -> Iterator[tuple[yaml.Node, frozenset[str] | None]]:
+        for item in node.value:
+            yield item, merged
+            if merged is not None:
+                merged |= self._written(item)
+
+    def _written(self, node: yaml.Node) -> frozenset[str]:
+        if not isinstance(node, yaml.MappingNode):
+            return frozenset()
+        texts = (self._text(key) for key, _ in node.value if key.tag != _MERGE_TAG)
+        return frozenset(text for text in texts if text is not None)
+
+    @staticmethod
+    def _text(key: yaml.Node) -> str | None:
+        return key.value if isinstance(key, yaml.ScalarNode) else None
 
     def _record(self, node: yaml.MappingNode) -> None:
         entries = tuple(self._entry(key, value) for key, value in node.value)

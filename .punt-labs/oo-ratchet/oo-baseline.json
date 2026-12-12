@@ -5334,8 +5334,8 @@
     "encapsulation_ratio": 1.0,
     "avg_params": 1.03,
     "max_complexity": 7.0,
-    "avg_complexity": 2.88,
-    "module_size": 322.0,
+    "avg_complexity": 2.94,
+    "module_size": 334.0,
     "init_violations": 0.0,
     "public_attr_violations": 0.0,
     "future_annotations": 1.0
@@ -5362,10 +5362,10 @@
   },
   "src/quarry/mission_nodes.py": {
     "encapsulation_ratio": 1.0,
-    "avg_params": 1.18,
+    "avg_params": 1.39,
     "max_complexity": 7.0,
-    "avg_complexity": 3.91,
-    "module_size": 130.0,
+    "avg_complexity": 3.56,
+    "module_size": 166.0,
     "init_violations": 0.0,
     "public_attr_violations": 0.0,
     "future_annotations": 1.0

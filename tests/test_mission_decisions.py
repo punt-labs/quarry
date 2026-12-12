@@ -451,3 +451,14 @@ class TestIntegerAuthorsAreNotStrings:
     ) -> None:
         entry = _WRITTEN_ENTRY.replace("author: rmh", f"author: {'7' * 5000}")
         _from_text(tmp_path, _BLOCK.format(version="1", entries=entry))
+
+    def test_a_400_digit_author_is_a_string_to_yaml_v3(self, tmp_path: Path) -> None:
+        entry = _WRITTEN_ENTRY.replace("author: rmh", f"author: {'7' * 400}")
+        _from_text(tmp_path, _BLOCK.format(version="1", entries=entry))
+
+    def test_a_25_digit_author_is_a_float_node_and_refused(
+        self, tmp_path: Path
+    ) -> None:
+        entry = _WRITTEN_ENTRY.replace("author: rmh", f"author: {'7' * 25}")
+        with pytest.raises(MissionRefusalError, match="author is not a string"):
+            _from_text(tmp_path, _BLOCK.format(version="1", entries=entry))
