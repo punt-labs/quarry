@@ -105,7 +105,9 @@ class TestRounds:
     ) -> None:
         """Ethos's legacy migration writes the sidecars as top-level sequences."""
         mission = _missions_dir(repo) / CLOSED_MISSION
-        (mission / "results.yaml").write_text("- round: 1\n  verdict: pass\n")
+        (mission / "results.yaml").write_text(
+            "- round: 1\n  author: gvr\n  verdict: pass\n"
+        )
         (mission / "reflections.yaml").write_text(
             "- round: 1\n  author: rmh\n  recommendation: stop\n"
         )

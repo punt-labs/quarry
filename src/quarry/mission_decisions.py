@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING, Final, Self, cast, final
 
 from quarry.mission_file import TimestampText
 from quarry.mission_round_parts import RoundEntry
+from quarry.mission_rules import EthosRules
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Set
@@ -24,6 +25,7 @@ if TYPE_CHECKING:
 
 _KEY = "round_decisions"
 _VERSION = 1
+_ENTRY_KEYS = frozenset({"id", "round", "created_at", "author", "recommendation"})
 
 
 @final
@@ -228,13 +230,29 @@ class RoundDecisions:
             msg = f"contract.yaml: {_KEY} entry {index} is not a mapping"
             raise ValueError(msg)
         fields = cast("dict[str, object]", entry)
+        RoundDecisions._refuse_extra_keys(index, fields)
+        where = f"contract.yaml: {_KEY} entry {index}"
         return RoundDecision(
             round=RoundEntry.round_number(fields),
             author=RoundDecisions._text(index, fields, "author"),
-            recommendation=RoundDecisions._text(index, fields, "recommendation"),
+            recommendation=EthosRules.recommendation(
+                RoundDecisions._text(index, fields, "recommendation"), where
+            ),
             decision_id=RoundDecisions._keyed_text(index, fields, "id"),
-            created_at=RoundDecisions._text(index, fields, "created_at"),
+            created_at=EthosRules.created_at(
+                RoundDecisions._text(index, fields, "created_at"), where
+            ),
         )
+
+    @staticmethod
+    def _refuse_extra_keys(index: int, entry: Mapping[str, object]) -> None:
+        """Raise naming the first key beyond the five ethos writes (:107)."""
+        for key in entry:
+            if key not in _ENTRY_KEYS:
+                msg = (
+                    f"contract.yaml: {_KEY} entry {index} has an unexpected key {key!r}"
+                )
+                raise ValueError(msg)
 
     @staticmethod
     def _text(index: int, entry: Mapping[str, object], field: str) -> str:

@@ -45,14 +45,14 @@ class TestFromContract:
             "2026-09-09T05:50:07Z",
         )
 
-    def test_private_fields_beyond_the_decision_are_not_kept(self) -> None:
+    def test_private_fields_beyond_the_decision_are_refused_not_kept(self) -> None:
         entry = {**_ENTRY, "reason": "local prose"}
-        decision = RoundDecisions.from_contract(
-            {"round_decisions": {"version": 1, "entries": [_FIRST, entry]}},
-            current_round=2,
-        ).for_round(2)
-        assert decision is not None
-        assert "local prose" not in repr(decision)
+        with pytest.raises(ValueError, match="unexpected key 'reason'") as raised:
+            RoundDecisions.from_contract(
+                {"round_decisions": {"version": 1, "entries": [_FIRST, entry]}},
+                current_round=2,
+            )
+        assert "local prose" not in str(raised.value)
 
     def test_the_current_round_may_be_undecided(self) -> None:
         decisions = RoundDecisions.from_contract(
@@ -184,7 +184,7 @@ class TestAdmits:
         assert not RoundDecisions((), recorded=True).admits(_reflection("rmh", "pivot"))
 
     def test_a_legacy_contract_admits_every_reflection(self) -> None:
-        assert RoundDecisions.legacy().admits(_reflection("anyone", "anything"))
+        assert RoundDecisions.legacy().admits(_reflection("anyone", "continue"))
 
 
 class TestDecisionsAreValueFreeAndWhole:
@@ -203,3 +203,28 @@ class TestDecisionsAreValueFreeAndWhole:
                 {"round_decisions": {"version": 1, "entries": [entry]}},
                 current_round=1,
             )
+
+
+class TestDecisionEntryRules:
+    def _read(self, entry: dict[str, object]) -> RoundDecisions:
+        return RoundDecisions.from_contract(
+            {"round_decisions": {"version": 1, "entries": [entry]}}, current_round=1
+        )
+
+    def test_a_sixth_key_is_refused_by_name(self) -> None:
+        with pytest.raises(ValueError, match="key 'extra'") as raised:
+            self._read({**_FIRST, "extra": "secret-value"})
+        assert "secret" not in str(raised.value)
+
+    def test_an_unknown_recommendation_is_refused_without_its_value(self) -> None:
+        with pytest.raises(ValueError, match="recommendation is not one of") as raised:
+            self._read({**_FIRST, "recommendation": "secret-advice"})
+        assert "secret" not in str(raised.value)
+
+    @pytest.mark.parametrize(
+        "stamp", ["yesterday", "2026-09-09 05:50:07", "2026-02-30T00:00:00Z"]
+    )
+    def test_a_created_at_that_is_not_rfc3339_is_refused(self, stamp: str) -> None:
+        with pytest.raises(ValueError, match="created_at is not an RFC 3339") as raised:
+            self._read({**_FIRST, "created_at": stamp})
+        assert stamp not in str(raised.value)

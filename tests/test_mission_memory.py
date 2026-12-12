@@ -1085,7 +1085,7 @@ class TestDaemonRedactsTheStateLine:
 class TestUnencodableText:
     """Text that cannot be sent is one round's error, never the sync's."""
 
-    @pytest.mark.parametrize("field", ["author", "recommendation"])
+    @pytest.mark.parametrize("field", ["author", "reason"])
     def test_a_lone_surrogate_fails_its_round_and_the_rest_file(
         self, field: str
     ) -> None:
@@ -1307,17 +1307,17 @@ class TestFiledStateRefile:
         assert MissionMemorySync.requests(scan) == []
 
     @pytest.mark.parametrize(
-        "recommendation",
+        "reason",
         ["pivot, then stop", "pivot\n# Rethink the plan", "Filed review: none"],
     )
     def test_free_text_in_the_review_reads_back_as_unchanged(
-        self, tmp_path: Path, recommendation: str
+        self, tmp_path: Path, reason: str
     ) -> None:
         def odd(checkout: Path) -> None:
             MissionTree.edit(
                 checkout,
                 "reflections",
-                lambda rows: [{**rows[0], "recommendation": recommendation}],
+                lambda rows: [{**rows[0], "reason": reason}],
             )
 
         composed = _composed_in(tmp_path / "odd", odd)
@@ -1350,7 +1350,7 @@ class TestFiledStateRefile:
             MissionTree.edit(
                 checkout,
                 "reflections",
-                lambda rows: [{**rows[0], "recommendation": f"pivot\n{_FULL_MARKER}"}],
+                lambda rows: [{**rows[0], "reason": f"pivot\n{_FULL_MARKER}"}],
             )
 
         composed = _composed_in(tmp_path / "hostile", hostile)

@@ -175,7 +175,7 @@ class TestSyncSettlesAgainstARealDaemon:
                 {
                     **rows[0],
                     "author": "rmh someone@example.com",
-                    "recommendation": "pivot to /home/someone/plan.md",
+                    "reason": "pivot to /home/someone/plan.md",
                 }
             ],
         )

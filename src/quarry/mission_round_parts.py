@@ -7,11 +7,13 @@ from itertools import repeat
 from typing import TYPE_CHECKING, Self, final
 
 from quarry.mission_file import SourceMapping, SourceSequence, TimestampText
+from quarry.mission_rules import EthosRules
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
 _SOURCE = "reflections.yaml"
+_RESULTS = "results.yaml"
 # yaml.v3 decode.go:686-692: the YAML 1.1 spellings it accepts for a bool field.
 _BOOL_WORDS = {
     **dict.fromkeys(("y", "Y", "yes", "Yes", "YES", "on", "On", "ON"), True),
@@ -29,14 +31,6 @@ class RoundEntry:
     """
 
     __slots__ = ()
-
-    @staticmethod
-    def text(mapping: Mapping[str, object], key: str) -> str:
-        """Return *key* as text; a missing value reads as ``""``."""
-        value = mapping.get(key)
-        if isinstance(value, str):
-            return value
-        return "" if value is None else str(value)
 
     @staticmethod
     def describe(value: object) -> str:
@@ -191,12 +185,34 @@ class RoundEntry:
         return word
 
     @staticmethod
-    def number(mapping: Mapping[str, object], key: str) -> float:
-        """Return *key* as a float; a missing or non-numeric value reads as 0.0."""
+    def confidence(mapping: Mapping[str, object], key: str, source: str) -> float:
+        """Return *key* as a number in [0, 1]; absent or null is 0.0.
+
+        Ethos refuses anything else, NaN included (result.go:200-205). A string
+        or a bool is not a number to yaml.v3 either.
+        """
         value = mapping.get(key)
-        if isinstance(value, bool) or not isinstance(value, (int, float)):
+        if value is None:
             return 0.0
+        number = RoundEntry._real(value, key, source)
+        if not 0.0 <= number <= 1.0:
+            msg = f"{source}: {key} is outside 0 to 1"
+            raise ValueError(msg)
+        return number
+
+    @staticmethod
+    def _real(value: object, key: str, source: str) -> float:
+        """Return a number as a float; any other kind raises, naming the kind."""
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            msg = f"{source}: {key} is not a number (got {RoundEntry.describe(value)})"
+            raise ValueError(msg)
         return float(value)
+
+    @staticmethod
+    def stamp(mapping: Mapping[str, object], key: str, source: str) -> str:
+        """Return *key* stripped; absent or null is ``""``, else it must be RFC 3339."""
+        text = RoundEntry.optional_string(mapping, key, source).strip()
+        return EthosRules.created_at(text, source) if text else text
 
 
 @final
@@ -220,13 +236,13 @@ class WorkerResult:
         """Parse one result entry; raises ``ValueError`` on a bad ``round``."""
         return cls(
             round=RoundEntry.round_number(mapping),
-            author=RoundEntry.text(mapping, "author"),
-            verdict=RoundEntry.text(mapping, "verdict"),
-            confidence=RoundEntry.number(mapping, "confidence"),
-            open_questions=RoundEntry.strings(
-                mapping, "open_questions", "results.yaml"
+            author=RoundEntry.required(mapping, "author", _RESULTS),
+            verdict=EthosRules.verdict(
+                RoundEntry.required(mapping, "verdict", _RESULTS), _RESULTS
             ),
-            prose=RoundEntry.text(mapping, "prose").rstrip(),
+            confidence=RoundEntry.confidence(mapping, "confidence", _RESULTS),
+            open_questions=RoundEntry.strings(mapping, "open_questions", _RESULTS),
+            prose=RoundEntry.optional_string(mapping, "prose", _RESULTS).rstrip(),
         )
 
 
@@ -251,9 +267,9 @@ class EvaluatorReflection:
             author=RoundEntry.required(mapping, "author", _SOURCE),
             converging=RoundEntry.flag(mapping, "converging", _SOURCE),
             signals=RoundEntry.strings(mapping, "signals", _SOURCE),
-            recommendation=RoundEntry.required(mapping, "recommendation", _SOURCE),
+            recommendation=EthosRules.recommendation(
+                RoundEntry.required(mapping, "recommendation", _SOURCE), _SOURCE
+            ),
             reason=RoundEntry.optional_string(mapping, "reason", _SOURCE).strip(),
-            created_at=RoundEntry.optional_string(
-                mapping, "created_at", _SOURCE
-            ).strip(),
+            created_at=RoundEntry.stamp(mapping, "created_at", _SOURCE),
         )

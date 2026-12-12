@@ -5312,10 +5312,10 @@
   },
   "src/quarry/mission_decisions.py": {
     "encapsulation_ratio": 1.0,
-    "avg_params": 1.44,
+    "avg_params": 1.47,
     "max_complexity": 6.0,
     "avg_complexity": 2.88,
-    "module_size": 173.0,
+    "module_size": 189.0,
     "init_violations": 0.0,
     "public_attr_violations": 0.0,
     "future_annotations": 1.0
@@ -5332,10 +5332,10 @@
   },
   "src/quarry/mission_file.py": {
     "encapsulation_ratio": 1.0,
-    "avg_params": 0.89,
+    "avg_params": 0.96,
     "max_complexity": 7.0,
-    "avg_complexity": 2.47,
-    "module_size": 172.0,
+    "avg_complexity": 2.36,
+    "module_size": 210.0,
     "init_violations": 0.0,
     "public_attr_violations": 0.0,
     "future_annotations": 1.0
@@ -5402,10 +5402,20 @@
   },
   "src/quarry/mission_round_parts.py": {
     "encapsulation_ratio": 1.0,
-    "avg_params": 2.22,
+    "avg_params": 2.37,
     "max_complexity": 3.0,
-    "avg_complexity": 2.44,
-    "module_size": 166.0,
+    "avg_complexity": 2.42,
+    "module_size": 176.0,
+    "init_violations": 0.0,
+    "public_attr_violations": 0.0,
+    "future_annotations": 1.0
+  },
+  "src/quarry/mission_rules.py": {
+    "encapsulation_ratio": 1.0,
+    "avg_params": 1.75,
+    "max_complexity": 5.0,
+    "avg_complexity": 2.75,
+    "module_size": 50.0,
     "init_violations": 0.0,
     "public_attr_violations": 0.0,
     "future_annotations": 1.0

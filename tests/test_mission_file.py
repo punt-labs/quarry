@@ -7,7 +7,12 @@ from typing import TYPE_CHECKING
 import pytest
 import yaml
 
-from quarry.mission_file import MissionFile, SourceMapping, SourceSequence
+from quarry.mission_file import (
+    MissionFile,
+    SourceMapping,
+    SourceSequence,
+    TimestampText,
+)
 from quarry.path_guard import FOLLOW_SYMLINKS
 
 if TYPE_CHECKING:
@@ -151,3 +156,44 @@ class TestWrongKindTags:
         with pytest.raises(yaml.YAMLError, match="sequence") as raised:
             _file(tmp_path, "created_at: !!timestamp [secret-prose]\n").mapping()
         assert "secret" not in str(raised.value)
+
+
+class TestYamlV3Timestamps:
+    """Only what yaml.v3 parseTimestamp accepts is a timestamp; the rest is text."""
+
+    @pytest.mark.parametrize(
+        "written", ["2001-13-45", "2026-02-30", "2026-09-09T05:50:07"]
+    )
+    def test_a_date_yaml_v3_rejects_stays_a_string(
+        self, tmp_path: Path, written: str
+    ) -> None:
+        data = _file(tmp_path, f"k: {written}\nitems: [{written}]\n").mapping()
+        assert type(data["k"]) is str
+        assert data["items"] == [written]
+
+    @pytest.mark.parametrize(
+        "written",
+        ["2026-09-09", "2026-9-9", "2026-09-09T05:50:07Z", "2026-09-09 05:50:07"],
+    )
+    def test_a_date_yaml_v3_accepts_is_a_timestamp(
+        self, tmp_path: Path, written: str
+    ) -> None:
+        data = _file(tmp_path, f"k: {written}\n").mapping()
+        assert type(data["k"]) is TimestampText
+        assert data["k"] == written
+
+
+class TestYamlV3Integers:
+    @pytest.mark.parametrize(
+        ("written", "expected"),
+        [("0X10", 16), ("0B1", 1), ("0O7", 7), ("-_1", -1), ("+_1", 1), ("0x_1", 1)],
+    )
+    def test_go_parseint_spellings_are_ints(
+        self, tmp_path: Path, written: str, expected: int
+    ) -> None:
+        data = _file(tmp_path, f"k: {written}\n").mapping()
+        assert data["k"] == expected
+        assert type(data["k"]) is int
+
+    def test_a_leading_underscore_is_text(self, tmp_path: Path) -> None:
+        assert _file(tmp_path, "k: _1\n").mapping()["k"] == "_1"

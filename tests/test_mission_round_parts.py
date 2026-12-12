@@ -17,17 +17,11 @@ if TYPE_CHECKING:
 class TestRoundEntry:
     """The readers both halves share: each degrades to a default, only round raises."""
 
-    def test_text_stringifies_scalars_and_blanks_none(self) -> None:
-        assert RoundEntry.text({"k": "v"}, "k") == "v"
-        assert RoundEntry.text({"k": 7}, "k") == "7"
-        assert RoundEntry.text({"k": None}, "k") == ""
-        assert RoundEntry.text({}, "k") == ""
-
-    def test_number_rejects_bool_and_non_numeric(self) -> None:
-        assert RoundEntry.number({"c": 0.85}, "c") == 0.85
-        assert RoundEntry.number({"c": 1}, "c") == 1.0
-        assert RoundEntry.number({"c": True}, "c") == 0.0
-        assert RoundEntry.number({"c": "high"}, "c") == 0.0
+    def test_confidence_reads_numbers_and_absence(self) -> None:
+        assert RoundEntry.confidence({"c": 0.85}, "c", "f.yaml") == 0.85
+        assert RoundEntry.confidence({"c": 1}, "c", "f.yaml") == 1.0
+        assert RoundEntry.confidence({"c": None}, "c", "f.yaml") == 0.0
+        assert RoundEntry.confidence({}, "c", "f.yaml") == 0.0
 
     def test_strings_coerces_items_and_reads_absence_as_empty(self) -> None:
         assert RoundEntry.strings({"s": ["a", 2]}, "s", "f.yaml") == ("a", "2")
@@ -102,8 +96,10 @@ class TestWorkerResult:
         assert result.prose == "Design complete."
 
     def test_missing_optional_fields_read_as_empty(self) -> None:
-        result = WorkerResult.from_mapping({"round": 2})
-        assert result.verdict == ""
+        result = WorkerResult.from_mapping(
+            {"round": 2, "author": "gvr", "verdict": "pass"}
+        )
+        assert result.verdict == "pass"
         assert result.confidence == 0.0
         assert result.open_questions == ()
         assert result.prose == ""
@@ -120,7 +116,9 @@ class TestWorkerResult:
 
     def test_a_non_list_open_questions_is_refused(self) -> None:
         with pytest.raises(ValueError, match=r"open_questions is not a list"):
-            WorkerResult.from_mapping({"round": 1, "open_questions": "x"})
+            WorkerResult.from_mapping(
+                {"round": 1, "author": "a", "verdict": "pass", "open_questions": "x"}
+            )
 
 
 class TestEvaluatorReflection:
@@ -182,3 +180,62 @@ class TestReflectionAsWritten:
         with pytest.raises(ValueError, match=r"got list") as raised:
             EvaluatorReflection.from_mapping({**self._BASE, "reason": ["secret"]})
         assert "secret" not in str(raised.value)
+
+
+class TestReflectionRules:
+    _BASE: ClassVar[dict[str, object]] = {
+        "round": 1,
+        "author": "rmh",
+        "recommendation": "continue",
+        "signals": ["s"],
+    }
+
+    def test_an_unknown_recommendation_is_refused(self) -> None:
+        with pytest.raises(ValueError, match="recommendation is not one of") as raised:
+            EvaluatorReflection.from_mapping({**self._BASE, "recommendation": "secret"})
+        assert "secret" not in str(raised.value)
+
+    def test_a_created_at_that_is_not_rfc3339_is_refused(self) -> None:
+        with pytest.raises(ValueError, match="created_at is not an RFC 3339"):
+            EvaluatorReflection.from_mapping({**self._BASE, "created_at": "soon"})
+
+    def test_an_absent_created_at_is_allowed(self) -> None:
+        assert EvaluatorReflection.from_mapping(self._BASE).created_at == ""
+
+
+class TestWorkerResultTypes:
+    _BASE: ClassVar[dict[str, object]] = {
+        "round": 1,
+        "author": "gvr",
+        "verdict": "pass",
+    }
+
+    @pytest.mark.parametrize("field", ["author", "verdict", "prose"])
+    @pytest.mark.parametrize("value", [["secret"], {"secret": 1}])
+    def test_a_collection_in_a_text_field_is_refused_by_kind(
+        self, field: str, value: object
+    ) -> None:
+        with pytest.raises(ValueError, match=rf"{field} is not a string") as raised:
+            WorkerResult.from_mapping({**self._BASE, field: value})
+        assert "secret" not in str(raised.value)
+
+    @pytest.mark.parametrize("value", ["high", True, ["x"], float("nan"), 1.5, -0.1])
+    def test_a_confidence_outside_what_ethos_accepts_is_refused(
+        self, value: object
+    ) -> None:
+        with pytest.raises(ValueError, match="confidence"):
+            WorkerResult.from_mapping({**self._BASE, "confidence": value})
+
+    def test_an_integer_confidence_is_a_number(self) -> None:
+        assert (
+            WorkerResult.from_mapping({**self._BASE, "confidence": 1}).confidence == 1.0
+        )
+
+    @pytest.mark.parametrize("field", ["author", "verdict"])
+    def test_a_blank_required_field_is_refused(self, field: str) -> None:
+        with pytest.raises(ValueError, match=f"{field} is blank"):
+            WorkerResult.from_mapping({**self._BASE, field: ""})
+
+    def test_a_verdict_outside_the_enum_is_refused(self) -> None:
+        with pytest.raises(ValueError, match="verdict is not one of"):
+            WorkerResult.from_mapping({**self._BASE, "verdict": "maybe"})

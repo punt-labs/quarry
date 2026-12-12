@@ -79,7 +79,9 @@ class TestMigratedSidecars:
         self, repo: Path
     ) -> None:
         mission = repo / ".punt-labs" / "ethos" / "missions" / CLOSED_MISSION
-        (mission / "results.yaml").write_text("- round: 1\n  verdict: pass\n")
+        (mission / "results.yaml").write_text(
+            "- round: 1\n  author: gvr\n  verdict: pass\n"
+        )
         scan = _store(repo).scan(CLOSED_MISSION)
         assert scan.errors == ()
         (record,) = scan.missions

@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
+import datetime
 import re
-from typing import TYPE_CHECKING, Self, cast, final, override
+from typing import TYPE_CHECKING, Protocol, Self, cast, final, override
 
 import yaml
 
@@ -15,6 +16,7 @@ if TYPE_CHECKING:
 
 
 _TIMESTAMP_TAG = "tag:yaml.org,2002:timestamp"
+_INT_TAG = "tag:yaml.org,2002:int"
 _MAP_TAG = "tag:yaml.org,2002:map"
 _SEQ_TAG = "tag:yaml.org,2002:seq"
 _MERGE_TAG = "tag:yaml.org,2002:merge"
@@ -22,38 +24,93 @@ _MERGE_TAG = "tag:yaml.org,2002:merge"
 # Scalar resolution as yaml.v3 does it (YAML 1.2 core plus its documented
 # leniencies), not as PyYAML's YAML 1.1 does it: a bare ``no`` is a string,
 # ``1:30`` is a string (no base 60), ``0o10`` is the int 8 and ``=`` is a string.
-# Go strips ``_`` before parsing, so each class here allows it.
-_YAML12_SCALARS: tuple[tuple[str, re.Pattern[str], str], ...] = (
-    (
-        "tag:yaml.org,2002:bool",
-        re.compile(r"^(?:true|True|TRUE|false|False|FALSE)$"),
-        "tTfF",
-    ),
-    (
-        "tag:yaml.org,2002:int",
-        re.compile(
-            r"^[-+]?(?:0b_*[01][01_]*|0o_*[0-7][0-7_]*|0x_*[0-9a-fA-F][0-9a-fA-F_]*"
-            r"|0[0-7_]*|[1-9][0-9_]*)$"
-        ),
-        "-+0123456789",
-    ),
-    (
-        "tag:yaml.org,2002:float",
-        re.compile(
-            r"^(?:[-+]?(?:\.[0-9][0-9_]*|[0-9][0-9_]*(?:\.[0-9_]*)?)"
-            r"(?:[eE][-+]?[0-9][0-9_]*)?|[-+]?\.(?:inf|Inf|INF)|\.(?:nan|NaN|NAN))$"
-        ),
-        "-+0123456789.",
-    ),
+# Go strips ``_`` before parsing a number, so the number patterns see the text
+# with them removed. A timestamp is only what ``time.Parse`` accepts.
+_BOOL = re.compile(r"^(?:true|True|TRUE|false|False|FALSE)$")
+_INT = re.compile(
+    r"^[-+]?(?:0[bB][01]+|0[oO][0-7]+|0[xX][0-9a-fA-F]+|0[0-7]*|[1-9][0-9]*)$"
+)
+_FLOAT = re.compile(r"^[-+]?(?:\.[0-9]+|[0-9]+(?:\.[0-9]*)?)(?:[eE][-+]?[0-9]+)?$")
+_FLOAT_WORD = re.compile(r"^(?:[-+]?\.(?:inf|Inf|INF)|\.(?:nan|NaN|NAN))$")
+_DAY = r"(?P<y>\d{4})-(?P<mo>\d{1,2})-(?P<d>\d{1,2})"
+_CLOCK = r"(?P<h>\d{1,2}):(?P<mi>\d{1,2}):(?P<s>\d{1,2})(?:\.\d+)?"
+_TIMESTAMP_FORMATS = (
+    re.compile(rf"^{_DAY}$"),
+    re.compile(rf"^{_DAY}[Tt]{_CLOCK}(?:Z|[-+]\d{{2}}:\d{{2}})$"),
+    re.compile(rf"^{_DAY} {_CLOCK}$"),
+)
+
+
+class _Matcher(Protocol):
+    """What PyYAML's resolver calls on a pattern."""
+
+    def match(self, text: str, /) -> object:
+        """Return something truthy when *text* is of the kind."""
+
+
+@final
+class _WithoutUnderscores:
+    """A pattern that reads the text with its ``_`` separators removed."""
+
+    __slots__ = ("_pattern",)
+
+    _pattern: re.Pattern[str]
+
+    def __new__(cls, pattern: re.Pattern[str]) -> Self:
+        """Wrap *pattern*."""
+        self = super().__new__(cls)
+        self._pattern = pattern
+        return self
+
+    def match(self, text: str) -> object:
+        """Return the match of the text without ``_``, or ``None``."""
+        return self._pattern.match(text.replace("_", ""))
+
+
+@final
+class _Timestamp:
+    """The timestamps yaml.v3 reads; a date that does not exist is plain text."""
+
+    __slots__ = ()
+
+    def match(self, text: str) -> bool:
+        """Return whether *text* is a date or datetime that exists."""
+        found = (m for f in _TIMESTAMP_FORMATS if (m := f.match(text)))
+        return any(map(_Timestamp._exists, found))
+
+    @staticmethod
+    def _exists(found: re.Match[str]) -> bool:
+        """Return whether the matched date and clock fields name a real moment."""
+        fields = {**dict.fromkeys(("h", "mi", "s"), "0"), **found.groupdict()}
+        try:
+            datetime.datetime(
+                int(fields["y"]),
+                int(fields["mo"]),
+                int(fields["d"]),
+                int(fields["h"]),
+                int(fields["mi"]),
+                int(fields["s"]),
+            )
+        except ValueError:
+            return False
+        return True
+
+
+_YAML12_SCALARS: tuple[tuple[str, _Matcher, str], ...] = (
+    ("tag:yaml.org,2002:bool", _BOOL, "tTfF"),
+    ("tag:yaml.org,2002:int", _WithoutUnderscores(_INT), "-+0123456789"),
+    ("tag:yaml.org,2002:float", _FLOAT_WORD, "-+."),
+    ("tag:yaml.org,2002:float", _WithoutUnderscores(_FLOAT), "-+0123456789."),
+    (_TIMESTAMP_TAG, _Timestamp(), "0123456789"),
 )
 _REPLACED_TAGS = frozenset({tag for tag, _, _ in _YAML12_SCALARS}) | {
     "tag:yaml.org,2002:value"
 }
 
 
-def _yaml12_resolvers() -> dict[str | None, list[tuple[str, re.Pattern[str]]]]:
+def _yaml12_resolvers() -> dict[str | None, list[tuple[str, _Matcher]]]:
     """Return the implicit resolvers with scalar resolution as yaml.v3 does it."""
-    table: dict[str | None, list[tuple[str, re.Pattern[str]]]] = {}
+    table: dict[str | None, list[tuple[str, _Matcher]]] = {}
     for tag, pattern, firsts in _YAML12_SCALARS:
         for first in firsts:
             table.setdefault(first, []).append((tag, pattern))
@@ -61,6 +118,17 @@ def _yaml12_resolvers() -> dict[str | None, list[tuple[str, re.Pattern[str]]]]:
         kept = [(tag, rx) for tag, rx in rules if tag not in _REPLACED_TAGS]
         table.setdefault(first, []).extend(kept)
     return table
+
+
+def _construct_int(loader: yaml.SafeLoader, node: yaml.ScalarNode) -> int:
+    """Build an int as Go's ``ParseInt`` with base 0 reads it.
+
+    That is ``0o``, ``0b`` and ``0x`` in either case, and a leading zero for octal.
+    """
+    text = loader.construct_scalar(node).replace("_", "")
+    sign, body = ("-", text[1:]) if text[:1] == "-" else ("", text.removeprefix("+"))
+    is_octal = body[:1] == "0" and body[1:2].isdigit()
+    return int(sign + body, 8 if is_octal else 0)
 
 
 def _kind_error(expected: str, node: yaml.Node) -> yaml.constructor.ConstructorError:
@@ -202,6 +270,7 @@ def _constructors() -> dict[str | None, Callable[..., object]]:
     return {
         **yaml.SafeLoader.yaml_constructors,
         _TIMESTAMP_TAG: TimestampText.construct,
+        _INT_TAG: _construct_int,
         _MAP_TAG: SourceMapping.construct,
         _SEQ_TAG: SourceSequence.construct,
     }
