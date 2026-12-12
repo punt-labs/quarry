@@ -14,6 +14,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Final, Self, cast, final
 
+from quarry.mission_file import TimestampText
 from quarry.mission_round_parts import RoundEntry
 
 if TYPE_CHECKING:
@@ -247,11 +248,19 @@ class RoundDecisions:
 
     @staticmethod
     def _optional_text(index: int, entry: Mapping[str, object], field: str) -> str:
-        """Return a string field, stripped, or ``""`` when absent; else corruption."""
-        value = entry.get(field)
-        if value is None:
+        """Return a string field, stripped, or ``""`` when absent; else corruption.
+
+        An explicit null is not an absent key: ethos rejects it.
+        """
+        if field not in entry:
             return ""
-        if not isinstance(value, str):
-            msg = f"contract.yaml: {_KEY} entry {index} {field} is not a string"
+        value = entry[field]
+        # Ethos accepts only a string node: not null, not a number, and not an
+        # unquoted timestamp, which yaml.v3 tags as a timestamp.
+        if not isinstance(value, str) or isinstance(value, TimestampText):
+            msg = (
+                f"contract.yaml: {_KEY} entry {index} {field} is not a string "
+                f"(got {RoundEntry.describe(value)})"
+            )
             raise ValueError(msg)
         return value.strip()

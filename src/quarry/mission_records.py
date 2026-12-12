@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Self, final
 
 from quarry.mission_decisions import RoundDecision, RoundDecisions
+from quarry.mission_file import TimestampText
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -45,12 +46,23 @@ class MissionContract:
         return cls(
             mission_id=cls._required(mapping, "mission_id"),
             status=str(mapping.get("status", _OPEN)),
-            created_at=str(mapping.get("created_at", "")),
+            created_at=cls._created_at(mapping.get("created_at", "")),
             repo=str(mapping.get("repo") or default_repo),
             worker=cls._required(mapping, "worker"),
             evaluator=cls._evaluator(mapping.get("evaluator")),
             current_round=cls._current_round(mapping.get("current_round")),
         )
+
+    @staticmethod
+    def _created_at(value: object) -> str:
+        """Return the header text; an unquoted timestamp keeps its filed form.
+
+        Earlier releases read it as a datetime, so memories already filed carry
+        ``2026-09-09 05:50:07+00:00``; changing it would refile every round.
+        """
+        if isinstance(value, TimestampText):
+            return value.as_datetime_text()
+        return str(value)
 
     @property
     def repo_name(self) -> str:

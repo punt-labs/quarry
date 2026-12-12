@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from typing import TYPE_CHECKING, Self, cast, final
 
 import yaml
@@ -14,6 +15,43 @@ if TYPE_CHECKING:
 
 
 _TIMESTAMP_TAG = "tag:yaml.org,2002:timestamp"
+_BOOL_TAG = "tag:yaml.org,2002:bool"
+# YAML 1.2, which yaml.v3 reads: only true and false are booleans, so a bare
+# ``no`` or ``on`` is the string it looks like. PyYAML defaults to YAML 1.1.
+_BOOL_RE = re.compile(r"^(?:true|True|TRUE|false|False|FALSE)$")
+
+
+@final
+class TimestampText(str):
+    """An unquoted YAML timestamp, kept as the text that was written.
+
+    Ethos reads ``created_at`` into a string and pairs a reflection with its
+    round decision by comparing those strings, so the text must survive. It is
+    still a distinct type because ethos refuses an unquoted timestamp where a
+    decision wants a string node.
+    """
+
+    __slots__ = ()
+
+    @classmethod
+    def construct(cls, loader: yaml.SafeLoader, node: yaml.ScalarNode) -> Self:
+        """Build one from a timestamp scalar node; PyYAML's constructor hook."""
+        return cls(loader.construct_scalar(node))
+
+    def as_datetime_text(self) -> str:
+        """Return the text PyYAML's datetime gave, which earlier filings carry."""
+        return str(yaml.safe_load(str(self)))
+
+
+class _MissionLoader(yaml.SafeLoader):
+    """A ``SafeLoader`` whose timestamps stay text, on a class of its own.
+
+    ``add_constructor`` copies the constructor table onto the subclass, so the
+    process-wide ``SafeLoader`` other modules use is left alone.
+    """
+
+
+_MissionLoader.add_constructor(_TIMESTAMP_TAG, TimestampText.construct)
 
 
 @final
@@ -78,15 +116,12 @@ class MissionFile:
         return ValueError(f"{self._path.name} is neither a mapping nor a sequence")
 
     def _parse(self) -> object:
-        """Parse the file through the guard, timestamps kept as text; any shape."""
-        loader = yaml.SafeLoader(self._guard.read_text(self._path))
-        # Ethos reads ``created_at`` into a string and pairs a reflection with
-        # its round decision by comparing those strings. Resolving an unquoted
-        # timestamp to a datetime would change it (``2026-09-09T05:50:07Z``
-        # becomes ``2026-09-09 05:50:07+00:00``) and break the pairing.
+        """Parse the file through the guard as YAML 1.2, timestamps kept as text."""
+        loader = _MissionLoader(self._guard.read_text(self._path))
+        resolvers = loader.yaml_implicit_resolvers
         loader.yaml_implicit_resolvers = {
-            first: [(tag, rx) for tag, rx in resolvers if tag != _TIMESTAMP_TAG]
-            for first, resolvers in loader.yaml_implicit_resolvers.items()
+            first: [(tag, _BOOL_RE if tag == _BOOL_TAG else rx) for tag, rx in rs]
+            for first, rs in resolvers.items()
         }
         try:
             return loader.get_single_data()

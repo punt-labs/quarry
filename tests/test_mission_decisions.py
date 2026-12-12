@@ -5,6 +5,7 @@ from __future__ import annotations
 import pytest
 
 from quarry.mission_decisions import RoundDecision, RoundDecisions
+from quarry.mission_file import TimestampText
 from quarry.mission_round_parts import EvaluatorReflection
 
 _ENTRY: dict[str, object] = {
@@ -70,12 +71,25 @@ class TestFromContract:
             )
 
     @pytest.mark.parametrize("field", ["id", "created_at", "author", "recommendation"])
-    @pytest.mark.parametrize("malformed", [7, True, ["x"], {"k": "v"}])
+    @pytest.mark.parametrize(
+        ("malformed", "kind"),
+        [
+            (7, "int"),
+            (True, "bool"),
+            (["x"], "list"),
+            ({"k": "v"}, "dict"),
+            (None, "null"),
+            (TimestampText("2026-09-09T05:50:07Z"), "unquoted timestamp"),
+        ],
+    )
     def test_a_non_string_field_is_malformed_not_coerced(
-        self, field: str, malformed: object
+        self, field: str, malformed: object, kind: str
     ) -> None:
+        """Ethos takes only a string node; the message names the type, not the value."""
         entry = {**_FIRST, field: malformed}
-        with pytest.raises(ValueError, match=f"{field} is not a string"):
+        with pytest.raises(
+            ValueError, match=rf"{field} is not a string \(got {kind}\)"
+        ):
             RoundDecisions.from_contract(
                 {"round_decisions": {"version": 1, "entries": [entry]}},
                 current_round=1,

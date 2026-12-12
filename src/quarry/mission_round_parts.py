@@ -5,6 +5,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Self, final
 
+from quarry.mission_file import TimestampText
+
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
@@ -31,21 +33,51 @@ class RoundEntry:
         return "" if value is None else str(value)
 
     @staticmethod
-    def string(mapping: Mapping[str, object], key: str, source: str) -> str:
-        """Return *key* as a string; absent reads as ``""``, anything else raises.
+    def describe(value: object) -> str:
+        """Name *value*'s kind for an error line, never the value itself.
 
-        Unlike :meth:`text`, a number, bool or datetime is not turned into text:
-        ethos pairs a reflection with its decision by exact string, so a
-        malformed value must be reported as corruption, never matched, refused
-        as ethos's verdict, or filed blank.
+        The value may be private reflection prose; the kind is enough to find it.
         """
-        value = mapping.get(key)
         if value is None:
+            return "null"
+        if isinstance(value, TimestampText):
+            return "unquoted timestamp"
+        return type(value).__name__
+
+    @staticmethod
+    def string(mapping: Mapping[str, object], key: str, source: str) -> str:
+        """Return a required *key* the way yaml.v3 decodes it into a string field.
+
+        An absent key reads as ``""``. An explicit null is not absent: yaml.v3
+        decodes it to ``""`` and ethos then refuses the empty value, so it raises.
+        """
+        if key not in mapping:
             return ""
-        if not isinstance(value, str):
-            msg = f"{source}: {key} is not a string, got {value!r}"
-            raise ValueError(msg)
-        return value
+        return RoundEntry._scalar_text(mapping[key], key, source)
+
+    @staticmethod
+    def optional_string(mapping: Mapping[str, object], key: str, source: str) -> str:
+        """Return *key* as :meth:`string` does, but a null is allowed and reads ``""``.
+
+        Ethos accepts an empty ``created_at``.
+        """
+        if mapping.get(key) is None:
+            return ""
+        return RoundEntry._scalar_text(mapping[key], key, source)
+
+    @staticmethod
+    def _scalar_text(value: object, key: str, source: str) -> str:
+        """Return a scalar as the text yaml.v3 gives a string field; else raise.
+
+        A collection cannot be decoded into a string. The message names the
+        kind of value, never the value: it may be private reflection prose.
+        """
+        if isinstance(value, bool):
+            return str(value).lower()
+        if isinstance(value, (str, int, float)):
+            return str(value)
+        msg = f"{source}: {key} is not a string (got {RoundEntry.describe(value)})"
+        raise ValueError(msg)
 
     @staticmethod
     def round_number(mapping: Mapping[str, object]) -> int:
@@ -133,5 +165,7 @@ class EvaluatorReflection:
             signals=RoundEntry.strings(mapping, "signals"),
             recommendation=RoundEntry.string(mapping, "recommendation", _SOURCE),
             reason=RoundEntry.text(mapping, "reason").strip(),
-            created_at=RoundEntry.string(mapping, "created_at", _SOURCE).strip(),
+            created_at=RoundEntry.optional_string(
+                mapping, "created_at", _SOURCE
+            ).strip(),
         )

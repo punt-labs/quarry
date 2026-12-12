@@ -489,30 +489,32 @@ class TestInlineRoundDecisions:
         (_h1, first), _second = MissionMemorySync.requests(_scan(repo, CLOSED_MISSION))
         assert "## Reflection signals" in first.content
 
-    @pytest.mark.parametrize("reflection_unquoted", [False, True])
-    def test_an_unquoted_decision_timestamp_still_pairs_its_reflection(
-        self, repo: Path, *, reflection_unquoted: bool
+    @staticmethod
+    def write_contract_value(repo: Path, key: str, value: str) -> None:
+        """Write *value* (YAML source text) as the contract's top-level *key*."""
+        path = repo / ".punt-labs/ethos/missions" / CLOSED_MISSION / "contract.yaml"
+        data = yaml.safe_load(path.read_text())
+        data[key] = "PLACEHOLDER"
+        path.write_text(yaml.safe_dump(data).replace("PLACEHOLDER", value))
+
+    def test_an_unquoted_decision_timestamp_is_refused_as_ethos_refuses_it(
+        self, repo: Path, caplog: pytest.LogCaptureFixture
     ) -> None:
-        """The contract's ``round_decisions`` is read as text like the reflection."""
-        mission = repo / ".punt-labs/ethos/missions" / CLOSED_MISSION
+        """Ethos requires each decision value to be a string node (!!str)."""
         self.decide_with_local_reflection(repo, _PIVOT_BY_RMH)
-        for name, wanted in (
-            ("contract.yaml", True),
-            ("reflections.yaml", reflection_unquoted),
-        ):
-            path = mission / name
-            text = path.read_text()
-            if wanted:
-                quoted = next(
-                    q
-                    for q in ("'2026-09-09T05:50:07Z'", '"2026-09-09T05:50:07Z"')
-                    if q in text
-                )
-                path.write_text(text.replace(quoted, "2026-09-09T05:50:07Z"))
+        mission = repo / ".punt-labs/ethos/missions" / CLOSED_MISSION
+        path = mission / "contract.yaml"
+        text = path.read_text()
+        quoted = next(
+            q for q in ("'2026-09-09T05:50:07Z'", '"2026-09-09T05:50:07Z"') if q in text
+        )
+        path.write_text(text.replace(quoted, "2026-09-09T05:50:07Z"))
         scan = _scan(repo, CLOSED_MISSION)
-        assert scan.errors == ()
-        (_h1, first), _second = MissionMemorySync.requests(scan)
-        assert "## Reflection signals" in first.content
+        assert scan.missions == ()
+        (error,) = scan.errors
+        assert CLOSED_MISSION in error
+        assert "created_at is not a string (got unquoted timestamp)" in caplog.text
+        assert "2026-09-09T05:50:07Z" not in caplog.text
 
     @staticmethod
     def corrupt_reflection(repo: Path, field: str, value: str) -> None:
@@ -524,8 +526,8 @@ class TestInlineRoundDecisions:
 
     @pytest.mark.parametrize("contract", ["v1", "legacy"])
     @pytest.mark.parametrize("field", ["author", "recommendation", "created_at"])
-    @pytest.mark.parametrize("value", ["7", "no", "!!timestamp 2026-09-09T05:50:07Z"])
-    def test_a_non_string_reflection_field_is_a_sync_error_for_the_mission(
+    @pytest.mark.parametrize("value", ["[secret-prose]", "{secret: prose}"])
+    def test_a_non_scalar_reflection_field_is_a_sync_error_without_its_value(
         self,
         repo: Path,
         caplog: pytest.LogCaptureFixture,
@@ -533,10 +535,10 @@ class TestInlineRoundDecisions:
         field: str,
         value: str,
     ) -> None:
-        """Corrupt data must not be filed as a refused or blank reflection.
+        """Yaml.v3 cannot decode a collection into a string; neither do we.
 
         The error line carries only the exception class by design; the detail
-        naming the file and field goes to the log.
+        goes to the log and names the file, field and type — never the value.
         """
         if contract == "v1":
             self.decide_with_local_reflection(repo, _PIVOT_BY_RMH)
@@ -545,7 +547,68 @@ class TestInlineRoundDecisions:
         assert scan.missions == ()
         (error,) = scan.errors
         assert CLOSED_MISSION in error
-        assert f"reflections.yaml: {field} is not a string" in caplog.text
+        assert f"reflections.yaml: {field} is not a string (got " in caplog.text
+        assert "secret" not in caplog.text
+
+    @pytest.mark.parametrize("contract", ["v1", "legacy"])
+    @pytest.mark.parametrize("field", ["author", "recommendation"])
+    def test_a_null_reflection_author_or_recommendation_is_a_sync_error(
+        self,
+        repo: Path,
+        caplog: pytest.LogCaptureFixture,
+        contract: str,
+        field: str,
+    ) -> None:
+        """Yaml.v3 decodes null to "", which ethos then refuses as empty."""
+        if contract == "v1":
+            self.decide_with_local_reflection(repo, _PIVOT_BY_RMH)
+        self.corrupt_reflection(repo, field, "null")
+        scan = _scan(repo, CLOSED_MISSION)
+        assert scan.missions == ()
+        (error,) = scan.errors
+        assert CLOSED_MISSION in error
+        assert f"reflections.yaml: {field} is not a string (got null)" in caplog.text
+
+    def test_a_null_reflection_created_at_reads_as_absent(self, repo: Path) -> None:
+        """Ethos allows an empty ``created_at``; it just cannot pair a decision."""
+        self.decide_with_local_reflection(repo, _PIVOT_BY_RMH)
+        self.corrupt_reflection(repo, "created_at", "null")
+        scan = _scan(repo, CLOSED_MISSION)
+        assert scan.errors == ()
+        (_h1, first), _second = MissionMemorySync.requests(scan)
+        assert "## Reflection signals" not in first.content
+
+    @pytest.mark.parametrize("word", ["no", "yes", "on", "off", "n", "y"])
+    def test_a_yaml_1_1_boolean_word_is_a_string_as_yaml_v3_reads_it(
+        self, repo: Path, word: str
+    ) -> None:
+        """Only true and false are booleans in YAML 1.2, which ethos reads."""
+        self.decide_with_local_reflection(repo, {**_PIVOT_BY_RMH, "author": word})
+        self.corrupt_reflection(repo, "author", word)
+        scan = _scan(repo, CLOSED_MISSION)
+        assert scan.errors == ()
+        (_h1, first), _second = MissionMemorySync.requests(scan)
+        assert f"authored by {word}" in first.content
+        assert "## Reflection signals" in first.content
+
+    def test_a_number_in_a_reflection_field_reads_as_its_text(self, repo: Path) -> None:
+        """Yaml.v3 decodes a !!int scalar into a string field as its source text."""
+        self.decide_with_local_reflection(repo, {**_PIVOT_BY_RMH, "author": "7"})
+        self.corrupt_reflection(repo, "author", "7")
+        scan = _scan(repo, CLOSED_MISSION)
+        assert scan.errors == ()
+        (_h1, first), _second = MissionMemorySync.requests(scan)
+        assert "## Reflection signals" in first.content
+
+    def test_an_unquoted_top_level_created_at_keeps_the_header_it_always_had(
+        self, repo: Path
+    ) -> None:
+        """Existing filings carry PyYAML's datetime text; the key must not change."""
+        self.write_contract_value(repo, "created_at", "2026-09-02T12:42:20Z")
+        scan = _scan(repo, CLOSED_MISSION)
+        assert scan.errors == ()
+        (_h1, first), _second = MissionMemorySync.requests(scan)
+        assert "created 2026-09-02 12:42:20+00:00)" in first.content
 
     def test_a_local_reflection_matching_the_decision_is_rendered(
         self, repo: Path
