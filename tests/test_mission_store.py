@@ -358,3 +358,30 @@ class TestScanContainment:
     def test_valid_id_still_reads_its_mission(self, repo: Path) -> None:
         scan = _store(repo).scan(mission_id=OPEN_MISSION)
         assert [m.contract.mission_id for m in scan.missions] == [OPEN_MISSION]
+
+
+class TestOneBadMissionNeverEscapes:
+    """Whatever a mission file holds, it costs that mission only (never the scan)."""
+
+    def _write(self, repo: Path, name: str, text: str) -> None:
+        missions = repo / ".punt-labs" / "ethos" / "missions"
+        (missions / CLOSED_MISSION / name).write_text(text)
+
+    @pytest.mark.parametrize(
+        "text",
+        [
+            "results:\n  - round: 1\n    author: a\n    verdict: pass\n"
+            "    confidence: 0X" + "F" * 300 + "\n",
+            "results:\n  - round: 1\n    created_at: !!timestamp [a]\n",
+            "results:\n  - round: 1\n    author: !!map [a]\n",
+            "results:\n  - round: !!int SECRETVALUE\n",
+        ],
+    )
+    def test_it_is_one_error_line_and_the_other_mission_loads(
+        self, repo: Path, text: str
+    ) -> None:
+        self._write(repo, "results.yaml", text)
+        scan = _store(repo).scan()
+        assert [m.contract.mission_id for m in scan.missions] == [OPEN_MISSION]
+        assert len(scan.errors) == 1
+        assert "SECRET" not in scan.errors[0]

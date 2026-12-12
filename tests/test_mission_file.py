@@ -13,6 +13,7 @@ from quarry.mission_file import (
     SourceSequence,
     TimestampText,
 )
+from quarry.mission_round_parts import RoundEntry
 from quarry.path_guard import FOLLOW_SYMLINKS
 
 if TYPE_CHECKING:
@@ -244,3 +245,12 @@ class TestErrorsNameKindsOnly:
         assert source not in text
         assert "line" not in text
         assert kind in text
+
+
+class TestYamlV3BoolWords:
+    """yaml.v3 decodes ``yes``/``on`` into a bool field as true (decode.go:686)."""
+
+    @pytest.mark.parametrize("word", ["yes", "on", "y", "Yes", "ON", "true"])
+    def test_a_truthy_word_in_a_flag_is_true(self, tmp_path: Path, word: str) -> None:
+        data = _file(tmp_path, f"converging: {word}\n").mapping()
+        assert RoundEntry.flag(data, "converging", "f.yaml") is True

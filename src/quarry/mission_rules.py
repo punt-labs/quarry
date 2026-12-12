@@ -2,18 +2,22 @@
 
 from __future__ import annotations
 
-import datetime
+import calendar
 import re
 from typing import final
 
 _RECOMMENDATIONS = frozenset({"continue", "advance", "pivot", "stop", "escalate"})
 _VERDICTS = frozenset({"pass", "fail", "escalate"})
-# Go's time.RFC3339 layout: a capital T, two-digit fields, and Z or an offset.
+# What Go's time.Parse(time.RFC3339, s) accepts (Go 1.26, format.go): ASCII
+# digits only, a one- or two-digit hour, a comma or a period before the
+# fractional seconds, and a zone of Z or an hh:mm offset. Its range checks are
+# applied in _is_rfc3339.
 _RFC3339 = re.compile(
-    r"^(?P<y>\d{4})-(?P<mo>\d{2})-(?P<d>\d{2})T"
-    r"(?P<h>\d{2}):(?P<mi>\d{2}):(?P<s>\d{2})(?:\.\d+)?"
-    r"(?:Z|[-+](?P<oh>\d{2}):(?P<om>\d{2}))$"
+    r"^(?P<y>[0-9]{4})-(?P<mo>[0-9]{2})-(?P<d>[0-9]{2})T"
+    r"(?P<h>[0-9]{1,2}):(?P<mi>[0-9]{2}):(?P<s>[0-9]{2})(?:[.,][0-9]+)?"
+    r"(?:Z|[-+](?P<oh>[0-9]{2}):(?P<om>[0-9]{2}))$"
 )
+_DAYS = (31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31)
 
 
 @final
@@ -52,20 +56,33 @@ class EthosRules:
 
     @staticmethod
     def _is_rfc3339(text: str) -> bool:
-        """Return whether *text* is a moment that exists, in Go's RFC 3339 layout."""
+        """Return whether Go's ``time.Parse(time.RFC3339, text)`` accepts *text*.
+
+        Year 0 is a year, a zone may be up to 24:60 (format.go:1268), and no
+        Python ``datetime`` is built, so a year ``datetime`` refuses still counts.
+        """
         found = _RFC3339.match(text)
         if found is None:
             return False
         fields = {k: int(v) for k, v in found.groupdict(default="0").items()}
-        try:
-            datetime.datetime(
-                fields["y"],
-                fields["mo"],
-                fields["d"],
-                fields["h"],
-                fields["mi"],
-                fields["s"],
-            )
-        except ValueError:
+        return EthosRules._day_exists(fields) and EthosRules._clock_in_range(fields)
+
+    @staticmethod
+    def _day_exists(fields: dict[str, int]) -> bool:
+        """Return whether the year, month and day name a day Go accepts."""
+        month = fields["mo"]
+        if not 1 <= month <= 12:
             return False
-        return fields["oh"] <= 23 and fields["om"] <= 59
+        longest = _DAYS[month - 1] + (month == 2 and calendar.isleap(fields["y"]))
+        return 1 <= fields["d"] <= longest
+
+    @staticmethod
+    def _clock_in_range(fields: dict[str, int]) -> bool:
+        """Return whether the clock and the zone are within Go's ranges."""
+        return (
+            fields["h"] <= 23
+            and fields["mi"] <= 59
+            and fields["s"] <= 59
+            and fields["oh"] <= 24
+            and fields["om"] <= 60
+        )

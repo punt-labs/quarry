@@ -232,14 +232,16 @@ class SourceMapping(dict[str, object]):
     only the string fields read :meth:`written`.
     """
 
-    __slots__ = ("_written",)
+    __slots__ = ("_keys", "_written")
 
     _written: dict[str, str]
+    _keys: tuple[str | None, ...]
 
     def __new__(cls) -> Self:
         """Build an empty mapping with no recorded text."""
         self = super().__new__(cls)
         self._written = {}
+        self._keys = ()
         return self
 
     @classmethod
@@ -255,6 +257,11 @@ class SourceMapping(dict[str, object]):
             raise _RefusalError.wrong_kind("mapping", node)
         cls._refuse_repeats(node)
         data = cls()
+        # Before construct_mapping: it flattens ``<<`` merges into the node.
+        data._keys = tuple(
+            key.value if isinstance(key, yaml.ScalarNode) else None
+            for key, _ in node.value
+        )
         yield data
         data.update(cast("dict[str, object]", loader.construct_mapping(node)))
         for key, value in node.value:
@@ -272,6 +279,14 @@ class SourceMapping(dict[str, object]):
                 msg = f"duplicate key {key.value!r} in a mapping"
                 raise _RefusalError(msg)
             seen.add(key.value)
+
+    def keys_as_written(self) -> tuple[str | None, ...]:
+        """Return the keys the node wrote, a ``<<`` merge key included.
+
+        ``None`` marks a key that is not a scalar. Merging adds no entry here:
+        ethos counts the nodes of the entry, not the fields merged into it.
+        """
+        return self._keys
 
     def written(self, key: str, default: str) -> str:
         """Return *key*'s scalar text as written, or *default* when unrecorded."""

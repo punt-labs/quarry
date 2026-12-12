@@ -2,11 +2,17 @@
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 import pytest
 
 from quarry.mission_decisions import RoundDecision, RoundDecisions
-from quarry.mission_file import TimestampText
+from quarry.mission_file import MissionFile, TimestampText
 from quarry.mission_round_parts import EvaluatorReflection
+from quarry.path_guard import FOLLOW_SYMLINKS
+
+if TYPE_CHECKING:
+    from pathlib import Path
 
 _ENTRY: dict[str, object] = {
     "id": "0123456789abcdef0123456789abcdef",
@@ -47,12 +53,13 @@ class TestFromContract:
 
     def test_private_fields_beyond_the_decision_are_refused_not_kept(self) -> None:
         entry = {**_ENTRY, "reason": "local prose"}
-        with pytest.raises(ValueError, match="unexpected key 'reason'") as raised:
+        with pytest.raises(ValueError, match="has an unexpected key") as raised:
             RoundDecisions.from_contract(
                 {"round_decisions": {"version": 1, "entries": [_FIRST, entry]}},
                 current_round=2,
             )
         assert "local prose" not in str(raised.value)
+        assert "reason" not in str(raised.value)
 
     def test_the_current_round_may_be_undecided(self) -> None:
         decisions = RoundDecisions.from_contract(
@@ -211,10 +218,15 @@ class TestDecisionEntryRules:
             {"round_decisions": {"version": 1, "entries": [entry]}}, current_round=1
         )
 
-    def test_a_sixth_key_is_refused_by_name(self) -> None:
-        with pytest.raises(ValueError, match="key 'extra'") as raised:
+    def test_a_sixth_key_is_refused(self) -> None:
+        with pytest.raises(ValueError, match="has an unexpected key") as raised:
             self._read({**_FIRST, "extra": "secret-value"})
         assert "secret" not in str(raised.value)
+
+    def test_a_sixth_key_name_is_not_in_the_error(self) -> None:
+        with pytest.raises(ValueError, match="has an unexpected key") as raised:
+            self._read({**_FIRST, "private-note": "x"})
+        assert "private-note" not in str(raised.value)
 
     def test_an_unknown_recommendation_is_refused_without_its_value(self) -> None:
         with pytest.raises(ValueError, match="recommendation is not one of") as raised:
@@ -228,3 +240,49 @@ class TestDecisionEntryRules:
         with pytest.raises(ValueError, match="created_at is not an RFC 3339") as raised:
             self._read({**_FIRST, "created_at": stamp})
         assert stamp not in str(raised.value)
+
+
+_BLOCK = "round_decisions:\n  version: {version}\n  entries:\n{entries}"
+_WRITTEN_ENTRY = (
+    "    - id: '0123456789abcdef0123456789abcdef'\n"
+    "      round: 1\n"
+    "      created_at: '2026-09-09T05:50:07Z'\n"
+    "      author: rmh\n"
+    "      recommendation: pivot\n"
+)
+
+
+def _from_text(tmp_path: Path, text: str) -> RoundDecisions:
+    path = tmp_path / "contract.yaml"
+    path.write_text(text)
+    contract = MissionFile(path, FOLLOW_SYMLINKS).mapping()
+    return RoundDecisions.from_contract(contract, current_round=2)
+
+
+class TestDecisionsAsWritten:
+    """Ethos counts the keys written in the entry node, not the merged fields."""
+
+    def test_a_correctly_written_block_is_read(self, tmp_path: Path) -> None:
+        text = _BLOCK.format(version="1", entries=_WRITTEN_ENTRY)
+        assert _from_text(tmp_path, text).rounds() == {1}
+
+    def test_an_entry_that_is_only_a_merge_key_is_refused(self, tmp_path: Path) -> None:
+        """Entry nodes carry exactly ten nodes (round_decisions.go:107)."""
+        text = (
+            "anchor: &a {id: '0123456789abcdef0123456789abcdef', round: 1,"
+            " created_at: '2026-09-09T05:50:07Z', author: rmh,"
+            " recommendation: pivot}\n"
+            + _BLOCK.format(version="1", entries="    - <<: *a\n")
+        )
+        with pytest.raises(ValueError, match="has an unexpected key"):
+            _from_text(tmp_path, text)
+
+    @pytest.mark.parametrize("written", ["0X1", "0x1", "01", "+1", "1_"])
+    def test_a_version_not_written_as_one_is_refused(
+        self, tmp_path: Path, written: str
+    ) -> None:
+        """Ethos requires the scalar text ``1`` (round_decisions.go:116)."""
+        text = _BLOCK.format(version=written, entries=_WRITTEN_ENTRY)
+        with pytest.raises(ValueError, match="version must be 1") as raised:
+            _from_text(tmp_path, text)
+        assert written not in str(raised.value)

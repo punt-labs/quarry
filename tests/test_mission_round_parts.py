@@ -239,3 +239,33 @@ class TestWorkerResultTypes:
     def test_a_verdict_outside_the_enum_is_refused(self) -> None:
         with pytest.raises(ValueError, match="verdict is not one of"):
             WorkerResult.from_mapping({**self._BASE, "verdict": "maybe"})
+
+
+class TestConfidenceBeyondFloat:
+    def test_an_int_too_large_for_a_float_is_out_of_range_not_a_crash(self) -> None:
+        with pytest.raises(ValueError, match="c is outside 0 to 1"):
+            RoundEntry.confidence({"c": 16**300}, "c", "f.yaml")
+
+    def test_a_hugely_negative_int_is_out_of_range_too(self) -> None:
+        with pytest.raises(ValueError, match="c is outside 0 to 1"):
+            RoundEntry.confidence({"c": -(16**300)}, "c", "f.yaml")
+
+
+class TestWorkerResultCreatedAt:
+    _BASE: ClassVar[dict[str, object]] = {
+        "round": 1,
+        "author": "a",
+        "verdict": "pass",
+    }
+
+    def test_a_created_at_that_is_not_rfc3339_is_refused(self) -> None:
+        """Ethos validates it on every read (result.go:206)."""
+        with pytest.raises(ValueError, match="created_at is not an RFC 3339") as raised:
+            WorkerResult.from_mapping({**self._BASE, "created_at": "soon"})
+        assert "soon" not in str(raised.value)
+
+    def test_an_rfc3339_created_at_is_accepted(self) -> None:
+        WorkerResult.from_mapping({**self._BASE, "created_at": "2026-09-09T05:50:07Z"})
+
+    def test_an_absent_created_at_is_accepted(self) -> None:
+        WorkerResult.from_mapping(self._BASE)

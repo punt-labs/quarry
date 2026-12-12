@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 from itertools import repeat
 from typing import TYPE_CHECKING, Self, final
@@ -206,7 +207,18 @@ class RoundEntry:
         if isinstance(value, bool) or not isinstance(value, (int, float)):
             msg = f"{source}: {key} is not a number (got {RoundEntry.describe(value)})"
             raise ValueError(msg)
-        return float(value)
+        return RoundEntry._float(value)
+
+    @staticmethod
+    def _float(value: float) -> float:
+        """Return *value* as a float; an int beyond float range is infinite.
+
+        Infinity is beyond 0 to 1, which the range check then says.
+        """
+        try:
+            return float(value)
+        except OverflowError:
+            return math.inf if value > 0 else -math.inf
 
     @staticmethod
     def stamp(mapping: Mapping[str, object], key: str, source: str) -> str:
@@ -233,7 +245,12 @@ class WorkerResult:
 
     @classmethod
     def from_mapping(cls, mapping: Mapping[str, object]) -> Self:
-        """Parse one result entry; raises ``ValueError`` on a bad ``round``."""
+        """Parse one result entry; raises ``ValueError`` on a bad ``round``.
+
+        Ethos refuses a ``created_at`` that is not RFC 3339 on every read
+        (result.go:206), so it is checked here though no caller keeps it.
+        """
+        RoundEntry.stamp(mapping, "created_at", _RESULTS)
         return cls(
             round=RoundEntry.round_number(mapping),
             author=RoundEntry.required(mapping, "author", _RESULTS),

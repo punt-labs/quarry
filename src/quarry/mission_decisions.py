@@ -14,7 +14,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Final, Self, cast, final
 
-from quarry.mission_file import TimestampText
+from quarry.mission_file import SourceMapping, TimestampText
 from quarry.mission_round_parts import RoundEntry
 from quarry.mission_rules import EthosRules
 
@@ -206,23 +206,36 @@ class RoundDecisions:
             msg = f"contract.yaml: {_KEY} is not a mapping"
             raise ValueError(msg)
         fields = cast("dict[str, object]", block)
-        version = fields.get("version")
-        # YAML 1.0 and true compare equal to 1 in Python; ethos requires the int.
+        RoundDecisions._require_version(block)
+        entries = fields.get("entries")
+        if not isinstance(entries, list):
+            msg = f"contract.yaml: {_KEY} 'entries' is not a list"
+            raise ValueError(msg)
+        return cast("list[object]", entries)
+
+    @staticmethod
+    def _require_version(block: Mapping[str, object]) -> None:
+        """Raise unless the block's ``version`` is the int node written as ``1``.
+
+        YAML 1.0 and true compare equal to 1 in Python; ethos requires an int
+        node whose text is exactly 1 (round_decisions.go:116), so 0x1 is out.
+        """
+        version = block.get("version")
+        written = (
+            block.written("version", str(version))
+            if isinstance(block, SourceMapping)
+            else str(version)
+        )
         if (
             isinstance(version, bool)
             or not isinstance(version, int)
-            or version != _VERSION
+            or written != str(_VERSION)
         ):
             msg = (
                 f"contract.yaml: {_KEY} version must be {_VERSION} "
                 f"(got {RoundEntry.describe(version)})"
             )
             raise ValueError(msg)
-        entries = fields.get("entries")
-        if not isinstance(entries, list):
-            msg = f"contract.yaml: {_KEY} 'entries' is not a list"
-            raise ValueError(msg)
-        return cast("list[object]", entries)
 
     @staticmethod
     def _entry(index: int, entry: object) -> RoundDecision:
@@ -246,13 +259,20 @@ class RoundDecisions:
 
     @staticmethod
     def _refuse_extra_keys(index: int, entry: Mapping[str, object]) -> None:
-        """Raise naming the first key beyond the five ethos writes (:107)."""
-        for key in entry:
-            if key not in _ENTRY_KEYS:
-                msg = (
-                    f"contract.yaml: {_KEY} entry {index} has an unexpected key {key!r}"
-                )
-                raise ValueError(msg)
+        """Raise when the entry node writes any key beyond the five ethos writes.
+
+        Ethos reads the entry's own nodes (round_decisions.go:107), so a ``<<``
+        merge key is a sixth key whatever it merges in. The message never names
+        the key: it may be private text.
+        """
+        written = (
+            entry.keys_as_written()
+            if isinstance(entry, SourceMapping)
+            else tuple(entry)
+        )
+        if any(key not in _ENTRY_KEYS for key in written):
+            msg = f"contract.yaml: {_KEY} entry {index} has an unexpected key"
+            raise ValueError(msg)
 
     @staticmethod
     def _text(index: int, entry: Mapping[str, object], field: str) -> str:
