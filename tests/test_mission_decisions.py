@@ -166,24 +166,6 @@ class TestAdmits:
     ) -> None:
         assert not self._DECIDED.admits(_reflection(author, recommendation))
 
-    @pytest.mark.parametrize("field", ["author", "recommendation", "created_at"])
-    @pytest.mark.parametrize("malformed", [7, True])
-    def test_a_non_string_field_is_not_its_string_equivalent(
-        self, field: str, malformed: object
-    ) -> None:
-        text = str(malformed)
-        decided = RoundDecisions(
-            (RoundDecision(1, text, text, created_at=text),), recorded=True
-        )
-        entry: dict[str, object] = {
-            "round": 1,
-            "author": text,
-            "recommendation": text,
-            "created_at": text,
-        }
-        entry[field] = malformed
-        assert decided.admits(EvaluatorReflection.from_mapping(entry)) is False
-
     def test_an_undecided_round_admits_no_reflection_under_the_block(self) -> None:
         assert not RoundDecisions((), recorded=True).admits(_reflection("rmh", "pivot"))
 

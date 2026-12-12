@@ -5402,10 +5402,10 @@
   },
   "src/quarry/mission_round_parts.py": {
     "encapsulation_ratio": 1.0,
-    "avg_params": 1.5,
+    "avg_params": 1.62,
     "max_complexity": 3.0,
-    "avg_complexity": 2.25,
-    "module_size": 83.0,
+    "avg_complexity": 2.38,
+    "module_size": 89.0,
     "init_violations": 0.0,
     "public_attr_violations": 0.0,
     "future_annotations": 1.0

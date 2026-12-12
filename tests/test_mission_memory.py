@@ -489,6 +489,64 @@ class TestInlineRoundDecisions:
         (_h1, first), _second = MissionMemorySync.requests(_scan(repo, CLOSED_MISSION))
         assert "## Reflection signals" in first.content
 
+    @pytest.mark.parametrize("reflection_unquoted", [False, True])
+    def test_an_unquoted_decision_timestamp_still_pairs_its_reflection(
+        self, repo: Path, *, reflection_unquoted: bool
+    ) -> None:
+        """The contract's ``round_decisions`` is read as text like the reflection."""
+        mission = repo / ".punt-labs/ethos/missions" / CLOSED_MISSION
+        self.decide_with_local_reflection(repo, _PIVOT_BY_RMH)
+        for name, wanted in (
+            ("contract.yaml", True),
+            ("reflections.yaml", reflection_unquoted),
+        ):
+            path = mission / name
+            text = path.read_text()
+            if wanted:
+                quoted = next(
+                    q
+                    for q in ("'2026-09-09T05:50:07Z'", '"2026-09-09T05:50:07Z"')
+                    if q in text
+                )
+                path.write_text(text.replace(quoted, "2026-09-09T05:50:07Z"))
+        scan = _scan(repo, CLOSED_MISSION)
+        assert scan.errors == ()
+        (_h1, first), _second = MissionMemorySync.requests(scan)
+        assert "## Reflection signals" in first.content
+
+    @staticmethod
+    def corrupt_reflection(repo: Path, field: str, value: str) -> None:
+        """Write *value* (YAML source text) as round 1's *field* in reflections.yaml."""
+        path = repo / ".punt-labs/ethos/missions" / CLOSED_MISSION / "reflections.yaml"
+        data = yaml.safe_load(path.read_text())
+        data["reflections"][0][field] = "PLACEHOLDER"
+        path.write_text(yaml.safe_dump(data).replace("PLACEHOLDER", value))
+
+    @pytest.mark.parametrize("contract", ["v1", "legacy"])
+    @pytest.mark.parametrize("field", ["author", "recommendation", "created_at"])
+    @pytest.mark.parametrize("value", ["7", "no", "!!timestamp 2026-09-09T05:50:07Z"])
+    def test_a_non_string_reflection_field_is_a_sync_error_for_the_mission(
+        self,
+        repo: Path,
+        caplog: pytest.LogCaptureFixture,
+        contract: str,
+        field: str,
+        value: str,
+    ) -> None:
+        """Corrupt data must not be filed as a refused or blank reflection.
+
+        The error line carries only the exception class by design; the detail
+        naming the file and field goes to the log.
+        """
+        if contract == "v1":
+            self.decide_with_local_reflection(repo, _PIVOT_BY_RMH)
+        self.corrupt_reflection(repo, field, value)
+        scan = _scan(repo, CLOSED_MISSION)
+        assert scan.missions == ()
+        (error,) = scan.errors
+        assert CLOSED_MISSION in error
+        assert f"reflections.yaml: {field} is not a string" in caplog.text
+
     def test_a_local_reflection_matching_the_decision_is_rendered(
         self, repo: Path
     ) -> None:

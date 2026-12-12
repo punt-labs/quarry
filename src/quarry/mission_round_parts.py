@@ -8,6 +8,8 @@ from typing import TYPE_CHECKING, Self, final
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
+_SOURCE = "reflections.yaml"
+
 
 @final
 class RoundEntry:
@@ -29,15 +31,21 @@ class RoundEntry:
         return "" if value is None else str(value)
 
     @staticmethod
-    def string(mapping: Mapping[str, object], key: str) -> str:
-        """Return *key* when it is a string; anything else reads as ``""``.
+    def string(mapping: Mapping[str, object], key: str, source: str) -> str:
+        """Return *key* as a string; absent reads as ``""``, anything else raises.
 
-        Unlike :meth:`text`, a number, list or mapping is not turned into text:
+        Unlike :meth:`text`, a number, bool or datetime is not turned into text:
         ethos pairs a reflection with its decision by exact string, so a
-        malformed value must not become one that can match.
+        malformed value must be reported as corruption, never matched, refused
+        as ethos's verdict, or filed blank.
         """
         value = mapping.get(key)
-        return value if isinstance(value, str) else ""
+        if value is None:
+            return ""
+        if not isinstance(value, str):
+            msg = f"{source}: {key} is not a string, got {value!r}"
+            raise ValueError(msg)
+        return value
 
     @staticmethod
     def round_number(mapping: Mapping[str, object]) -> int:
@@ -120,10 +128,10 @@ class EvaluatorReflection:
         """Parse one reflection entry; raises ``ValueError`` on a bad ``round``."""
         return cls(
             round=RoundEntry.round_number(mapping),
-            author=RoundEntry.string(mapping, "author"),
+            author=RoundEntry.string(mapping, "author", _SOURCE),
             converging=mapping.get("converging") is True,
             signals=RoundEntry.strings(mapping, "signals"),
-            recommendation=RoundEntry.string(mapping, "recommendation"),
+            recommendation=RoundEntry.string(mapping, "recommendation", _SOURCE),
             reason=RoundEntry.text(mapping, "reason").strip(),
-            created_at=RoundEntry.string(mapping, "created_at").strip(),
+            created_at=RoundEntry.string(mapping, "created_at", _SOURCE).strip(),
         )
