@@ -6,6 +6,7 @@ import errno
 import os
 import secrets
 import shutil
+import stat
 import subprocess
 from typing import TYPE_CHECKING, final
 
@@ -17,7 +18,13 @@ if TYPE_CHECKING:
 
 @final
 class CheckoutIgnore:
-    """Use Git's own ignore rules without treating tracked files as ignored."""
+    """Use Git's own ignore rules without treating tracked files as ignored.
+
+    A checkout is recognized by a ``.git`` entry at or above the project. A bare
+    repository used with a separate work tree and no ``.git`` entry (dotfiles
+    style, ``git --git-dir=~/.dotfiles --work-tree=~``) is not covered: nothing
+    on disk names it, and the ``GIT_*`` variables that would are stripped.
+    """
 
     __slots__ = ()
 
@@ -219,11 +226,16 @@ class CheckoutIgnore:
 
     @staticmethod
     def _is_repository(marker: Path) -> bool:
-        """Recognize a worktree pointer file or a ``.git`` directory with contents."""
-        if marker.is_file():
-            return True
+        """Recognize a worktree pointer file or a ``.git`` directory with contents.
+
+        A FIFO, socket or device holds nothing that could track a file, and git
+        itself does not take one as a repository.
+        """
         try:
-            return any(marker.iterdir())
+            mode = marker.stat().st_mode
+            if stat.S_ISDIR(mode):
+                return any(marker.iterdir())
+            return stat.S_ISREG(mode)
         except OSError:
             return True  # a directory that cannot be listed may hold an index
 

@@ -21,6 +21,7 @@ from quarry.capture_outcome import CaptureOutcome
 from quarry.capture_refusals import CaptureIgnoreCheckError, CaptureUnignoredError
 from quarry.capture_temp import CaptureTemp
 from quarry.checkout_ignore import CheckoutIgnore
+from quarry.gitignore import CAPTURES_GITIGNORE_ENTRY, QuarryGitignore
 
 _NAME = "session-abcd1234.md"
 _EMPTY_ARTIFACTS = SessionArtifacts(
@@ -323,6 +324,70 @@ def test_an_empty_git_directory_does_not_hide_an_enclosing_checkout_git_cannot_o
         CaptureIgnoreCheckError.CAUSE,
     )
     assert (_captures(project) / _NAME).read_text() == "owner's file\n"
+
+
+def test_a_git_fifo_is_not_a_repository_so_the_capture_is_written(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Nothing can track a file through a FIFO, and git ignores it as a marker."""
+    project = tmp_path / "project"
+    project.mkdir()
+    os.mkfifo(project / ".git")
+    monkeypatch.setenv("GIT_CEILING_DIRECTORIES", str(tmp_path))
+
+    assert _write(project) is CaptureOutcome.WRITTEN
+    assert (_captures(project) / _NAME).is_file()
+
+
+def test_a_git_fifo_does_not_hide_an_enclosing_checkout_git_cannot_open(
+    tmp_path: Path,
+) -> None:
+    """A device-like ``.git`` is skipped, so the damaged checkout above still guards."""
+    outer = tmp_path / "outer"
+    outer.mkdir()
+    project = outer / "project"
+    project.mkdir()
+    os.mkfifo(project / ".git")
+    _repository(outer)
+    _track(outer, f"project/{CaptureDirectory.RELATIVE_PATH}/{_NAME}")
+    (outer / ".git" / "HEAD").unlink()
+
+    result = CaptureFile(_request(project)).write()
+
+    assert (result.outcome, result.cause) == (
+        CaptureOutcome.FAILED,
+        CaptureIgnoreCheckError.CAUSE,
+    )
+    assert (_captures(project) / _NAME).read_text() == "owner's file\n"
+
+
+def test_project_root_goes_past_an_empty_git_directory_to_the_checkout(
+    tmp_path: Path,
+) -> None:
+    """With no Quarry config between them, git's own view of the checkout wins."""
+    outer = tmp_path / "outer"
+    outer.mkdir()
+    _repository(outer)
+    project = outer / "project"
+    (project / ".git").mkdir(parents=True)
+
+    assert CheckoutIgnore.project_root(project) == outer.resolve()
+
+
+def test_an_empty_git_directory_in_a_checkout_is_outside_git_for_enablement(
+    tmp_path: Path,
+) -> None:
+    """Enablement asks only about the project itself: an empty ``.git`` is not it."""
+    outer = tmp_path / "outer"
+    outer.mkdir()
+    _repository(outer)
+    project = outer / "project"
+    (project / ".git").mkdir(parents=True)
+
+    assert CaptureDirectory(project).is_ignored(_NAME) is None
+    assert QuarryGitignore(project).ensure() is True
+    rules = (project / ".gitignore").read_text().splitlines()
+    assert CAPTURES_GITIGNORE_ENTRY in rules
 
 
 def test_a_git_directory_holding_only_an_index_is_refused(tmp_path: Path) -> None:
