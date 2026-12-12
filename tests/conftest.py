@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import shutil
 import tempfile
 from collections.abc import Callable, Generator
 from pathlib import Path
@@ -14,11 +13,13 @@ from quarry.config import Settings
 from quarry.db import Database
 from quarry.db.storage import get_db
 from quarry.db_pointer import SELECTION
+from quarry.ethos_tree import EthosTree
+from quarry.git_marker import GitMarker
 from quarry.ingestion.backends import clear_caches
 from quarry.types import LanceDB
 from tests.fakes import FakeEmbeddingBackend, FakeResolver
 from tests.hermetic_env import ENV, ProductionTreeGuard
-from tests.inert_git import plant_repository
+from tests.inert_git import scratch_repository
 
 FIXTURES_DIR = Path(__file__).parent / "fixtures"
 
@@ -49,10 +50,8 @@ def unpinned_root() -> Generator[Path]:
     The root lives directly under the redirected session HOME and is removed
     afterwards; unlike ``tmp_path`` it is a repository root by construction.
     """
-    root = Path(tempfile.mkdtemp(prefix="unpinned-", dir=Path.home()))
-    plant_repository(root)
-    yield root
-    shutil.rmtree(root, ignore_errors=True)
+    with scratch_repository(Path.home()) as root:
+        yield root
 
 
 def pytest_configure(config: pytest.Config) -> None:
@@ -64,7 +63,25 @@ def pytest_configure(config: pytest.Config) -> None:
     del config
     base = _pytest_tmp_base()
     base.mkdir(parents=True, exist_ok=True)
+    if marker := GitMarker.nearest(base, include_parents=True):
+        msg = f"the pytest temp base {base} sits inside a repository at {marker.path}"
+        raise pytest.UsageError(msg)
+    if reachable := _ethos_trees_above(base):
+        msg = f"the pytest temp base {base} can reach an ethos tree at {reachable}"
+        raise pytest.UsageError(msg)
     tempfile.tempdir = str(base)
+
+
+def _ethos_trees_above(base: Path) -> Path | None:  # None: no ethos tree to read
+    """Return an ethos pin or vendored tree a walk from *base* would read, if any.
+
+    A test project walks up from the base looking for the repository's ethos
+    pin and vendored identities.  Anything the walk can read above the base is
+    state a test would then read or rewrite, so none may be there.
+    """
+    tree = EthosTree(base)
+    pins = (pin for pin in tree.pin_files() if pin.exists())
+    return next(pins, None) or tree.vendored_identities()
 
 
 # Environment variables that .envrc / shell may set and that pydantic-settings

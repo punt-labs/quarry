@@ -115,6 +115,7 @@ build/
 .mypy_cache/
 .pyright/
 .pytest_cache/
+.pytest-work/
 .ruff_cache/
 .coverage
 .coverage.*
