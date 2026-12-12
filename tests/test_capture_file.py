@@ -277,6 +277,42 @@ def test_a_repository_git_refuses_is_refused_not_treated_as_outside_git(
     assert (_captures(tmp_path) / _NAME).read_text() == "owner's file\n"
 
 
+def test_a_git_directory_that_lost_its_head_still_guards_its_index(
+    tmp_path: Path,
+) -> None:
+    """An index that tracks the capture survives losing ``HEAD``.
+
+    Without ``HEAD`` git will not open the directory, but the index still names
+    what the owner tracks. The directory is the project's own repository whose
+    rules are unknown, so the write is refused and the tracked file is kept.
+    """
+    _repository(tmp_path)
+    _track(tmp_path, f"{CaptureDirectory.RELATIVE_PATH}/{_NAME}")
+    (tmp_path / ".git" / "HEAD").unlink()
+
+    result = CaptureFile(_request(tmp_path)).write()
+
+    assert (result.outcome, result.cause) == (
+        CaptureOutcome.FAILED,
+        CaptureIgnoreCheckError.CAUSE,
+    )
+    assert (_captures(tmp_path) / _NAME).read_text() == "owner's file\n"
+
+
+def test_a_git_directory_holding_only_an_index_is_refused(tmp_path: Path) -> None:
+    """Whatever a ``.git`` directory still holds, it is not "outside git"."""
+    (tmp_path / ".git").mkdir()
+    (tmp_path / ".git" / "index").write_bytes(b"DIRC")
+
+    result = CaptureFile(_request(tmp_path)).write()
+
+    assert (result.outcome, result.cause) == (
+        CaptureOutcome.FAILED,
+        CaptureIgnoreCheckError.CAUSE,
+    )
+    assert not _captures(tmp_path).exists()
+
+
 def test_the_writers_own_excludes_leave_the_capture_ignored_for_the_owner(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

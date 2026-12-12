@@ -1066,3 +1066,4 @@
 {"ts":"2026-12-11T16:47:37Z","commit":"7f96750","source":null,"files_scored":560,"files_improved":0,"files_regressed":0,"verdict":"pass","reason":null,"deltas":{}}
 {"ts":"2026-12-11T16:49:08Z","commit":"f9a7e8c","source":null,"files_scored":560,"files_improved":0,"files_regressed":0,"verdict":"pass","reason":null,"deltas":{}}
 {"ts":"2026-12-11T17:37:30Z","commit":"4d89345","source":null,"files_scored":560,"files_improved":0,"files_regressed":0,"verdict":"pass","reason":null,"deltas":{}}
+{"ts":"2026-12-11T17:56:13Z","commit":"aa5dbc1","source":null,"files_scored":551,"files_improved":1,"files_regressed":0,"verdict":"pass","reason":null,"deltas":{"src/quarry/personal_paths.py":{"efferent_coupling":[4.0,5.0]}}}
