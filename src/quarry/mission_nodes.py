@@ -299,10 +299,20 @@ class NodeGraph:
         if self._strict and None in keys:
             msg = "a mapping has a key that is not a scalar"
             raise MissionRefusalError(msg)
-        scalars = [key for key in keys if key is not None]
-        if len(set(scalars)) != len(scalars):
+        self._refuse_repeats([key for key in keys if key is not None])
+
+    def _refuse_repeats(self, scalars: list[str]) -> None:
+        if len(set(scalars)) != len(scalars) and self._decodes_keys():
             msg = "a mapping writes the same key twice"
             raise MissionRefusalError(msg)
+
+    def _decodes_keys(self) -> bool:
+        """Return whether ethos looks at a mapping's keys here.
+
+        It does not for a value it never decodes, except in the files it walks
+        node by node.
+        """
+        return self._strict or not self._quiet
 
     def _refuse_aliasing(self, decodes: int) -> None:
         """Refuse what yaml.v3 refuses as excessive aliasing."""

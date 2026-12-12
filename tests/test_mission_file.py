@@ -713,3 +713,24 @@ class TestAQuietlyReadCycleIsCheckedWhereItIsDecoded:
         text = "x: {e: 1, <<: {e: &a [q, *a]}}\ny: *a\n"
         with pytest.raises(ValueError, match="an anchor contains itself"):
             _file(tmp_path, text).mapping()
+
+
+class TestADuplicateKeyInAShadowedValueIsIgnored:
+    """Ethos never decodes a shadowed value, so a repeated key there is not seen."""
+
+    def test_a_result_with_a_repeated_key_in_a_discarded_default_loads(
+        self, tmp_path: Path
+    ) -> None:
+        text = (
+            "results:\n- round: 1\n  author: a\n  evidence: [{name: kept}]\n"
+            "  <<: {evidence: [{name: a, name: b, status: pass}]}\n"
+        )
+        (entry,) = _file(tmp_path, text).entries("results")
+        assert entry["evidence"] == [{"name": "kept"}]
+
+    def test_the_same_value_used_unshadowed_is_still_refused(
+        self, tmp_path: Path
+    ) -> None:
+        text = "x: {e: 1, <<: {e: &d [{n: a, n: b}]}}\ny: *d\n"
+        with pytest.raises(ValueError, match="same key twice"):
+            _file(tmp_path, text).mapping()
