@@ -10,24 +10,36 @@ from typing import final
 class GitEnvironment:
     """Build the environment for a git child process.
 
-    Every ``GIT_*`` variable is dropped: the caller's ``GIT_DIR``,
-    ``GIT_WORK_TREE`` or config overrides would make git answer for some other
-    repository, or with rules the checkout's owner does not have. The one
-    exception is the commit identity (``GIT_AUTHOR_*``, ``GIT_COMMITTER_*``):
-    it cannot redirect git to another repository, and a user who names
-    themselves that way could otherwise not commit.
+    Only the variables that choose which repository git answers for are
+    dropped: a caller's ``GIT_DIR``, ``GIT_WORK_TREE`` or object-store
+    overrides would make git act on some other repository. Everything else
+    survives, because it is how git reaches the network and who it acts as:
+    ``GIT_SSH_COMMAND``, ``GIT_ASKPASS``, ``GIT_SSL_CAINFO``,
+    ``GIT_CONFIG_GLOBAL``, ``GIT_CONFIG_COUNT``/``KEY``/``VALUE`` and the
+    commit identity. Dropping those would break ``git push`` for anyone who
+    configures git that way.
     """
 
     __slots__ = ()
 
-    _IDENTITY_PREFIXES = ("GIT_AUTHOR_", "GIT_COMMITTER_")
+    _SELECTORS = frozenset(
+        {
+            "GIT_DIR",
+            "GIT_WORK_TREE",
+            "GIT_INDEX_FILE",
+            "GIT_OBJECT_DIRECTORY",
+            "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+            "GIT_COMMON_DIR",
+            "GIT_NAMESPACE",
+            "GIT_CEILING_DIRECTORIES",
+            "GIT_DISCOVERY_ACROSS_FILESYSTEM",
+            "GIT_PREFIX",
+        }
+    )
 
     @staticmethod
     def scrubbed() -> dict[str, str]:
-        """Return a copy of ``os.environ`` without any ``GIT_*`` variable."""
+        """Return a copy of ``os.environ`` without the repository selectors."""
         return {
-            k: v
-            for k, v in os.environ.items()
-            if not k.startswith("GIT_")
-            or k.startswith(GitEnvironment._IDENTITY_PREFIXES)
+            k: v for k, v in os.environ.items() if k not in GitEnvironment._SELECTORS
         }
