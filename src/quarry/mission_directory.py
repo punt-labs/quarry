@@ -65,12 +65,18 @@ class MissionDirectory:
         is kept even with nothing else in it, so the memory filed from the
         refused reflection is replaced by what the authority says.
         """
+        # Ethos refuses an alias in the contract and in reflections, not in
+        # results (round_decisions.go:132; store.go:3748).
         return MissionRecord.assemble(
-            self._file("contract.yaml").mapping(),
+            self._file("contract.yaml", refuses_aliases=True).mapping(),
             results=self._file("results.yaml").entries("results"),
-            reflections=self._file("reflections.yaml").entries("reflections"),
+            reflections=self._file("reflections.yaml", refuses_aliases=True).entries(
+                "reflections"
+            ),
             default_repo=default_repo,
         )
 
-    def _file(self, name: str) -> MissionFile:
-        return MissionFile(self._path / name, self._guard)
+    def _file(self, name: str, *, refuses_aliases: bool = False) -> MissionFile:
+        return MissionFile(
+            self._path / name, self._guard, refuses_aliases=refuses_aliases
+        )

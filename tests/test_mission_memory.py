@@ -38,6 +38,7 @@ from tests.mission_fixtures import (
     PIVOT_BY_RMH,
     MissionTree,
     Rounds,
+    dump_yaml,
     repo_with_missions,
 )
 
@@ -386,7 +387,7 @@ def _adopt_inline_decisions(repo: Path, entries: list[dict[str, object]]) -> Non
     contract = mission / "contract.yaml"
     data = yaml.safe_load(contract.read_text())
     data["round_decisions"] = {"version": 1, "entries": entries}
-    contract.write_text(yaml.safe_dump(data))
+    contract.write_text(dump_yaml(data))
 
 
 class TestInlineRoundDecisions:
@@ -442,7 +443,7 @@ class TestInlineRoundDecisions:
         contract = repo / ".punt-labs/ethos/missions" / CLOSED_MISSION / "contract.yaml"
         data = yaml.safe_load(contract.read_text())
         data["round_decisions"] = {"version": 1, "entries": [decision]}
-        contract.write_text(yaml.safe_dump(data))
+        contract.write_text(dump_yaml(data))
 
     def test_an_older_reflection_is_not_filed_as_a_newer_decisions_review(
         self, repo: Path
@@ -495,7 +496,7 @@ class TestInlineRoundDecisions:
         path = repo / ".punt-labs/ethos/missions" / CLOSED_MISSION / "contract.yaml"
         data = yaml.safe_load(path.read_text())
         data[key] = "PLACEHOLDER"
-        path.write_text(yaml.safe_dump(data).replace("PLACEHOLDER", value))
+        path.write_text(dump_yaml(data).replace("PLACEHOLDER", value))
 
     def test_an_unquoted_decision_timestamp_is_refused_as_ethos_refuses_it(
         self, repo: Path, caplog: pytest.LogCaptureFixture
@@ -522,7 +523,7 @@ class TestInlineRoundDecisions:
         path = repo / ".punt-labs/ethos/missions" / CLOSED_MISSION / "reflections.yaml"
         data = yaml.safe_load(path.read_text())
         data["reflections"][0][field] = "PLACEHOLDER"
-        path.write_text(yaml.safe_dump(data).replace("PLACEHOLDER", value))
+        path.write_text(dump_yaml(data).replace("PLACEHOLDER", value))
 
     @pytest.mark.parametrize("contract", ["v1", "legacy"])
     @pytest.mark.parametrize("field", ["author", "recommendation", "created_at"])
@@ -1114,11 +1115,11 @@ class TestRejectedReflectionRounds:
         mission = repo / ".punt-labs/ethos/missions" / CLOSED_MISSION
         results = yaml.safe_load((mission / "results.yaml").read_text())
         results["results"] = results["results"][:1]
-        (mission / "results.yaml").write_text(yaml.safe_dump(results))
+        (mission / "results.yaml").write_text(dump_yaml(results))
         reflections = yaml.safe_load((mission / "reflections.yaml").read_text())
         late = {**reflections["reflections"][0], "round": 2}
         reflections["reflections"].append(late)
-        (mission / "reflections.yaml").write_text(yaml.safe_dump(reflections))
+        (mission / "reflections.yaml").write_text(dump_yaml(reflections))
         TestInlineRoundDecisions.decide_with_local_reflection(repo, _PIVOT_BY_RMH)
         composed = MissionMemorySync.requests(_scan(repo, CLOSED_MISSION))
         names = [req.name for _h, req in composed]
@@ -1136,11 +1137,11 @@ class TestRejectedReflectionRounds:
         mission = repo / ".punt-labs/ethos/missions" / CLOSED_MISSION
         results = yaml.safe_load((mission / "results.yaml").read_text())
         results["results"] = results["results"][:1]
-        (mission / "results.yaml").write_text(yaml.safe_dump(results))
+        (mission / "results.yaml").write_text(dump_yaml(results))
         reflections = yaml.safe_load((mission / "reflections.yaml").read_text())
         late = {**reflections["reflections"][0], "round": 2}
         reflections["reflections"].append(late)
-        (mission / "reflections.yaml").write_text(yaml.safe_dump(reflections))
+        (mission / "reflections.yaml").write_text(dump_yaml(reflections))
         _, filed_second = MissionMemorySync.requests(_scan(repo, CLOSED_MISSION))
         stored = filed_second[1]
         assert "## Reflection signals" in stored.content

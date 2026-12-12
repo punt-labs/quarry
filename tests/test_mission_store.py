@@ -385,3 +385,41 @@ class TestOneBadMissionNeverEscapes:
         assert [m.contract.mission_id for m in scan.missions] == [OPEN_MISSION]
         assert len(scan.errors) == 1
         assert "SECRET" not in scan.errors[0]
+
+
+class TestAliasesFollowEthos:
+    """Ethos refuses a YAML alias in contract.yaml and reflections.yaml only.
+
+    DecodeContractStrict and decodeReflectionsFile call rejectDuplicateYAMLKeys
+    (round_decisions.go:132); decodeResultsFile (store.go:3748) does not.
+    """
+
+    def _missions_dir(self, repo: Path) -> Path:
+        return repo / ".punt-labs" / "ethos" / "missions"
+
+    def test_an_alias_in_the_contract_is_one_value_free_error(self, repo: Path) -> None:
+        contract = self._missions_dir(repo) / CLOSED_MISSION / "contract.yaml"
+        contract.write_text(
+            contract.read_text() + "x: &a SECRETVALUE\ny: *a\n", encoding="utf-8"
+        )
+        scan = _store(repo).scan()
+        assert [m.contract.mission_id for m in scan.missions] == [OPEN_MISSION]
+        assert len(scan.errors) == 1
+        assert "SECRET" not in scan.errors[0]
+
+    def test_an_alias_in_reflections_is_one_error(self, repo: Path) -> None:
+        refl = self._missions_dir(repo) / CLOSED_MISSION / "reflections.yaml"
+        refl.write_text(
+            "reflections:\n  - {round: 1, author: &x gvr, converging: true,\n"
+            "    recommendation: continue, reason: *x}\n"
+        )
+        scan = _store(repo).scan()
+        assert len(scan.errors) == 1
+        assert [m.contract.mission_id for m in scan.missions] == [OPEN_MISSION]
+
+    def test_an_alias_in_results_is_read(self, repo: Path) -> None:
+        results = self._missions_dir(repo) / CLOSED_MISSION / "results.yaml"
+        results.write_text(
+            "results:\n  - &a {round: 1, author: a, verdict: pass}\n  - *a\n"
+        )
+        assert not _store(repo).scan().errors

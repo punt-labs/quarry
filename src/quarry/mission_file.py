@@ -293,7 +293,6 @@ class SourceMapping(dict[str, object]):
         return self._written.get(key, default)
 
 
-@final
 class _MissionLoader(yaml.SafeLoader):
     """A ``SafeLoader`` that reads scalars as yaml.v3 does and keeps their text.
 
@@ -356,19 +355,40 @@ class _MissionLoader(yaml.SafeLoader):
 
 
 @final
+class _AliasFreeLoader(_MissionLoader):
+    """A mission loader for the files ethos reads with aliases refused."""
+
+    @override
+    def compose_node(self, parent: yaml.Node | None, index: int) -> yaml.Node | None:
+        """Compose a node; an alias, which PyYAML would resolve, is refused."""
+        if self.check_event(yaml.AliasEvent):
+            msg = "a YAML alias is not supported in this mission file"
+            raise _RefusalError(msg)
+        return super().compose_node(parent, index)
+
+
+@final
 class MissionFile:
     """One YAML file of a mission directory, read through the directory's guard."""
 
-    __slots__ = ("_guard", "_path")
+    __slots__ = ("_guard", "_loader", "_path")
 
     _path: Path
     _guard: PathGuard
+    _loader: type[_MissionLoader]
 
-    def __new__(cls, path: Path, guard: PathGuard) -> Self:
-        """Bind one file path to the guard every read of it goes through."""
+    def __new__(
+        cls, path: Path, guard: PathGuard, *, refuses_aliases: bool = False
+    ) -> Self:
+        """Bind one file path to the guard every read of it goes through.
+
+        Ethos refuses a YAML alias in some mission files and not others; set
+        *refuses_aliases* for the ones that do.
+        """
         self = super().__new__(cls)
         self._path = path
         self._guard = guard
+        self._loader = _AliasFreeLoader if refuses_aliases else _MissionLoader
         return self
 
     def present(self) -> bool:
@@ -418,7 +438,7 @@ class MissionFile:
 
     def _parse(self) -> object:
         """Parse the file through the guard as YAML 1.2, timestamps kept as text."""
-        loader = _MissionLoader(self._guard.read_text(self._path))
+        loader = self._loader(self._guard.read_text(self._path))
         try:
             return loader.get_single_data()
         finally:

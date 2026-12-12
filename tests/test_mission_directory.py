@@ -9,7 +9,12 @@ import yaml
 
 from quarry.mission_directory import MissionDirectory
 from quarry.path_guard import SealedTree, SealedTreeError
-from tests.mission_fixtures import CLOSED_MISSION, OPEN_MISSION, repo_with_missions
+from tests.mission_fixtures import (
+    CLOSED_MISSION,
+    OPEN_MISSION,
+    dump_yaml,
+    repo_with_missions,
+)
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -141,7 +146,7 @@ class TestRounds:
         path = _missions_dir(repo) / CLOSED_MISSION / f"{kind}.yaml"
         data = yaml.safe_load(path.read_text())
         data[kind][0]["round"] = number
-        path.write_text(yaml.safe_dump(data))
+        path.write_text(dump_yaml(data))
         with pytest.raises(ValueError, match=f"round {number} is below 1"):
             _closed(repo).record(repo)
 
@@ -152,7 +157,7 @@ class TestRounds:
         contract = _missions_dir(repo) / CLOSED_MISSION / "contract.yaml"
         data = yaml.safe_load(contract.read_text())
         data["current_round"] = current
-        contract.write_text(yaml.safe_dump(data))
+        contract.write_text(dump_yaml(data))
         with pytest.raises(ValueError, match=f"current_round {current} is below 1"):
             _closed(repo).record(repo)
 
@@ -161,7 +166,7 @@ def _set_round_decisions(repo: Path, block: object) -> None:
     contract = _missions_dir(repo) / CLOSED_MISSION / "contract.yaml"
     data = yaml.safe_load(contract.read_text())
     data["round_decisions"] = block
-    contract.write_text(yaml.safe_dump(data))
+    contract.write_text(dump_yaml(data))
 
 
 _DECISION = {
@@ -220,11 +225,11 @@ class TestRoundDecisions:
         results = _missions_dir(repo) / CLOSED_MISSION / "results.yaml"
         data = yaml.safe_load(results.read_text())
         data["results"] = data["results"][:1]
-        results.write_text(yaml.safe_dump(data))
+        results.write_text(dump_yaml(data))
         path = _missions_dir(repo) / CLOSED_MISSION / "reflections.yaml"
         refl = yaml.safe_load(path.read_text())
         refl["reflections"].append({**refl["reflections"][0], "round": 2})
-        path.write_text(yaml.safe_dump(refl))
+        path.write_text(dump_yaml(refl))
         _set_round_decisions(repo, {"version": 1, "entries": [_DECISION]})
         first, second = _closed(repo).record(repo).rounds
         assert (first.number, second.number) == (1, 2)
@@ -237,7 +242,7 @@ class TestRoundDecisions:
         path = _missions_dir(repo) / CLOSED_MISSION / "reflections.yaml"
         data = yaml.safe_load(path.read_text())
         data["reflections"].append({**data["reflections"][0], "round": 9})
-        path.write_text(yaml.safe_dump(data))
+        path.write_text(dump_yaml(data))
         _set_round_decisions(repo, {"version": 1, "entries": [_DECISION]})
         numbers = [r.number for r in _closed(repo).record(repo).rounds]
         assert numbers == [1, 2]

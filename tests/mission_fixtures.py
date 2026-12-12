@@ -56,6 +56,19 @@ CONTINUE_BY_DJB: dict[str, object] = {
 type Entries = list[dict[str, object]]
 
 
+class _NoAliasDumper(yaml.SafeDumper):
+    """A dumper that never writes an anchor: ethos refuses aliases in records."""
+
+    def ignore_aliases(self, data: object) -> bool:
+        """Write every repeated object out in full."""
+        return True
+
+
+def dump_yaml(data: object) -> str:
+    """Return *data* as the alias-free YAML ethos writes."""
+    return yaml.dump(data, Dumper=_NoAliasDumper)
+
+
 @final
 class MissionTree:
     """Edits to a copied fixture mission that reproduce one checkout's state.
@@ -82,7 +95,7 @@ class MissionTree:
         contract = cls.directory(repo) / "contract.yaml"
         data = yaml.safe_load(contract.read_text())
         data["round_decisions"] = {"version": 1, "entries": entries}
-        contract.write_text(yaml.safe_dump(data))
+        contract.write_text(dump_yaml(data))
         if not keep_prose:
             (cls.directory(repo) / "reflections.yaml").unlink()
 
@@ -92,7 +105,7 @@ class MissionTree:
         path = cls.directory(repo) / f"{kind}.yaml"
         data = yaml.safe_load(path.read_text())
         data[kind] = change(data[kind])
-        path.write_text(yaml.safe_dump(data))
+        path.write_text(dump_yaml(data))
 
 
 @final
