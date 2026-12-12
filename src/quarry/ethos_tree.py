@@ -65,42 +65,38 @@ class EthosTree:
                 return
             current = parent
 
-    def repo_ancestors(self) -> Iterator[Path]:
-        """Yield the ancestors inside the checkout that contains the start.
+    def repo_roots(self) -> Iterator[Path]:
+        """Yield the checkout root that contains the start, or nothing.
 
-        This is the one bounded walk every per-repo lookup shares — the repo
-        pin and the vendored sidecar — so the two cannot disagree about which
-        directories belong to "this repo". It is bounded three ways.
+        Ethos reads the repo pin and the vendored sidecar only at the root git
+        finds for the working directory (``gitLocate`` in
+        ``internal/resolve/resolve.go``); outside a repository it answers from
+        the global store alone. So at most one directory is yielded, and the
+        operator's home is no special case: it is a root when it is a
+        checkout and holds no pin when it is not.
 
-        It stops at the first ancestor whose ``.git`` git accepts as a
-        repository (:meth:`GitMarker.is_accepted_by_git`); that root is yielded
-        last, so nothing above the checkout is consulted. The operator's home
-        is no exception: a dotfiles checkout is a root like any other.
-
-        A ``.git`` git skips (an empty directory, a FIFO, a directory without
-        ``HEAD``, ``objects/`` or ``refs/``, a link that leads nowhere) is
-        passed over and yields nothing, as git's own walk continues to the
-        parent. Where git stops with an error (a malformed gitfile, an entry
-        that cannot be read) the walk ends, so nothing above is attributed.
-        Capture's ignore check is stricter and fails closed on such entries.
-
-        The directories are those git examines (:class:`GitWalk`, a port of
-        ethos's ``gitenv.WalkEnv``): the start always, then parents up to a
-        ``GIT_CEILING_DIRECTORIES`` entry that is a proper ancestor, or a
-        filesystem boundary.
+        The directories examined are those git examines (:class:`GitWalk`, a
+        port of ``gitenv.WalkEnv``). The first whose ``.git`` git accepts
+        (:meth:`GitMarker.is_accepted_by_git`) is the root. A ``.git`` git
+        skips (an empty directory, a FIFO, a directory without ``HEAD``,
+        ``objects/`` or ``refs/``, a link that leads nowhere) is passed over,
+        as git's own walk continues to the parent. Where git stops with an
+        error (a malformed gitfile, an entry that cannot be read) the walk ends
+        with nothing yielded. Capture's ignore check is stricter and fails
+        closed on such entries.
         """
         for ancestor in GitWalk(self._start).directories():
-            is_candidate, ends_walk = self._examine(GitMarker(ancestor))
-            if is_candidate:
+            is_root, ends_walk = self._examine(GitMarker(ancestor))
+            if is_root:
                 yield ancestor
             if ends_walk:
                 return
 
     @staticmethod
     def _examine(marker: GitMarker) -> tuple[bool, bool]:
-        """Return whether the directory is yielded and whether the walk ends there."""
+        """Return whether the directory is the root and whether the walk ends there."""
         if not marker.is_present():
-            return True, False
+            return False, False
         try:
             accepted = marker.is_accepted_by_git()
         except (OSError, ValueError):
@@ -108,29 +104,29 @@ class EthosTree:
         return accepted, accepted
 
     def pin_files(self) -> Iterator[Path]:
-        """Yield every candidate repo-pin path, nearest ancestor first.
+        """Yield every candidate repo-pin path.
 
-        Candidates come only from :meth:`repo_ancestors`: a session is
+        Candidates come only from :meth:`repo_roots`: a session is
         attributed to the pin of the checkout it runs in, never to a parent
-        directory's or the global tree's. At each ancestor the current
+        directory's or the global tree's. At the root the current
         ``ethos.yaml`` precedes the legacy ``ethos/config.yaml``; the paths are
         candidates, not checked for existence, so the caller decides what an
         absent or malformed file means.
         """
-        for ancestor in self.repo_ancestors():
+        for root in self.repo_roots():
             for pin in _PIN_FILES:
-                yield ancestor / pin
+                yield root / pin
 
     def nearest(self, relative: Path) -> Path | None:
-        """Return the closest repo ancestor's *relative* directory, or ``None``.
+        """Return the checkout root's *relative* directory, or ``None``.
 
         ``None`` is the documented "no such sidecar above here" contract — a
         repo without a vendored ethos tree is ordinary, not an error. A
         vendored tree is the one committed in the repository that contains
-        ``cwd``, so only :meth:`repo_ancestors` are searched.
+        ``cwd``, so only :meth:`repo_roots` are searched.
         """
-        for ancestor in self.repo_ancestors():
-            candidate = ancestor / relative
+        for root in self.repo_roots():
+            candidate = root / relative
             if candidate.is_dir():
                 return candidate
         return None

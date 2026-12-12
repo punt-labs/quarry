@@ -17,6 +17,7 @@ from quarry.send_outcome import SendOutcome
 from quarry.session_transcript import TranscriptSource
 from quarry.subagent_capture import SubagentCapture
 from quarry.transcript_reader import TranscriptReader
+from tests.inert_git import plant_repository
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -30,6 +31,7 @@ def _turn(role: str, text: str) -> dict[str, object]:
 
 
 def _vendor_identity(root: Path, handle: str) -> None:
+    plant_repository(root)
     identities = root / ".punt-labs" / "ethos" / "identities"
     identities.mkdir(parents=True, exist_ok=True)
     (identities / f"{handle}.yaml").write_text(f"handle: {handle}\nkind: agent\n")

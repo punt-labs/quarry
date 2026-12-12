@@ -9,7 +9,6 @@ from __future__ import annotations
 import os
 from pathlib import Path
 from typing import TYPE_CHECKING
-from unittest.mock import patch
 
 import pytest
 
@@ -61,11 +60,7 @@ class TestRepoAncestors:
         deep = child / "src" / "pkg"
         deep.mkdir(parents=True)
         plant_repository(child)
-        assert list(EthosTree(deep).repo_ancestors()) == [
-            deep.resolve(),
-            (child / "src").resolve(),
-            child.resolve(),
-        ]
+        assert list(EthosTree(deep).repo_roots()) == [child.resolve()]
 
     @pytest.mark.parametrize("kind", INERT_KINDS)
     def test_an_inert_git_entry_is_passed_over_as_git_does(
@@ -75,7 +70,7 @@ class TestRepoAncestors:
         child = unpinned_root / "child"
         child.mkdir()
         plant_inert_git(child, kind)
-        assert list(EthosTree(child).repo_ancestors()) == [unpinned_root.resolve()]
+        assert list(EthosTree(child).repo_roots()) == [unpinned_root.resolve()]
 
     def test_a_git_directory_holding_only_head_is_passed_over(
         self, unpinned_root: Path
@@ -84,7 +79,7 @@ class TestRepoAncestors:
         child = unpinned_root / "child"
         (child / ".git").mkdir(parents=True)
         (child / ".git" / "HEAD").write_text("ref: refs/heads/main\n")
-        assert list(EthosTree(child).repo_ancestors()) == [unpinned_root.resolve()]
+        assert list(EthosTree(child).repo_roots()) == [unpinned_root.resolve()]
 
     def test_a_git_directory_with_no_head_is_passed_over(
         self, unpinned_root: Path
@@ -92,7 +87,7 @@ class TestRepoAncestors:
         child = unpinned_root / "child"
         (child / ".git").mkdir(parents=True)
         (child / ".git" / "junk").write_text("x")
-        assert list(EthosTree(child).repo_ancestors()) == [unpinned_root.resolve()]
+        assert list(EthosTree(child).repo_roots()) == [unpinned_root.resolve()]
 
     def test_a_head_that_is_a_directory_is_passed_over(
         self, unpinned_root: Path
@@ -101,7 +96,7 @@ class TestRepoAncestors:
         plant_repository(child)
         (child / ".git" / "HEAD").unlink()
         (child / ".git" / "HEAD").mkdir()
-        assert list(EthosTree(child).repo_ancestors()) == [unpinned_root.resolve()]
+        assert list(EthosTree(child).repo_roots()) == [unpinned_root.resolve()]
 
     def test_a_head_symlink_into_refs_is_a_repository_even_when_unborn(
         self, unpinned_root: Path
@@ -110,14 +105,14 @@ class TestRepoAncestors:
         plant_repository(child)
         (child / ".git" / "HEAD").unlink()
         (child / ".git" / "HEAD").symlink_to("refs/heads/unborn")
-        assert list(EthosTree(child).repo_ancestors()) == [child.resolve()]
+        assert list(EthosTree(child).repo_roots()) == [child.resolve()]
 
     def test_a_head_symlink_elsewhere_is_passed_over(self, unpinned_root: Path) -> None:
         child = unpinned_root / "child"
         plant_repository(child)
         (child / ".git" / "HEAD").unlink()
         (child / ".git" / "HEAD").symlink_to("../elsewhere")
-        assert list(EthosTree(child).repo_ancestors()) == [unpinned_root.resolve()]
+        assert list(EthosTree(child).repo_roots()) == [unpinned_root.resolve()]
 
     @pytest.mark.parametrize(
         "content", ["", "garbage\n", "gitdir: /does/not/exist\n", "gitdir:\n"]
@@ -129,7 +124,7 @@ class TestRepoAncestors:
         child = unpinned_root / "child"
         child.mkdir()
         (child / ".git").write_text(content)
-        assert list(EthosTree(child).repo_ancestors()) == []
+        assert list(EthosTree(child).repo_roots()) == []
 
     def test_a_git_file_naming_a_directory_without_objects_stops_the_walk(
         self, unpinned_root: Path
@@ -140,7 +135,7 @@ class TestRepoAncestors:
         worktree = unpinned_root / "wt"
         worktree.mkdir()
         (worktree / ".git").write_text(f"gitdir: {gitdir}\n")
-        assert list(EthosTree(worktree).repo_ancestors()) == []
+        assert list(EthosTree(worktree).repo_roots()) == []
 
     def test_a_git_file_naming_a_directory_is_a_root(self, unpinned_root: Path) -> None:
         gitdir = unpinned_root / "elsewhere"
@@ -152,7 +147,7 @@ class TestRepoAncestors:
         worktree = unpinned_root / "wt"
         worktree.mkdir()
         (worktree / ".git").write_text(f"gitdir: {gitdir}\n")
-        assert list(EthosTree(worktree).repo_ancestors()) == [worktree.resolve()]
+        assert list(EthosTree(worktree).repo_roots()) == [worktree.resolve()]
 
     def test_a_linked_worktree_gitdir_uses_its_commondir(
         self, unpinned_root: Path
@@ -166,7 +161,7 @@ class TestRepoAncestors:
         worktree = unpinned_root / "wt"
         worktree.mkdir()
         (worktree / ".git").write_text(f"gitdir: {linked}\n")
-        assert list(EthosTree(worktree).repo_ancestors()) == [worktree.resolve()]
+        assert list(EthosTree(worktree).repo_roots()) == [worktree.resolve()]
 
     @pytest.mark.parametrize("target", [".git", "missing"])
     def test_a_dead_git_symlink_is_passed_over_as_git_does(
@@ -176,10 +171,7 @@ class TestRepoAncestors:
         deep = child / "src"
         deep.mkdir(parents=True)
         (child / ".git").symlink_to(target)
-        assert list(EthosTree(deep).repo_ancestors()) == [
-            deep.resolve(),
-            unpinned_root.resolve(),
-        ]
+        assert list(EthosTree(deep).repo_roots()) == [unpinned_root.resolve()]
 
     def test_a_home_that_is_a_checkout_is_the_repo_root(
         self, unpinned_root: Path
@@ -189,9 +181,20 @@ class TestRepoAncestors:
         notes = home / "notes"
         notes.mkdir(parents=True)
         plant_repository(home)
-        with patch("quarry.ethos_tree.Path.home", return_value=home):
-            chain = list(EthosTree(notes).repo_ancestors())
-        assert chain == [notes.resolve(), home.resolve()]
+        assert list(EthosTree(notes).repo_roots()) == [home.resolve()]
+
+    def test_a_home_that_is_not_a_checkout_holds_no_pin(
+        self, unpinned_root: Path
+    ) -> None:
+        """Ethos reads the repo pin only at a git root (``gitLocate``)."""
+        home = unpinned_root / "home"
+        notes = home / "notes"
+        notes.mkdir(parents=True)
+        (home / ".punt-labs").mkdir()
+        (home / ".punt-labs" / "ethos.yaml").write_text("agent: claude\n")
+        assert home / ".punt-labs" / "ethos.yaml" not in list(
+            EthosTree(notes).pin_files()
+        )
 
     def test_a_home_inside_a_checkout_does_not_end_the_walk(
         self, unpinned_root: Path
@@ -200,9 +203,7 @@ class TestRepoAncestors:
         home = unpinned_root / "home"
         scratch = home / "scratch"
         scratch.mkdir(parents=True)
-        with patch("quarry.ethos_tree.Path.home", return_value=home):
-            chain = list(EthosTree(scratch).repo_ancestors())
-        assert chain == [scratch.resolve(), home.resolve(), unpinned_root.resolve()]
+        assert list(EthosTree(scratch).repo_roots()) == [unpinned_root.resolve()]
 
     def test_a_ceiling_directory_ends_the_walk_before_it(
         self, unpinned_root: Path, monkeypatch: pytest.MonkeyPatch
@@ -211,8 +212,9 @@ class TestRepoAncestors:
         ceiling = unpinned_root / "ceiling"
         scratch = ceiling / "scratch"
         scratch.mkdir(parents=True)
+        plant_repository(unpinned_root / "outer")
         monkeypatch.setenv("GIT_CEILING_DIRECTORIES", str(ceiling))
-        assert list(EthosTree(scratch).repo_ancestors()) == [scratch.resolve()]
+        assert list(EthosTree(scratch).repo_roots()) == []
 
     def test_a_ceiling_equal_to_the_start_does_not_hide_the_start(
         self, unpinned_root: Path, monkeypatch: pytest.MonkeyPatch
@@ -222,7 +224,7 @@ class TestRepoAncestors:
         repo.mkdir()
         plant_repository(repo)
         monkeypatch.setenv("GIT_CEILING_DIRECTORIES", str(repo))
-        assert list(EthosTree(repo).repo_ancestors()) == [repo.resolve()]
+        assert list(EthosTree(repo).repo_roots()) == [repo.resolve()]
 
     def test_the_longest_ancestor_ceiling_wins(
         self, unpinned_root: Path, monkeypatch: pytest.MonkeyPatch
@@ -233,7 +235,7 @@ class TestRepoAncestors:
         start.mkdir(parents=True)
         ceilings = os.pathsep.join([str(outer), str(inner)])
         monkeypatch.setenv("GIT_CEILING_DIRECTORIES", ceilings)
-        assert list(EthosTree(start).repo_ancestors()) == [start.resolve()]
+        assert list(EthosTree(start).repo_roots()) == []
 
     def test_a_relative_ceiling_is_ignored(
         self, unpinned_root: Path, monkeypatch: pytest.MonkeyPatch
@@ -244,11 +246,7 @@ class TestRepoAncestors:
         scratch.mkdir(parents=True)
         monkeypatch.chdir(ceiling)
         monkeypatch.setenv("GIT_CEILING_DIRECTORIES", ".")
-        assert list(EthosTree(scratch).repo_ancestors()) == [
-            scratch.resolve(),
-            ceiling.resolve(),
-            unpinned_root.resolve(),
-        ]
+        assert list(EthosTree(scratch).repo_roots()) == [unpinned_root.resolve()]
 
     def test_an_entry_after_an_empty_one_is_not_resolved(
         self, unpinned_root: Path, monkeypatch: pytest.MonkeyPatch
@@ -260,28 +258,26 @@ class TestRepoAncestors:
         link = unpinned_root / "link"
         link.symlink_to(real)
         monkeypatch.setenv("GIT_CEILING_DIRECTORIES", f"{os.pathsep}{link}")
-        assert list(EthosTree(scratch).repo_ancestors()) == [
-            scratch.resolve(),
-            real.resolve(),
-            unpinned_root.resolve(),
-        ]
+        assert list(EthosTree(scratch).repo_roots()) == [unpinned_root.resolve()]
 
     def test_a_session_under_the_test_home_never_reaches_the_real_home(
         self, tmp_path: Path
     ) -> None:
         """The suite's own ceiling keeps every walk below the redirected home."""
-        walked = list(EthosTree(tmp_path).repo_ancestors())
+        walked = list(EthosTree(tmp_path).repo_roots())
         assert all(ancestor.is_relative_to(ENV.home.resolve()) for ancestor in walked)
         assert ENV.home.resolve() not in walked
 
 
 class TestPinFiles:
-    def test_new_file_precedes_legacy_at_each_ancestor(self, tmp_path: Path) -> None:
+    def test_new_file_precedes_legacy_at_the_root(self, tmp_path: Path) -> None:
+        plant_repository(tmp_path)
         first, second, *_ = EthosTree(tmp_path).pin_files()
         assert first == tmp_path.resolve() / ".punt-labs" / "ethos.yaml"
         assert second == tmp_path.resolve() / ".punt-labs" / "ethos" / "config.yaml"
 
     def test_candidates_are_not_checked_for_existence(self, tmp_path: Path) -> None:
+        plant_repository(tmp_path)
         assert not any(
             pin.exists() for pin in list(EthosTree(tmp_path).pin_files())[:2]
         )
@@ -302,16 +298,23 @@ class TestPinFiles:
 
 class TestNearest:
     def test_finds_the_vendored_tree_from_a_subdirectory(self, tmp_path: Path) -> None:
+        plant_repository(tmp_path)
         identities = _vendor_identity(tmp_path, "rmh")
         deep = tmp_path / "src" / "quarry"
         deep.mkdir(parents=True)
         assert EthosTree(deep).vendored_identities() == identities.resolve()
 
-    def test_closest_ancestor_wins(self, tmp_path: Path) -> None:
-        _vendor_identity(tmp_path, "outer")
+    def test_only_the_checkout_roots_tree_is_used(self, tmp_path: Path) -> None:
+        plant_repository(tmp_path)
+        outer = _vendor_identity(tmp_path, "outer")
         inner = tmp_path / "inner"
-        inner_identities = _vendor_identity(inner, "inner")
-        assert EthosTree(inner).vendored_identities() == inner_identities.resolve()
+        _vendor_identity(inner, "inner")
+        assert EthosTree(inner).vendored_identities() == outer.resolve()
+
+    def test_no_repository_means_no_vendored_tree(self, tmp_path: Path) -> None:
+        """Outside a git repository ethos answers from the global store only."""
+        _vendor_identity(tmp_path, "rmh")
+        assert EthosTree(tmp_path).vendored_identities() is None
 
     def test_none_when_absent(self, unpinned_root: Path) -> None:
         assert EthosTree(unpinned_root).vendored_identities() is None
@@ -359,6 +362,7 @@ class TestNearest:
 
 class TestIdentitiesDirs:
     def test_vendored_then_global_when_both_present(self, tmp_path: Path) -> None:
+        plant_repository(tmp_path)
         vendored = _vendor_identity(tmp_path, "rmh")
         home = EthosTree.global_identities()
         home.mkdir(parents=True, exist_ok=True)
@@ -366,6 +370,7 @@ class TestIdentitiesDirs:
 
     def test_only_present_trees_are_returned(self, tmp_path: Path) -> None:
         """A missing global tree is omitted, not returned as a dangling path."""
+        plant_repository(tmp_path)
         vendored = _vendor_identity(tmp_path, "rmh")
         dirs = EthosTree(tmp_path).identities_dirs()
         assert dirs[0] == vendored.resolve()

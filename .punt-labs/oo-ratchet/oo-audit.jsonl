@@ -2536,3 +2536,4 @@
 {"ts":"2026-12-12T21:08:34Z","commit":"6c72628","source":null,"files_scored":555,"files_improved":0,"files_regressed":1,"verdict":"fail","deltas":{"src/quarry/ethos_tree.py":{"avg_params":[0.43,0.47],"avg_complexity":[2.14,2.2],"module_size":[86.0,94.0]}},"removed":[]}
 {"ts":"2026-12-12T21:08:41Z","commit":"6c72628","source":null,"files_scored":555,"files_improved":0,"files_regressed":1,"verdict":"fail","deltas":{},"removed":[]}
 {"ts":"2026-12-12T21:09:42Z","commit":"6c72628","source":null,"files_scored":555,"files_improved":0,"files_regressed":0,"verdict":"pass","deltas":{"src/quarry/git_marker.py":{"avg_params":[0.44,0.59],"avg_complexity":[2.67,2.71],"module_size":[66.0,129.0]}},"removed":[]}
+{"ts":"2026-12-12T21:14:07Z","commit":"2d38c3a","source":null,"files_scored":555,"files_improved":0,"files_regressed":0,"verdict":"pass","deltas":{},"removed":[]}

@@ -8,7 +8,6 @@ from __future__ import annotations
 
 from pathlib import Path
 from typing import TYPE_CHECKING
-from unittest.mock import patch
 
 from quarry.ethos_handle import EthosConfig
 from tests.inert_git import plant_repository
@@ -33,10 +32,12 @@ def _write_pin(root: Path, body: str) -> None:
 
 class TestReadAgentHandle:
     def test_returns_agent_from_direct_config(self, tmp_path: Path) -> None:
+        plant_repository(tmp_path)
         _write_config(tmp_path, "agent: rmh\n")
         assert EthosConfig.agent_handle_at(str(tmp_path)) == "rmh"
 
     def test_walks_up_to_ancestor_config(self, tmp_path: Path) -> None:
+        plant_repository(tmp_path)
         _write_config(tmp_path, "agent: kpz\n")
         deep = tmp_path / "src" / "quarry" / "retrieval"
         deep.mkdir(parents=True)
@@ -63,6 +64,7 @@ class TestReadAgentHandle:
     def test_malformed_yaml_returns_empty(
         self, tmp_path: Path, caplog: pytest.LogCaptureFixture
     ) -> None:
+        plant_repository(tmp_path)
         _write_config(tmp_path, "agent: [unclosed\n")
         with caplog.at_level("WARNING", logger="quarry.ethos_handle"):
             assert EthosConfig.agent_handle_at(str(tmp_path)) == ""
@@ -73,24 +75,28 @@ class TestPinFilePrecedence:
     """Ethos reads ``.punt-labs/ethos.yaml`` first, then the legacy config."""
 
     def test_reads_the_current_pin_file(self, tmp_path: Path) -> None:
+        plant_repository(tmp_path)
         _write_pin(tmp_path, "agent: claude\nteam: quarry\nresolution: repo-only\n")
         assert EthosConfig.agent_handle_at(str(tmp_path)) == "claude"
 
     def test_new_file_wins_over_legacy_at_the_same_ancestor(
         self, tmp_path: Path
     ) -> None:
+        plant_repository(tmp_path)
         _write_pin(tmp_path, "agent: claude\n")
         _write_config(tmp_path, "agent: legacy\n")
         assert EthosConfig.agent_handle_at(str(tmp_path)) == "claude"
 
-    def test_nearer_legacy_wins_over_farther_new_file(self, tmp_path: Path) -> None:
-        """Precedence is per ancestor; the walk still stops at the nearest pin."""
+    def test_only_the_checkout_root_pin_is_read(self, tmp_path: Path) -> None:
+        """Ethos reads the repo pin at the git root, never in a subdirectory."""
+        plant_repository(tmp_path)
         _write_pin(tmp_path, "agent: outer\n")
         inner = tmp_path / "inner"
         _write_config(inner, "agent: inner\n")
-        assert EthosConfig.agent_handle_at(str(inner)) == "inner"
+        assert EthosConfig.agent_handle_at(str(inner)) == "outer"
 
     def test_pin_file_found_from_a_subdirectory(self, tmp_path: Path) -> None:
+        plant_repository(tmp_path)
         _write_pin(tmp_path, "agent: claude\n")
         deep = tmp_path / "src" / "quarry"
         deep.mkdir(parents=True)
@@ -99,6 +105,7 @@ class TestPinFilePrecedence:
     def test_malformed_pin_file_returns_empty_with_warning(
         self, tmp_path: Path, caplog: pytest.LogCaptureFixture
     ) -> None:
+        plant_repository(tmp_path)
         _write_pin(tmp_path, "agent: [unclosed\n")
         with caplog.at_level("WARNING", logger="quarry.ethos_handle"):
             assert EthosConfig.agent_handle_at(str(tmp_path)) == ""
@@ -131,8 +138,7 @@ class TestPinWalkBounds:
         _write_config(home, "agent: jfreeman\n")
         repo = home / "repo"
         plant_repository(repo)
-        with patch("quarry.ethos_tree.Path.home", return_value=home):
-            assert EthosConfig.agent_handle_at(str(repo)) == ""
+        assert EthosConfig.agent_handle_at(str(repo)) == ""
 
     def test_the_checkout_root_pin_itself_is_read(self, unpinned_root: Path) -> None:
         _write_pin(unpinned_root, "agent: claude\n")
@@ -188,9 +194,8 @@ class TestPinSymlinks:
         (repo / ".punt-labs").symlink_to(outside)
         assert EthosConfig.agent_handle_at(str(repo)) == ""
 
-    def test_a_symlinked_pin_does_not_fall_through_to_a_farther_pin(
-        self, unpinned_root: Path
-    ) -> None:
+    def test_a_nested_symlinked_pin_is_never_read(self, unpinned_root: Path) -> None:
+        """Only the root pin is read, so a link deeper in the tree is not followed."""
         outside = unpinned_root / "outside" / "ethos.yaml"
         outside.parent.mkdir()
         outside.write_text("agent: jfreeman\n")
@@ -200,7 +205,7 @@ class TestPinSymlinks:
         inner = repo / "inner"
         (inner / ".punt-labs").mkdir(parents=True)
         (inner / ".punt-labs" / "ethos.yaml").symlink_to(outside)
-        assert EthosConfig.agent_handle_at(str(inner)) == ""
+        assert EthosConfig.agent_handle_at(str(inner)) == "claude"
 
     def test_a_real_pin_under_a_symlinked_checkout_root_is_read(
         self, unpinned_root: Path
@@ -224,6 +229,7 @@ class TestSubagentHandleAt:
     """``agent_type`` attributes a subagent only when it names an identity."""
 
     def test_registered_agent_type_is_the_handle(self, tmp_path: Path) -> None:
+        plant_repository(tmp_path)
         _vendor_identity(tmp_path, "rmh")
         _write_pin(tmp_path, "agent: claude\n")
         assert EthosConfig.subagent_handle_at("rmh", str(tmp_path)) == "rmh"
@@ -238,10 +244,12 @@ class TestSubagentHandleAt:
         assert EthosConfig.subagent_handle_at("../etc", str(tmp_path)) == ""
 
     def test_absent_agent_type_falls_back_to_the_pin(self, tmp_path: Path) -> None:
+        plant_repository(tmp_path)
         _write_pin(tmp_path, "agent: claude\n")
         assert EthosConfig.subagent_handle_at("", str(tmp_path)) == "claude"
 
     def test_identity_found_from_a_subdirectory(self, tmp_path: Path) -> None:
+        plant_repository(tmp_path)
         _vendor_identity(tmp_path, "kpz")
         deep = tmp_path / "src" / "pkg"
         deep.mkdir(parents=True)

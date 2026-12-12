@@ -33,39 +33,12 @@ def test_a_temp_base_inside_a_repository_is_refused(
         conftest.pytest_configure(pytestconfig)
 
 
-def test_a_temp_base_that_reaches_an_ethos_pin_is_refused(
-    temp_base: Path, tmp_path: Path, pytestconfig: pytest.Config
-) -> None:
-    (tmp_path / ".punt-labs").mkdir()
-    (tmp_path / ".punt-labs" / "ethos.yaml").write_text("agent: claude\n")
-    with pytest.raises(pytest.UsageError, match="ethos tree"):
-        conftest.pytest_configure(pytestconfig)
-
-
-def test_a_temp_base_that_reaches_vendored_identities_is_refused(
-    temp_base: Path, tmp_path: Path, pytestconfig: pytest.Config
-) -> None:
-    (tmp_path / ".punt-labs" / "ethos" / "identities").mkdir(parents=True)
-    with pytest.raises(pytest.UsageError, match="ethos tree"):
-        conftest.pytest_configure(pytestconfig)
-
-
 def test_an_explicit_basetemp_inside_a_repository_is_refused(
     tmp_path: Path, pytestconfig: pytest.Config, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     plant_repository(tmp_path)
     monkeypatch.setattr(pytestconfig.option, "basetemp", str(tmp_path / "work"))
     with pytest.raises(pytest.UsageError, match="inside a repository"):
-        conftest.pytest_configure(pytestconfig)
-
-
-def test_an_explicit_basetemp_that_reaches_an_ethos_pin_is_refused(
-    tmp_path: Path, pytestconfig: pytest.Config, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    (tmp_path / ".punt-labs").mkdir()
-    (tmp_path / ".punt-labs" / "ethos.yaml").write_text("agent: claude\n")
-    monkeypatch.setattr(pytestconfig.option, "basetemp", str(tmp_path / "work"))
-    with pytest.raises(pytest.UsageError, match="ethos tree"):
         conftest.pytest_configure(pytestconfig)
 
 

@@ -13,7 +13,6 @@ from quarry.config import Settings
 from quarry.db import Database
 from quarry.db.storage import get_db
 from quarry.db_pointer import SELECTION
-from quarry.ethos_tree import EthosTree
 from quarry.git_marker import GitMarker
 from quarry.ingestion.backends import clear_caches
 from quarry.types import LanceDB
@@ -60,7 +59,7 @@ def pytest_configure(config: pytest.Config) -> None:
     Overriding ``tempfile.tempdir`` (not ``--basetemp``) preserves pytest's
     ``pytest-of-<user>/pytest-<n>`` rotation and its concurrency safety. The
     base pytest will actually use (``--basetemp`` when given) must sit in no
-    repository and reach no ethos tree.
+    repository: ethos reads its pin and vendored tree only at a git root.
     """
     explicit = config.option.basetemp
     base = Path(explicit).resolve() if explicit else _pytest_tmp_base()
@@ -69,23 +68,8 @@ def pytest_configure(config: pytest.Config) -> None:
     if marker := GitMarker.nearest(base, include_parents=True):
         msg = f"the pytest temp base {base} sits inside a repository at {marker.path}"
         raise pytest.UsageError(msg)
-    if reachable := _ethos_trees_above(base):
-        msg = f"the pytest temp base {base} can reach an ethos tree at {reachable}"
-        raise pytest.UsageError(msg)
     if not explicit:
         tempfile.tempdir = str(base)
-
-
-def _ethos_trees_above(base: Path) -> Path | None:  # None: no ethos tree to read
-    """Return an ethos pin or vendored tree a walk from *base* would read, if any.
-
-    A test project walks up from the base looking for the repository's ethos
-    pin and vendored identities.  Anything the walk can read above the base is
-    state a test would then read or rewrite, so none may be there.
-    """
-    tree = EthosTree(base)
-    pins = (pin for pin in tree.pin_files() if pin.exists())
-    return next(pins, None) or tree.vendored_identities()
 
 
 # Environment variables that .envrc / shell may set and that pydantic-settings

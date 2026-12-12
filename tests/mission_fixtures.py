@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING, final
 
 from quarry.mission_records import MissionContract, MissionRound
 from quarry.mission_round_parts import EvaluatorReflection, WorkerResult
+from tests.inert_git import plant_repository
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
@@ -29,6 +30,7 @@ def repo_with_missions(
     root: Path, mission_ids: Iterable[str] = (CLOSED_MISSION, OPEN_MISSION)
 ) -> Path:
     """Copy the fixture missions into ``root/.punt-labs/ethos/missions/``."""
+    plant_repository(root)
     missions_dir = root / ".punt-labs" / "ethos" / "missions"
     missions_dir.mkdir(parents=True, exist_ok=True)
     for mission_id in mission_ids:
