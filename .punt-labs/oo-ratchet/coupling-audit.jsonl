@@ -1072,3 +1072,4 @@
 {"ts":"2026-12-12T15:17:34Z","commit":"f5898a2","source":null,"files_scored":561,"files_improved":0,"files_regressed":1,"verdict":"fail","reason":null,"deltas":{}}
 {"ts":"2026-12-12T15:27:12Z","commit":"00b5cc7","source":null,"files_scored":562,"files_improved":4,"files_regressed":1,"verdict":"fail","reason":null,"deltas":{"src/quarry/mission_decisions.py":{"efferent_coupling":[3.0,4.0]},"src/quarry/mission_records.py":{"efferent_coupling":[3.0,4.0]},"src/quarry/mission_round_parts.py":{"efferent_coupling":[2.0,3.0]},"src/quarry/mission_rules.py":{"efferent_coupling":[0.0,2.0]}},"backfilled":["src/quarry/mission_refusal.py"]}
 {"ts":"2026-12-12T15:28:41Z","commit":"00b5cc7","source":null,"files_scored":562,"files_improved":0,"files_regressed":1,"verdict":"fail","reason":null,"deltas":{}}
+{"ts":"2026-12-12T20:16:40Z","commit":"a83e0a5","source":null,"files_scored":562,"files_improved":0,"files_regressed":1,"verdict":"fail","reason":null,"deltas":{}}

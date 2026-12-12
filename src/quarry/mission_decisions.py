@@ -72,7 +72,7 @@ class RoundDecisions:
         by_round: dict[int, RoundDecision] = {}
         for decision in decisions:
             if decision.round in by_round:
-                msg = f"contract.yaml: {_KEY} round {decision.round} is decided twice"
+                msg = f"contract.yaml: {_KEY} has a round decided twice"
                 raise MissionRefusalError(msg)
             by_round[decision.round] = decision
         self._by_round = by_round
@@ -148,11 +148,11 @@ class RoundDecisions:
         code sizes work by it.
         """
         if current_round < 1:
-            msg = f"contract.yaml: current_round {current_round} is below 1"
+            msg = "contract.yaml: current_round is below 1"
             raise MissionRefusalError(msg)
         if current_round > cls.MAX_ROUNDS:
             msg = (
-                f"contract.yaml: current_round {current_round} is above the "
+                "contract.yaml: current_round is above the "
                 f"limit of {cls.MAX_ROUNDS} rounds"
             )
             raise MissionRefusalError(msg)
@@ -173,32 +173,18 @@ class RoundDecisions:
             self._check_round(number, current_round)
         crossed = sorted(n for n in self._by_round if n < current_round)
         if len(crossed) != current_round - 1:
-            msg = (
-                f"contract.yaml: {_KEY} has no decision for crossed round "
-                f"{self._first_gap(crossed)}"
-            )
+            msg = f"contract.yaml: {_KEY} has no decision for a crossed round"
             raise MissionRefusalError(msg)
 
     @staticmethod
     def _check_round(number: int, current_round: int) -> None:
         """Raise unless decided round *number* lies in 1 .. *current_round*."""
         if number < 1:
-            msg = f"contract.yaml: {_KEY} round {number} is below 1"
+            msg = f"contract.yaml: {_KEY} has a round below 1"
             raise MissionRefusalError(msg)
         if number > current_round:
-            msg = (
-                f"contract.yaml: {_KEY} round {number} is past "
-                f"current_round {current_round}"
-            )
+            msg = f"contract.yaml: {_KEY} has a round past current_round"
             raise MissionRefusalError(msg)
-
-    @staticmethod
-    def _first_gap(crossed: list[int]) -> int:
-        """Return the smallest round missing from the sorted, distinct *crossed*."""
-        for expected, number in enumerate(crossed, start=1):
-            if number != expected:
-                return expected
-        return len(crossed) + 1
 
     @staticmethod
     def _entries(block: object) -> list[object]:
@@ -207,6 +193,7 @@ class RoundDecisions:
             msg = f"contract.yaml: {_KEY} is not a mapping"
             raise MissionRefusalError(msg)
         fields = cast("dict[str, object]", block)
+        RoundDecisions._require_literal_keys(block)
         RoundDecisions._require_version(block)
         entries = fields.get("entries")
         if not isinstance(entries, list):
@@ -220,22 +207,34 @@ class RoundDecisions:
 
         YAML 1.0 and true compare equal to 1 in Python; ethos requires an int
         node whose text is exactly 1 (round_decisions.go:116), so 0x1 is out.
+        The type is checked first: an int of thousands of digits has no ``str``.
         """
         version = block.get("version")
-        written = (
-            block.written("version", str(version))
-            if isinstance(block, SourceMapping)
-            else str(version)
-        )
-        if (
-            isinstance(version, bool)
-            or not isinstance(version, int)
-            or written != str(_VERSION)
-        ):
+        is_int = isinstance(version, int) and not isinstance(version, bool)
+        if not is_int or RoundDecisions._written_version(block) != str(_VERSION):
             msg = (
                 f"contract.yaml: {_KEY} version must be {_VERSION} "
                 f"(got {RoundEntry.describe(version)})"
             )
+            raise MissionRefusalError(msg)
+
+    @staticmethod
+    def _written_version(block: Mapping[str, object]) -> str:
+        """Return the version's text as written, or the int's own text."""
+        if isinstance(block, SourceMapping) and (text := block.written("version")):
+            return text
+        return str(block.get("version"))
+
+    @staticmethod
+    def _require_literal_keys(block: Mapping[str, object]) -> None:
+        """Raise when the block merges keys in: ethos reads its literal nodes only.
+
+        A ``version`` or ``entries`` that arrives through ``<<`` is no node of
+        the block, so ethos refuses the block (round_decisions.go:101).
+        """
+        keys = block.keys_as_written() if isinstance(block, SourceMapping) else ()
+        if "<<" in keys:
+            msg = f"contract.yaml: {_KEY} takes keys from a merge"
             raise MissionRefusalError(msg)
 
     @staticmethod
@@ -247,7 +246,7 @@ class RoundDecisions:
         RoundDecisions._refuse_extra_keys(index, fields)
         where = f"contract.yaml: {_KEY} entry {index}"
         return RoundDecision(
-            round=RoundEntry.round_number(fields),
+            round=RoundEntry.round_number(fields, where),
             author=RoundDecisions._text(index, fields, "author"),
             recommendation=EthosRules.recommendation(
                 RoundDecisions._text(index, fields, "recommendation", strip=False),

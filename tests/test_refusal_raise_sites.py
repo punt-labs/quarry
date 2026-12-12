@@ -55,7 +55,7 @@ _ALLOWED: dict[str, int] = {
     # Mission files: a file name, a schema field name, a round number and the
     # kind of a YAML node.  Never a value, a key as written or a source line;
     # tests/test_mission_file.py and test_mission_store.py pin that.
-    "mission_decisions.py": 17,
+    "mission_decisions.py": 16,
     "mission_file.py": 11,
     "mission_records.py": 3,
     "mission_round_parts.py": 9,

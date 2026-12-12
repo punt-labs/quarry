@@ -147,7 +147,7 @@ class TestRounds:
         data = yaml.safe_load(path.read_text())
         data[kind][0]["round"] = number
         path.write_text(dump_yaml(data))
-        with pytest.raises(ValueError, match=f"round {number} is below 1"):
+        with pytest.raises(ValueError, match="round is below 1"):
             _closed(repo).record(repo)
 
     @pytest.mark.parametrize("current", [0, -1])
@@ -158,7 +158,7 @@ class TestRounds:
         data = yaml.safe_load(contract.read_text())
         data["current_round"] = current
         contract.write_text(dump_yaml(data))
-        with pytest.raises(ValueError, match=f"current_round {current} is below 1"):
+        with pytest.raises(ValueError, match="current_round is below 1"):
             _closed(repo).record(repo)
 
 
@@ -208,7 +208,7 @@ class TestRoundDecisions:
     def test_a_crossed_round_with_no_decision_is_malformed(self, repo: Path) -> None:
         """Round 1 is behind current_round 2, so the v1 block must decide it."""
         _set_round_decisions(repo, {"version": 1, "entries": []})
-        with pytest.raises(ValueError, match="no decision for crossed round 1"):
+        with pytest.raises(ValueError, match="no decision for a crossed round"):
             _closed(repo).record(repo)
 
     def test_a_decision_past_the_current_round_is_malformed(self, repo: Path) -> None:
@@ -216,7 +216,7 @@ class TestRoundDecisions:
             repo,
             {"version": 1, "entries": [_DECISION, {**_DECISION, "round": 3}]},
         )
-        with pytest.raises(ValueError, match="round 3 is past current_round 2"):
+        with pytest.raises(ValueError, match="a round past current_round"):
             _closed(repo).record(repo)
 
     def test_a_round_whose_only_entry_is_a_refused_reflection_stays_a_round(
@@ -288,7 +288,7 @@ class TestRoundDecisions:
             ),
             (
                 {"version": 1, "entries": [_DECISION, _DECISION]},
-                "round 1 is decided twice",
+                "a round decided twice",
             ),
         ],
     )

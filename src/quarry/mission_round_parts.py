@@ -91,10 +91,14 @@ class RoundEntry:
         if not isinstance(value, (str, int, float)):
             msg = f"{source}: {key} is not a string (got {RoundEntry.describe(value)})"
             raise MissionRefusalError(msg)
-        text = RoundEntry._canonical(value)
+        return RoundEntry._written_text(mapping, key) or RoundEntry._canonical(value)
+
+    @staticmethod
+    def _written_text(mapping: Mapping[str, object], key: str) -> str:
+        """Return *key*'s scalar text as the file wrote it; empty when unrecorded."""
         if isinstance(mapping, SourceMapping):
-            return mapping.written(key, text)
-        return text
+            return mapping.written(key) or ""
+        return ""
 
     @staticmethod
     def _canonical(value: str | int | float) -> str:
@@ -102,19 +106,24 @@ class RoundEntry:
         return str(value).lower() if isinstance(value, bool) else str(value)
 
     @staticmethod
-    def round_number(mapping: Mapping[str, object]) -> int:
-        """Return the ``round`` field; ethos numbers rounds from 1, so less raises."""
+    def round_number(mapping: Mapping[str, object], source: str) -> int:
+        """Return the ``round`` field; ethos numbers rounds from 1, so less raises.
+
+        The message names *source* and the kind of value, never the number.
+        """
         value = mapping.get("round")
         if isinstance(value, bool) or not isinstance(value, int):
-            msg = f"round must be an integer (got {RoundEntry.describe(value)})"
+            msg = (
+                f"{source}: round must be an integer (got {RoundEntry.describe(value)})"
+            )
             raise MissionRefusalError(msg)
-        return RoundEntry._from_one(value)
+        return RoundEntry._from_one(value, source)
 
     @staticmethod
-    def _from_one(number: int) -> int:
+    def _from_one(number: int, source: str) -> int:
         """Return *number*, raising when it is below 1."""
         if number < 1:
-            msg = f"round {number} is below 1"
+            msg = f"{source}: round is below 1"
             raise MissionRefusalError(msg)
         return number
 
@@ -256,7 +265,7 @@ class WorkerResult:
         """
         RoundEntry.stamp(mapping, "created_at", _RESULTS)
         return cls(
-            round=RoundEntry.round_number(mapping),
+            round=RoundEntry.round_number(mapping, _RESULTS),
             author=RoundEntry.required(mapping, "author", _RESULTS),
             verdict=EthosRules.verdict(
                 RoundEntry.required(mapping, "verdict", _RESULTS), _RESULTS
@@ -284,7 +293,7 @@ class EvaluatorReflection:
     def from_mapping(cls, mapping: Mapping[str, object]) -> Self:
         """Parse one reflection entry; raises ``ValueError`` on a bad ``round``."""
         return cls(
-            round=RoundEntry.round_number(mapping),
+            round=RoundEntry.round_number(mapping, _SOURCE),
             author=RoundEntry.required(mapping, "author", _SOURCE),
             converging=RoundEntry.flag(mapping, "converging", _SOURCE),
             signals=RoundEntry.strings(mapping, "signals", _SOURCE),

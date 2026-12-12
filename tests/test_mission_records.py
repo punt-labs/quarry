@@ -68,7 +68,7 @@ class TestMissionContract:
     def test_current_round_limit_boundary(self) -> None:
         limit = RoundDecisions.MAX_ROUNDS
         assert _contract(current_round=limit).current_round == limit
-        with pytest.raises(ValueError, match=f"current_round {limit + 1}"):
+        with pytest.raises(ValueError, match="current_round is above"):
             _contract(current_round=limit + 1)
 
     def test_status_defaults_to_open(self) -> None:

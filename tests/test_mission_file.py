@@ -68,7 +68,7 @@ class TestSourceText:
         assert entry["round"] == 1
         assert entry["author"] == 16
         assert isinstance(entry, SourceMapping)
-        assert entry.written("author", "") == "0x10"
+        assert entry.written("author") == "0x10"
 
     def test_version_stays_an_int(self, tmp_path: Path) -> None:
         data = _file(tmp_path, "round_decisions:\n  version: 1\n").mapping()
@@ -320,6 +320,80 @@ class TestStrictKeys:
         data = _strict(tmp_path, "a: {<<: {x: 1}, y: 2}\n").mapping()
         assert data["a"] == {"x": 1, "y": 2}
 
-    def test_results_keep_the_merge_exemption(self, tmp_path: Path) -> None:
-        data = _file(tmp_path, "a: {<<: {x: 1}, <<: {y: 2}}\n").mapping()
-        assert "a" in data
+    def test_results_refuse_a_repeated_merge_key_too(self, tmp_path: Path) -> None:
+        """yaml.v3's decoder refuses any repeated key before it merges (decode.go)."""
+        with pytest.raises(ValueError, match="same key twice"):
+            _file(tmp_path, "a: {<<: {x: 1}, <<: {y: 2}}\n").mapping()
+
+    @pytest.mark.parametrize("quoted", ["'<<'", '"<<"'])
+    def test_a_repeated_quoted_merge_spelling_is_refused(
+        self, tmp_path: Path, quoted: str
+    ) -> None:
+        with pytest.raises(ValueError, match="same key twice"):
+            _file(tmp_path, f"a: {{{quoted}: 1, {quoted}: 2}}\n").mapping()
+
+    @pytest.mark.parametrize(
+        "text",
+        [
+            "a: {<<: {x: 1, x: 2}}\n",
+            "a: {<<: [{y: 1}, {x: 1, x: 2}]}\n",
+            "a: {<<: {<<: {x: 1, x: 2}}}\n",
+        ],
+    )
+    @pytest.mark.parametrize("strict", [True, False])
+    def test_a_merge_operand_that_repeats_a_key_is_refused(
+        self, tmp_path: Path, text: str, *, strict: bool
+    ) -> None:
+        file = _strict(tmp_path, text) if strict else _file(tmp_path, text)
+        with pytest.raises(ValueError, match="same key twice"):
+            file.mapping()
+
+    def test_a_merge_operand_with_a_non_scalar_key_is_refused_when_strict(
+        self, tmp_path: Path
+    ) -> None:
+        with pytest.raises(ValueError, match="not a scalar"):
+            _strict(tmp_path, "a: {<<: {? [x] : 1}}\n").mapping()
+
+
+class TestSyntaxErrorsAreFixedText:
+    def test_an_unreadable_character_names_neither_file_text_nor_reader_detail(
+        self, tmp_path: Path
+    ) -> None:
+        with pytest.raises(ValueError, match=r"results\.yaml: ReaderError") as raised:
+            _file(tmp_path, "note: SEKRET\x01\n").mapping()
+        assert "SEKRET" not in str(raised.value)
+
+    def test_a_uri_escape_that_is_not_utf8_leaks_no_byte_or_offset(
+        self, tmp_path: Path
+    ) -> None:
+        with pytest.raises(ValueError, match=r"results\.yaml: ScannerError") as raised:
+            _file(tmp_path, "a: !<%53%45%4B%ff> 1\n").mapping()
+        assert "0xff" not in str(raised.value)
+        assert "position" not in str(raised.value)
+
+
+class TestTwoSpaceTimestamps:
+    """Go's ``time.skip`` lets one layout space match any run of spaces."""
+
+    @pytest.mark.parametrize(
+        "written", ["2026-01-01  10:00:00", "2026-01-01     10:00:00.5"]
+    )
+    def test_it_is_a_timestamp(self, tmp_path: Path, written: str) -> None:
+        data = _file(tmp_path, f"a: {written}\n").mapping()
+        assert type(data["a"]) is TimestampText
+
+
+class TestMergedScalarSpelling:
+    """A merged field's text is as written, as Go fills it."""
+
+    def test_a_merged_scalar_keeps_its_spelling(self, tmp_path: Path) -> None:
+        text = "base: &a {author: 007}\nresults:\n- <<: *a\n  round: 1\n"
+        (entry,) = _file(tmp_path, text).entries("results")
+        assert isinstance(entry, SourceMapping)
+        assert entry.written("author") == "007"
+
+    def test_a_literal_key_overrides_the_merged_spelling(self, tmp_path: Path) -> None:
+        text = "base: &a {author: 007}\nresults:\n- <<: *a\n  author: 0x10\n"
+        (entry,) = _file(tmp_path, text).entries("results")
+        assert isinstance(entry, SourceMapping)
+        assert entry.written("author") == "0x10"

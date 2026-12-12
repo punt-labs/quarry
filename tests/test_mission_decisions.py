@@ -8,6 +8,7 @@ import pytest
 
 from quarry.mission_decisions import RoundDecision, RoundDecisions
 from quarry.mission_file import MissionFile, TimestampText
+from quarry.mission_refusal import MissionRefusalError
 from quarry.mission_round_parts import EvaluatorReflection
 from quarry.path_guard import FOLLOW_SYMLINKS
 
@@ -71,7 +72,7 @@ class TestFromContract:
     def test_a_round_below_one_is_malformed(self, number: int) -> None:
         """Ethos numbers rounds from 1; a zero or negative round is corruption."""
         entry = {**_FIRST, "round": number}
-        with pytest.raises(ValueError, match=f"round {number} is below 1"):
+        with pytest.raises(ValueError, match="round is below 1"):
             RoundDecisions.from_contract(
                 {"round_decisions": {"version": 1, "entries": [entry]}},
                 current_round=1,
@@ -104,7 +105,7 @@ class TestFromContract:
 
     @pytest.mark.parametrize("current", [0, -3])
     def test_a_current_round_below_one_is_malformed(self, current: int) -> None:
-        with pytest.raises(ValueError, match=f"current_round {current} is below 1"):
+        with pytest.raises(ValueError, match="current_round is below 1"):
             RoundDecisions.from_contract(
                 {"round_decisions": {"version": 1, "entries": []}},
                 current_round=current,
@@ -113,7 +114,7 @@ class TestFromContract:
     @pytest.mark.timeout(5)
     def test_a_huge_current_round_is_rejected_without_walking_it(self) -> None:
         """The history check must cost O(entries), never O(current_round)."""
-        with pytest.raises(ValueError, match="current_round 1000000000000 is above"):
+        with pytest.raises(ValueError, match="current_round is above"):
             RoundDecisions.from_contract(
                 {"round_decisions": {"version": 1, "entries": [_FIRST]}},
                 current_round=10**12,
@@ -122,12 +123,12 @@ class TestFromContract:
     def test_the_round_limit_is_accepted_and_one_past_it_is_not(self) -> None:
         """At the limit the bound passes and the history check runs; past it, not."""
         limit = RoundDecisions.MAX_ROUNDS
-        with pytest.raises(ValueError, match=r"crossed round 1$"):
+        with pytest.raises(ValueError, match=r"a crossed round$"):
             RoundDecisions.from_contract(
                 {"round_decisions": {"version": 1, "entries": []}},
                 current_round=limit,
             )
-        with pytest.raises(ValueError, match=f"current_round {limit + 1} is above"):
+        with pytest.raises(ValueError, match="current_round is above"):
             RoundDecisions.from_contract(
                 {"round_decisions": {"version": 1, "entries": []}},
                 current_round=limit + 1,
@@ -135,7 +136,7 @@ class TestFromContract:
 
     def test_a_gap_in_a_long_history_names_the_first_missing_round(self) -> None:
         entries = [{**_FIRST, "round": n} for n in (1, 2, 4)]
-        with pytest.raises(ValueError, match="crossed round 3"):
+        with pytest.raises(ValueError, match="a crossed round"):
             RoundDecisions.from_contract(
                 {"round_decisions": {"version": 1, "entries": entries}},
                 current_round=5,
@@ -144,7 +145,7 @@ class TestFromContract:
 
 def test_duplicate_round_is_rejected_at_construction() -> None:
     decision = RoundDecision(1, "rmh", "pivot")
-    with pytest.raises(ValueError, match="round 1 is decided twice"):
+    with pytest.raises(ValueError, match="a round decided twice"):
         RoundDecisions((decision, decision), recorded=True)
 
 
@@ -317,3 +318,87 @@ class TestDecisionsAsWritten:
         with pytest.raises(ValueError, match="version must be 1") as raised:
             _from_text(tmp_path, text)
         assert written not in str(raised.value)
+
+
+_HUGE = "0x" + "f" * 6000
+
+
+class TestRefusalsCarryNoFileNumbers:
+    """A number read from the file never reaches a refusal message."""
+
+    def _contract(self, rounds: list[int], current_round: int) -> dict[str, object]:
+        entries = [{**_ENTRY, "round": number} for number in rounds]
+        return {"round_decisions": {"version": 1, "entries": entries}}
+
+    @pytest.mark.parametrize("value", [123456789, -987654321])
+    def test_current_round_out_of_range(self, value: int) -> None:
+        with pytest.raises(MissionRefusalError) as raised:
+            RoundDecisions.checked_current_round(value)
+        assert str(abs(value)) not in str(raised.value)
+
+    def test_a_round_decided_twice(self) -> None:
+        contract = self._contract([424242, 424242], 2)
+        with pytest.raises(MissionRefusalError, match="decided twice") as raised:
+            RoundDecisions.from_contract(contract, current_round=2)
+        assert "424242" not in str(raised.value)
+
+    def test_a_round_below_one(self) -> None:
+        contract = self._contract([-424242], 1)
+        with pytest.raises(MissionRefusalError) as raised:
+            RoundDecisions.from_contract(contract, current_round=1)
+        assert "424242" not in str(raised.value)
+
+    def test_a_round_past_current_round(self) -> None:
+        contract = self._contract([1, 424242], 2)
+        with pytest.raises(MissionRefusalError) as raised:
+            RoundDecisions.from_contract(contract, current_round=2)
+        assert "424242" not in str(raised.value)
+
+    def test_a_missing_crossed_round(self) -> None:
+        contract = self._contract([1], 5)
+        with pytest.raises(MissionRefusalError, match="crossed round") as raised:
+            RoundDecisions.from_contract(contract, current_round=5)
+        assert not any(c.isdigit() for c in str(raised.value).replace("contract", ""))
+
+    def test_a_current_round_beyond_str_of_int_is_still_a_refusal(self) -> None:
+        with pytest.raises(MissionRefusalError):
+            RoundDecisions.checked_current_round(int("f" * 6000, 16))
+
+    def test_a_version_beyond_str_of_int_is_still_a_refusal(
+        self, tmp_path: Path
+    ) -> None:
+        text = _BLOCK.format(version=_HUGE, entries=_WRITTEN_ENTRY)
+        with pytest.raises(MissionRefusalError, match="version must be"):
+            _from_text(tmp_path, text)
+
+
+class TestRoundErrorsNameTheirFile:
+    def test_an_inline_decision_round_below_one(self, tmp_path: Path) -> None:
+        entry = _WRITTEN_ENTRY.replace("round: 1", "round: 0")
+        with pytest.raises(
+            MissionRefusalError, match=r"contract\.yaml: round_decisions entry 0: round"
+        ):
+            _from_text(tmp_path, _BLOCK.format(version="1", entries=entry))
+
+    def test_a_reflection_round_below_one(self) -> None:
+        mapping = {"round": 0, "author": "a", "converging": True, "signals": ["s"]}
+        with pytest.raises(MissionRefusalError, match=r"reflections\.yaml: round"):
+            EvaluatorReflection.from_mapping({**mapping, "recommendation": "stop"})
+
+
+class TestMergedBlockIsRefused:
+    """Go reads the block's literal key nodes only (round_decisions.go:101)."""
+
+    def test_a_block_whose_version_is_merged_in(self, tmp_path: Path) -> None:
+        text = "round_decisions:\n  <<: {version: 1}\n  entries:\n" + _WRITTEN_ENTRY
+        with pytest.raises(MissionRefusalError, match="merge"):
+            _from_text(tmp_path, text)
+
+
+class TestTwoSpaceTimestampAuthor:
+    def test_an_author_that_go_reads_as_a_timestamp_is_refused(
+        self, tmp_path: Path
+    ) -> None:
+        entry = _WRITTEN_ENTRY.replace("author: rmh", "author: 2026-01-01  10:00:00")
+        with pytest.raises(MissionRefusalError, match="author is not a string"):
+            _from_text(tmp_path, _BLOCK.format(version="1", entries=entry))

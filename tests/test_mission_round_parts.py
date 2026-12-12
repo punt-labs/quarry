@@ -40,7 +40,7 @@ class TestRoundEntry:
 
     def test_a_round_error_names_the_kind_not_the_value(self) -> None:
         with pytest.raises(ValueError, match=r"got str") as raised:
-            RoundEntry.round_number({"round": "secret prose here"})
+            RoundEntry.round_number({"round": "secret prose here"}, "results.yaml")
         assert "secret" not in str(raised.value)
 
     @pytest.mark.parametrize(
@@ -111,7 +111,7 @@ class TestWorkerResult:
 
     @pytest.mark.parametrize("number", [0, -1])
     def test_a_round_below_one_is_rejected(self, number: int) -> None:
-        with pytest.raises(ValueError, match=f"round {number} is below 1"):
+        with pytest.raises(ValueError, match="round is below 1"):
             WorkerResult.from_mapping({"round": number})
 
     def test_a_non_list_open_questions_is_refused(self) -> None:
@@ -144,7 +144,7 @@ class TestEvaluatorReflection:
 
     @pytest.mark.parametrize("number", [0, -1])
     def test_a_round_below_one_is_rejected(self, number: int) -> None:
-        with pytest.raises(ValueError, match=f"round {number} is below 1"):
+        with pytest.raises(ValueError, match="round is below 1"):
             EvaluatorReflection.from_mapping({"round": number})
 
 

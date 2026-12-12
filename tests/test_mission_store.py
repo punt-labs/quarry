@@ -498,3 +498,48 @@ class TestScanLinesAreValueFree:
         assert scan.errors == (
             f"{path}: contract.yaml: a mission file nests too deeply",
         )
+
+
+class TestRound12Lines:
+    """Exact scan lines for the loader and number refusals."""
+
+    def _dir(self, repo: Path) -> Path:
+        return repo / ".punt-labs" / "ethos" / "missions" / CLOSED_MISSION
+
+    def test_an_unreadable_character_is_one_fixed_line(
+        self, repo: Path, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        (self._dir(repo) / "results.yaml").write_text("note: SEKRET\x01\n")
+        with caplog.at_level(logging.WARNING, logger="quarry.mission_store"):
+            (line,) = _store(repo).scan().errors
+        assert line == (
+            f"{self._dir(repo)}: results.yaml: ReaderError: "
+            "a character that YAML does not allow"
+        )
+        assert "SEKRET" not in caplog.text
+
+    def test_a_uri_escape_is_one_fixed_line(self, repo: Path) -> None:
+        (self._dir(repo) / "results.yaml").write_text("a: !<%53%45%4B%ff> 1\n")
+        (line,) = _store(repo).scan().errors
+        assert line == (
+            f"{self._dir(repo)}: results.yaml: ScannerError: "
+            "a URI escape is not valid UTF-8"
+        )
+
+    def test_a_huge_hex_current_round_is_one_value_free_line(self, repo: Path) -> None:
+        contract = self._dir(repo) / "contract.yaml"
+        contract.write_text(
+            contract.read_text().replace(
+                "current_round: 2", f"current_round: 0x{'f' * 6000}"
+            )
+        )
+        (line,) = _store(repo).scan().errors
+        assert line.startswith(f"{self._dir(repo)}: contract.yaml: current_round")
+        assert "internal error" not in line
+
+    def test_a_round_below_one_in_results_names_its_file(self, repo: Path) -> None:
+        (self._dir(repo) / "results.yaml").write_text(
+            "results:\n  - round: -987654321\n"
+        )
+        (line,) = _store(repo).scan().errors
+        assert line == f"{self._dir(repo)}: results.yaml: round is below 1"
