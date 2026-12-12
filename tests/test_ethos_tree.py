@@ -13,6 +13,7 @@ from unittest.mock import patch
 import pytest
 
 from quarry.ethos_tree import EthosTree
+from tests.inert_git import INERT_KINDS, plant_inert_git, plant_repository
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -57,11 +58,24 @@ class TestRepoAncestors:
         child = unpinned_root / "child"
         deep = child / "src" / "pkg"
         deep.mkdir(parents=True)
-        (child / ".git").mkdir()
+        plant_repository(child)
         assert list(EthosTree(deep).repo_ancestors()) == [
             deep.resolve(),
             (child / "src").resolve(),
             child.resolve(),
+        ]
+
+    @pytest.mark.parametrize("kind", INERT_KINDS)
+    def test_walks_past_an_inert_git_entry(
+        self, unpinned_root: Path, kind: str
+    ) -> None:
+        """A FIFO or empty ``.git`` is no checkout root; the walk continues up."""
+        child = unpinned_root / "child"
+        child.mkdir()
+        plant_inert_git(child, kind)
+        assert list(EthosTree(child).repo_ancestors()) == [
+            child.resolve(),
+            unpinned_root.resolve(),
         ]
 
     def test_home_is_skipped_but_still_bounds_the_walk(
@@ -116,7 +130,7 @@ class TestPinFiles:
         workspace meta-repo's pin cannot name the identity of a child repo.
         """
         child = unpinned_root / "child"
-        (child / ".git").mkdir(parents=True)
+        plant_repository(child)
         candidates = list(EthosTree(child / "src").pin_files())
         assert candidates
         assert all(pin.is_relative_to(child.resolve()) for pin in candidates)
@@ -185,7 +199,7 @@ class TestNearest:
         """
         _vendor_identity(unpinned_root, "outer")
         child = unpinned_root / "child"
-        (child / ".git").mkdir(parents=True)
+        plant_repository(child)
         assert EthosTree(child / "src").vendored_identities() is None
         assert EthosTree(child).identity_exists("outer") is False
 

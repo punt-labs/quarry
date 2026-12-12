@@ -6,6 +6,7 @@ import re
 from pathlib import Path
 from typing import TYPE_CHECKING, Final, Self, final
 
+from quarry.git_marker import GitMarker
 from quarry.home_paths import QuarryHome
 from quarry.path_guard import FOLLOW_SYMLINKS, PathGuard, SealedTree
 
@@ -69,8 +70,9 @@ class EthosTree:
         This is the one bounded walk every per-repo lookup shares — the repo
         pin and the vendored sidecar — so the two cannot disagree about which
         directories belong to "this repo". It is bounded the way ethos bounds
-        its own reads: it stops at the first ancestor holding ``.git`` (a
-        directory, or a worktree's file) after yielding that root itself, so
+        its own reads: it stops at the first ancestor holding a repository
+        marker (:meth:`GitMarker.is_repository`: a ``.git`` directory with
+        contents, or a worktree's file) after yielding that root itself, so
         nothing above the checkout — a workspace meta-repo, a parent
         directory — is ever consulted. The ancestor that *is* the operator's
         home is never yielded, even on a walk that passes through it (a
@@ -83,11 +85,9 @@ class EthosTree:
         silently stop applying.
         """
         home = QuarryHome.home().resolve()
-        for ancestor in self.ancestors():
+        for ancestor in GitMarker.checkout_roots(self._start):
             if ancestor != home:
                 yield ancestor
-            if (ancestor / ".git").exists():
-                return
 
     def pin_files(self) -> Iterator[Path]:
         """Yield every candidate repo-pin path, nearest ancestor first.

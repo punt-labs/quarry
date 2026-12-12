@@ -21,6 +21,7 @@ from quarry.capture_outcome import CaptureOutcome
 from quarry.capture_refusals import CaptureIgnoreCheckError, CaptureUnignoredError
 from quarry.capture_temp import CaptureTemp
 from quarry.checkout_ignore import CheckoutIgnore
+from quarry.git_marker import GitMarker
 from quarry.gitignore import CAPTURES_GITIGNORE_ENTRY, QuarryGitignore
 
 _NAME = "session-abcd1234.md"
@@ -408,6 +409,38 @@ def test_an_empty_git_directory_in_a_checkout_is_outside_git_for_enablement(
     assert CAPTURES_GITIGNORE_ENTRY in rules
 
 
+def test_an_empty_git_directory_does_not_hide_a_tracked_capture_in_a_healthy_checkout(
+    tmp_path: Path,
+) -> None:
+    """The checkout above is real and tracks the capture: the write is refused."""
+    outer = tmp_path / "outer"
+    outer.mkdir()
+    project = outer / "project"
+    (project / ".git").mkdir(parents=True)
+    _repository(outer)
+    _track(outer, f"project/{CaptureDirectory.RELATIVE_PATH}/{_NAME}")
+
+    assert _write(project) is not CaptureOutcome.WRITTEN
+    assert (_captures(project) / _NAME).read_text() == "owner's file\n"
+
+
+def test_a_failed_git_probe_with_a_tracking_index_is_refused_not_outside_git(
+    tmp_path: Path,
+) -> None:
+    """A ``.git`` without ``HEAD`` still holds the index that tracks the capture."""
+    _repository(tmp_path)
+    _track(tmp_path, f"{CaptureDirectory.RELATIVE_PATH}/{_NAME}")
+    (tmp_path / ".git" / "HEAD").unlink()
+
+    result = CaptureFile(_request(tmp_path)).write()
+
+    assert (result.outcome, result.cause) == (
+        CaptureOutcome.FAILED,
+        CaptureIgnoreCheckError.CAUSE,
+    )
+    assert (_captures(tmp_path) / _NAME).read_text() == "owner's file\n"
+
+
 def test_a_git_directory_holding_only_an_index_is_refused(tmp_path: Path) -> None:
     """Whatever a ``.git`` directory still holds, it is not "outside git"."""
     (tmp_path / ".git").mkdir()
@@ -469,7 +502,7 @@ def test_a_tracked_ignore_marker_is_refused(tmp_path: Path) -> None:
 
 
 def test_capture_stays_ignored_after_git_init(tmp_path: Path) -> None:
-    with patch.object(CheckoutIgnore, "_find_marker", return_value=None):
+    with patch.object(GitMarker, "nearest", return_value=None):
         assert _write(tmp_path) is CaptureOutcome.WRITTEN
         assert _write(tmp_path) is CaptureOutcome.WRITTEN
 
@@ -498,7 +531,7 @@ def test_incomplete_ignore_marker_is_removed_and_capture_can_retry(
         opened.append(fd)
         return real_write(fd, data[:1])
 
-    with patch.object(CheckoutIgnore, "_find_marker", return_value=None):
+    with patch.object(GitMarker, "nearest", return_value=None):
         with patch("os.write", short_write):
             assert _write(tmp_path) is CaptureOutcome.FAILED
 

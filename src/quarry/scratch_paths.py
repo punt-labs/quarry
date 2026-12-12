@@ -41,6 +41,8 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Final, Self, final
 
+from quarry.git_marker import GitMarker
+
 # Directory component names that are never document subtrees: version control,
 # virtualenvs, dependency trees, build/coverage output, tool caches, and OS junk.
 # Checked only against segments *below* a registered root, never its ancestors.
@@ -141,7 +143,7 @@ class ScratchGuard:
         """Return whether *root* lies in ANY ancestor git repo's ``.tmp`` scratch.
 
         Every ancestor is checked, not just the innermost ``.git`` (a worktree's
-        ``.git`` is a file, so ``exists`` — not ``is_dir`` — is correct).  A
+        ``.git`` is a file, so a regular file counts as well as a directory).  A
         first-``.git``-wins check has a real bypass: a nested repo under
         ``<outer>/.tmp/...`` shadows the outer repo, so a root still inside
         ``<outer>/.tmp`` would be found relative to the inner repo (whose own
@@ -149,6 +151,7 @@ class ScratchGuard:
         refuses a root under any enclosing repo's scratch tree.
         """
         return any(
-            (base / ".git").exists() and root.is_relative_to(base / _REPO_SCRATCH_NAME)
+            GitMarker(base).is_repository()
+            and root.is_relative_to(base / _REPO_SCRATCH_NAME)
             for base in (root, *root.parents)
         )

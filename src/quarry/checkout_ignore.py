@@ -6,11 +6,11 @@ import errno
 import os
 import secrets
 import shutil
-import stat
 import subprocess
 from typing import TYPE_CHECKING, final
 
 from quarry.capture_refusals import CaptureIgnoreCheckError
+from quarry.git_marker import GitMarker
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -33,10 +33,10 @@ class CheckoutIgnore:
     def project_root(cls, directory: Path) -> Path:
         """Find the nearest Quarry project within the owning checkout."""
         directory = directory.resolve()
-        marker = cls._find_marker(directory, include_parents=True)
+        marker = GitMarker.nearest(directory, include_parents=True)
         if marker is None:
             return directory
-        root = marker.parent
+        root = marker.directory
         while directory != root:
             quarry = directory / ".punt-labs" / "quarry"
             if (quarry / "config.md").is_file() or (quarry / "enabled").is_file():
@@ -86,7 +86,7 @@ class CheckoutIgnore:
         private: tuple[str, ...],
     ) -> bool | None:
         """Ask git; None means the project is outside git."""
-        marker = cls._find_marker(root, include_parents=include_parents)
+        marker = GitMarker.nearest(root, include_parents=include_parents)
         if marker is None:
             return None
         git = shutil.which("git")
@@ -115,7 +115,7 @@ class CheckoutIgnore:
         return cls._from_root_rules(result.stdout, paths)
 
     @classmethod
-    def _require_git_answers_for(cls, git: str, root: Path, marker: Path) -> None:
+    def _require_git_answers_for(cls, git: str, root: Path, marker: GitMarker) -> None:
         """Raise unless git opens the checkout *marker* names.
 
         *marker* is a repository: a pointer file or a directory holding anything
@@ -129,7 +129,7 @@ class CheckoutIgnore:
         toplevel = cls._git(git, root, args)
         if toplevel.returncode != 0:
             raise CaptureIgnoreCheckError.from_git(args, toplevel)
-        if not marker.parent.samefile(os.fsdecode(toplevel.stdout.rstrip(b"\n"))):
+        if not marker.directory.samefile(os.fsdecode(toplevel.stdout.rstrip(b"\n"))):
             # git skipped the project's own .git and answered for a checkout
             # above it, whose ignore rules say nothing about this one
             msg = "git answered for a different checkout than the project's .git"
@@ -224,32 +224,3 @@ class CheckoutIgnore:
                 raise PermissionError(msg)
         finally:
             os.close(fd)
-
-    @staticmethod
-    def _is_repository(marker: Path) -> bool:
-        """Recognize a worktree pointer file or a ``.git`` directory with contents.
-
-        A FIFO, socket or device holds nothing that could track a file, and git
-        itself does not take one as a repository. A regular file counts even
-        when git cannot parse it: git then refuses to operate there ("invalid
-        gitfile format") instead of looking upward, so the write cannot be
-        confirmed ignored.
-        """
-        try:
-            mode = marker.stat().st_mode
-            if stat.S_ISDIR(mode):
-                return any(marker.iterdir())
-            return stat.S_ISREG(mode)
-        except OSError:
-            return True  # a directory that cannot be listed may hold an index
-
-    @classmethod
-    def _find_marker(cls, root: Path, *, include_parents: bool) -> Path | None:
-        """Find the nearest ``.git`` that is a repository, skipping empty ones.
-
-        An empty ``.git`` directory holds nothing that could track a file, so it
-        is not a stopping point: a checkout above it still owns the path.
-        """
-        candidates = (root, *root.parents) if include_parents else (root,)
-        markers = (path / ".git" for path in candidates)
-        return next((m for m in markers if m.exists() and cls._is_repository(m)), None)
