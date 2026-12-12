@@ -161,6 +161,18 @@ class _RefusalError(MissionRefusalError, yaml.YAMLError):
 
 
 @final
+class IntText(str):
+    """An int node Python cannot read, kept as the text that was written.
+
+    A field that takes any scalar reads this as that text. It stays distinct
+    from a string node so a check that wants a string node refuses it, as ethos
+    refuses an int there.
+    """
+
+    __slots__ = ()
+
+
+@final
 class _ScalarRules:
     """The implicit scalar resolvers, as yaml.v3 reads them."""
 
@@ -191,8 +203,11 @@ class _ScalarRules:
         except ValueError:
             if not body.isdecimal():
                 raise
-            # Python will not read thousands of decimal digits as an int. Ethos
-            # reads a string field from the text, so the text is what is kept.
+            if is_octal:
+                # `!!int 08`: still an int node to yaml.v3, so not a string node.
+                return IntText(sign + body)
+            # Python will not read thousands of decimal digits as an int. yaml.v3
+            # resolves such a plain scalar to a string, so the text is a string.
             return sign + body
 
     @classmethod

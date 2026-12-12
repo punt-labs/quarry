@@ -4,12 +4,13 @@ from __future__ import annotations
 
 import logging
 import time
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 import pytest
 import yaml
 
 from quarry.mission_file import (
+    IntText,
     MissionFile,
     SourceMapping,
     SourceSequence,
@@ -452,6 +453,20 @@ class TestHugeDecimalIsText:
         (entry,) = _file(tmp_path, text).entries("results")
         assert RoundEntry.required(entry, "author", "results.yaml") == digits
 
+    def test_it_is_still_an_int_node_to_a_string_only_check(
+        self, tmp_path: Path
+    ) -> None:
+        (entry,) = _file(tmp_path, f"results:\n- author: {'7' * 5000}\n").entries(
+            "results"
+        )
+        assert entry["author"] == "7" * 5000
+
+    def test_an_explicit_int_node_ethos_would_refuse_as_a_string_is_not_a_str_node(
+        self, tmp_path: Path
+    ) -> None:
+        (entry,) = _file(tmp_path, "results:\n- author: !!int 08\n").entries("results")
+        assert isinstance(entry["author"], IntText)
+
     def test_a_5000_digit_round_is_still_not_an_integer(self, tmp_path: Path) -> None:
         text = f"results:\n- round: {'7' * 5000}\n  author: a\n"
         (entry,) = _file(tmp_path, text).entries("results")
@@ -512,3 +527,26 @@ class TestAnAnchorMayNotContainItself:
     def test_contract_files_still_refuse_every_alias(self, tmp_path: Path) -> None:
         with pytest.raises(ValueError, match="alias is not supported"):
             _strict(tmp_path, "x: &a {k: *a}\n").mapping()
+
+
+class TestAliasWorkIsBounded:
+    """The budget trips as the work grows, and no node is read twice."""
+
+    def test_many_merges_of_one_long_sequence_are_refused_quickly(
+        self, tmp_path: Path
+    ) -> None:
+        items = ",".join(["{a: 1}"] * 20000)
+        merges = "\n".join(["- {<<: *s}"] * 1500)
+        text = f"s: &s [{items}]\nresults:\n{merges}\n"
+        started = time.perf_counter()
+        with pytest.raises(ValueError, match="excessive aliasing"):
+            _file(tmp_path, text).mapping()
+        assert time.perf_counter() - started < 1.0
+
+    def test_many_shared_anchors_under_the_ratio_still_load(
+        self, tmp_path: Path
+    ) -> None:
+        anchors = "\n".join(f"a{i}: &a{i} {{x: 1}}" for i in range(200))
+        refs = ", ".join(f"*a{i}" for i in range(200))
+        data = _file(tmp_path, f"{anchors}\nu: [{refs}]\n").mapping()
+        assert len(cast("list[object]", data["u"])) == 200

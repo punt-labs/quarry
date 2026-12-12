@@ -22,6 +22,9 @@ _RATIO_LOW = 400_000
 _RATIO_HIGH = 4_000_000
 
 
+type _OperandKeys = tuple[tuple[str | None, ...] | None, ...]
+
+
 class Entry(NamedTuple):
     """One key and value of a mapping node, as the node wrote them.
 
@@ -44,11 +47,22 @@ class NodeGraph:
     once; that is before any flattening and linear in the size of the text.
     """
 
-    __slots__ = ("_aliased", "_decodes", "_entries", "_operands", "_path", "_strict")
+    __slots__ = (
+        "_aliased",
+        "_count",
+        "_decodes",
+        "_entries",
+        "_keys_of",
+        "_operands",
+        "_path",
+        "_strict",
+    )
 
     _strict: bool
     _entries: dict[int, tuple[Entry, ...]]
-    _operands: dict[int, tuple[tuple[str | None, ...] | None, ...]]
+    _operands: dict[int, tuple[_OperandKeys, ...]]
+    _keys_of: dict[int, _OperandKeys]
+    _count: int
     _decodes: dict[int, int]
     _path: set[int]
     _aliased: int
@@ -63,11 +77,12 @@ class NodeGraph:
         self._strict = strict
         self._entries = {}
         self._operands = {}
+        self._keys_of = {}
+        self._count = 0
         self._decodes = {}
         self._path = set()
         self._aliased = 0
-        total = self._walk(root)
-        self._refuse_aliasing(total)
+        self._walk(root)
         return self
 
     def entries(self, node: yaml.MappingNode) -> tuple[Entry, ...]:
@@ -81,11 +96,12 @@ class NodeGraph:
 
         ``None`` stands for an operand that is not a mapping.
         """
-        return self._operands[id(node)]
+        return tuple(op for group in self._operands[id(node)] for op in group)
 
     def _walk(self, node: yaml.Node) -> int:
         """Return the decodes *node* costs; each node is walked once."""
         decodes = 1
+        self._count += 1
         # Marked before its children: an anchor that contains its own alias ends.
         self._decodes[id(node)] = decodes
         self._path.add(id(node))
@@ -101,7 +117,9 @@ class NodeGraph:
             else:
                 # An alias: its anchor's whole subtree is decoded again.
                 decodes += 1 + seen
+                self._count += 1 + seen
                 self._aliased += 1 + seen
+                self._refuse_aliasing(self._count)
         self._decodes[id(node)] = decodes
         self._path.discard(id(node))
         return decodes
@@ -120,14 +138,18 @@ class NodeGraph:
         self._refuse_keys(entries)
         self._entries[id(node)] = entries
         merged = (v for k, v in node.value if k.tag == _MERGE_TAG)
-        operands = [self._operand(n) for v in merged for n in self._each(v)]
-        self._operands[id(node)] = tuple(operands)
+        self._operands[id(node)] = tuple(self._operand_keys(v) for v in merged)
 
-    @staticmethod
-    def _each(value: yaml.Node) -> list[yaml.Node]:
-        return list(value.value) if isinstance(value, yaml.SequenceNode) else [value]
+    def _operand_keys(self, value: yaml.Node) -> _OperandKeys:
+        """Return the keys of each operand a ``<<`` value names, read once per node."""
+        cached = self._keys_of.get(id(value))
+        if cached is None:
+            named = value.value if isinstance(value, yaml.SequenceNode) else [value]
+            cached = tuple(self._keys(n) for n in named)
+            self._keys_of[id(value)] = cached
+        return cached
 
-    def _operand(self, node: yaml.Node) -> tuple[str | None, ...] | None:
+    def _keys(self, node: yaml.Node) -> tuple[str | None, ...] | None:
         if not isinstance(node, yaml.MappingNode):
             return None
         return tuple(self._entry(key, value).key for key, value in node.value)

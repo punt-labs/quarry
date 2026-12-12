@@ -436,3 +436,18 @@ class TestMergeIntoTheBlock:
         text = "round_decisions:\n  version: 1\n  !!merge <<: {x: 1}\n  entries: []\n"
         with pytest.raises(MissionRefusalError, match="from a merge"):
             _from_text(tmp_path, text)
+
+
+class TestIntegerAuthorsAreNotStrings:
+    """Ethos wants a string node for a decision's author."""
+
+    def test_an_int_node_author_is_refused(self, tmp_path: Path) -> None:
+        entry = _WRITTEN_ENTRY.replace("author: rmh", "author: !!int 08")
+        with pytest.raises(MissionRefusalError, match="author is not a string"):
+            _from_text(tmp_path, _BLOCK.format(version="1", entries=entry))
+
+    def test_a_5000_digit_author_is_a_string_as_yaml_v3_resolves_it(
+        self, tmp_path: Path
+    ) -> None:
+        entry = _WRITTEN_ENTRY.replace("author: rmh", f"author: {'7' * 5000}")
+        _from_text(tmp_path, _BLOCK.format(version="1", entries=entry))

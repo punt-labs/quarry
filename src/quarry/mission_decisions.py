@@ -14,7 +14,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Final, Self, cast, final
 
-from quarry.mission_file import SourceMapping, TimestampText
+from quarry.mission_file import IntText, SourceMapping, TimestampText
 from quarry.mission_refusal import MissionRefusalError
 from quarry.mission_round_parts import RoundEntry
 from quarry.mission_rules import EthosRules
@@ -334,7 +334,7 @@ class RoundDecisions:
         value = entry[field]
         # Ethos accepts only a string node: not null, not a number, and not an
         # unquoted timestamp, which yaml.v3 tags as a timestamp.
-        if not isinstance(value, str) or isinstance(value, TimestampText):
+        if not isinstance(value, str) or isinstance(value, TimestampText | IntText):
             msg = (
                 f"contract.yaml: {_KEY} entry {index} {field} is not a string "
                 f"(got {RoundEntry.describe(value)})"
