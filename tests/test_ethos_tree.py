@@ -94,6 +94,35 @@ class TestRepoAncestors:
         plant_inert_git(child, kind)
         assert pin not in list(EthosTree(deep).pin_files())
 
+    def test_stops_at_a_git_directory_with_no_head(self, unpinned_root: Path) -> None:
+        """Git says "not a git repository"; ethos refuses; so must quarry."""
+        pin = unpinned_root / ".punt-labs" / "ethos.yaml"
+        pin.parent.mkdir(parents=True, exist_ok=True)
+        pin.write_text("agent: claude\n")
+        child = unpinned_root / "child"
+        (child / ".git").mkdir(parents=True)
+        (child / ".git" / "junk").write_text("x")
+        assert list(EthosTree(child).repo_ancestors()) == []
+
+    @pytest.mark.parametrize(
+        "content", ["", "garbage\n", "gitdir: /does/not/exist\n", "gitdir:\n"]
+    )
+    def test_stops_at_a_git_file_with_no_valid_gitdir(
+        self, unpinned_root: Path, content: str
+    ) -> None:
+        child = unpinned_root / "child"
+        child.mkdir()
+        (child / ".git").write_text(content)
+        assert list(EthosTree(child).repo_ancestors()) == []
+
+    def test_a_git_file_naming_a_directory_is_a_root(self, unpinned_root: Path) -> None:
+        gitdir = unpinned_root / "elsewhere"
+        gitdir.mkdir()
+        worktree = unpinned_root / "wt"
+        worktree.mkdir()
+        (worktree / ".git").write_text(f"gitdir: {gitdir}\n")
+        assert list(EthosTree(worktree).repo_ancestors()) == [worktree.resolve()]
+
     @pytest.mark.parametrize("target", [".git", "missing"])
     def test_stops_at_a_dead_git_symlink_without_reading_above(
         self, unpinned_root: Path, target: str
@@ -103,65 +132,48 @@ class TestRepoAncestors:
         deep = child / "src"
         deep.mkdir(parents=True)
         (child / ".git").symlink_to(target)
-        assert list(EthosTree(deep).repo_ancestors()) == [
-            deep.resolve(),
-            child.resolve(),
-        ]
+        assert list(EthosTree(deep).repo_ancestors()) == [deep.resolve()]
 
-    def test_home_ends_the_walk_without_being_yielded(
+    def test_a_home_that_is_a_checkout_is_the_repo_root(
         self, unpinned_root: Path
     ) -> None:
-        """A scratch directory under home never reaches the home or what is above."""
+        """A dotfiles checkout: ethos reads ``<home>/.punt-labs/ethos.yaml``."""
+        home = unpinned_root / "home"
+        notes = home / "notes"
+        notes.mkdir(parents=True)
+        plant_repository(home)
+        with patch("quarry.ethos_tree.Path.home", return_value=home):
+            chain = list(EthosTree(notes).repo_ancestors())
+        assert chain == [notes.resolve(), home.resolve()]
+
+    def test_a_home_inside_a_checkout_does_not_end_the_walk(
+        self, unpinned_root: Path
+    ) -> None:
+        """Ethos resolves the pin at the checkout root above a redirected home."""
         home = unpinned_root / "home"
         scratch = home / "scratch"
         scratch.mkdir(parents=True)
         with patch("quarry.ethos_tree.Path.home", return_value=home):
             chain = list(EthosTree(scratch).repo_ancestors())
-        assert home not in chain
-        assert chain == [scratch.resolve()]
+        assert chain == [scratch.resolve(), home.resolve(), unpinned_root.resolve()]
 
-    def test_nothing_above_home_is_read(self, unpinned_root: Path) -> None:
-        """A pin or vendored tree above the home is never a project's."""
-        above = unpinned_root / "above"
-        (above / ".punt-labs").mkdir(parents=True)
-        (above / ".punt-labs" / "ethos.yaml").write_text("agent: claude\n")
-        identities = _vendor_identity(above, "intruder")
-        home = above / "home"
-        project = home / "project"
-        project.mkdir(parents=True)
-        with patch("quarry.ethos_tree.Path.home", return_value=home):
-            tree = EthosTree(project)
-            pins = list(tree.pin_files())
-            vendored = tree.vendored_identities()
-        assert above / ".punt-labs" / "ethos.yaml" not in pins
-        assert vendored != identities.resolve()
+    def test_a_ceiling_directory_ends_the_walk_before_it(
+        self, unpinned_root: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Git never examines a ceiling directory or anything above it."""
+        ceiling = unpinned_root / "ceiling"
+        scratch = ceiling / "scratch"
+        scratch.mkdir(parents=True)
+        monkeypatch.setenv("GIT_CEILING_DIRECTORIES", str(ceiling))
+        assert list(EthosTree(scratch).repo_ancestors()) == [scratch.resolve()]
 
     def test_a_session_under_the_test_home_never_reaches_the_real_home(
         self, tmp_path: Path
     ) -> None:
-        """No walk from a test project may read the operator's ``~/.punt-labs``."""
+        """The suite's own ceiling keeps every walk below the redirected home."""
         walked = list(EthosTree(tmp_path).repo_ancestors())
         assert all(ancestor.is_relative_to(ENV.home.resolve()) for ancestor in walked)
-
-    def test_a_symlinked_home_is_still_skipped(self, unpinned_root: Path) -> None:
-        """``$HOME`` may be a symlink; the ancestors are resolved, so resolve it too.
-
-        Comparing an unresolved home against resolved ancestors never matches,
-        and the global ``~/.punt-labs`` would then be read as a repo's pin.
-        """
-        real_home = unpinned_root / "real-home"
-        scratch = real_home / "scratch"
-        scratch.mkdir(parents=True)
-        linked_home = unpinned_root / "home-link"
-        linked_home.symlink_to(real_home)
-        with patch("quarry.ethos_tree.Path.home", return_value=linked_home):
-            chain = list(EthosTree(scratch).repo_ancestors())
-            pins = list(EthosTree(scratch).pin_files())
-        assert real_home.resolve() not in chain
-        assert chain == [scratch.resolve()]
-        assert not any(
-            pin.is_relative_to(real_home.resolve() / ".punt-labs") for pin in pins
-        )
+        assert ENV.home.resolve() not in walked
 
 
 class TestPinFiles:
@@ -188,16 +200,6 @@ class TestPinFiles:
         assert candidates
         assert all(pin.is_relative_to(child.resolve()) for pin in candidates)
 
-    def test_home_is_never_a_candidate(self, unpinned_root: Path) -> None:
-        """``~/.punt-labs`` is the global tree; its files are not a repo pin."""
-        home = unpinned_root / "home"
-        scratch = home / "scratch"
-        scratch.mkdir(parents=True)
-        with patch("quarry.ethos_tree.Path.home", return_value=home):
-            candidates = list(EthosTree(scratch).pin_files())
-        assert candidates
-        assert not any(pin.is_relative_to(home / ".punt-labs") for pin in candidates)
-
 
 class TestNearest:
     def test_finds_the_vendored_tree_from_a_subdirectory(self, tmp_path: Path) -> None:
@@ -215,20 +217,6 @@ class TestNearest:
     def test_none_when_absent(self, unpinned_root: Path) -> None:
         assert EthosTree(unpinned_root).vendored_identities() is None
         assert EthosTree(unpinned_root).missions_dir() is None
-
-    def test_home_tree_is_global_not_vendored(self, unpinned_root: Path) -> None:
-        """``~/.punt-labs/ethos/identities`` is never reported as a vendored tree.
-
-        A scratch directory directly under the home (no repo of its own) walks
-        through the home ancestor; the tree there is the global one.
-        """
-        home = unpinned_root / "home"
-        global_tree = _vendor_identity(home, "jfreeman")
-        scratch = home / "scratch"
-        scratch.mkdir()
-        with patch("quarry.ethos_tree.Path.home", return_value=home):
-            assert EthosTree(scratch).vendored_identities() is None
-            assert EthosTree(scratch).identities_dirs() == (global_tree,)
 
     def test_a_file_at_the_path_is_not_a_tree(self, unpinned_root: Path) -> None:
         ethos = unpinned_root / ".punt-labs" / "ethos"
@@ -264,7 +252,9 @@ class TestNearest:
         _vendor_identity(unpinned_root, "outer")
         worktree = unpinned_root / "wt"
         worktree.mkdir()
-        (worktree / ".git").write_text("gitdir: /elsewhere\n")
+        gitdir = unpinned_root / "elsewhere"
+        gitdir.mkdir()
+        (worktree / ".git").write_text(f"gitdir: {gitdir}\n")
         assert EthosTree(worktree).vendored_identities() is None
 
 

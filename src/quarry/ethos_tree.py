@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import re
 from pathlib import Path
 from typing import TYPE_CHECKING, Final, Self, final
@@ -71,44 +72,47 @@ class EthosTree:
         pin and the vendored sidecar — so the two cannot disagree about which
         directories belong to "this repo". It is bounded three ways.
 
-        It stops at the first ancestor holding a repository marker
-        (:meth:`GitMarker.is_repository`: a ``.git`` directory with contents,
-        or a worktree's file) after yielding that root itself, so nothing
-        above the checkout — a workspace meta-repo, a parent directory — is
-        ever consulted.
+        It stops at the first ancestor holding a ``.git`` entry. When git
+        would take that entry as a repository
+        (:meth:`GitMarker.is_accepted_by_git`: a directory with a ``HEAD``, or
+        a worktree file whose ``gitdir:`` names a directory) the root itself is
+        yielded last, so nothing above the checkout is ever consulted. The
+        operator's home is no exception: a dotfiles checkout is a root like any
+        other, and a home inside a checkout does not end the walk.
 
-        It stops, yielding nothing for that directory, at any other ``.git``
-        entry (an empty directory, a FIFO): ethos refuses to answer for a
-        ``.git`` git passed over, rather than answering for the enclosing
-        repository, so a session there has no repo pin and is left
-        unattributed. Capture's ignore check may skip such an entry; this walk
-        does not, because ethos does not.
+        Any other ``.git`` entry (an empty directory, a FIFO, a directory with
+        no ``HEAD``, a file with no valid ``gitdir:``, a link that leads
+        nowhere) ends the walk with nothing yielded for that directory: ethos
+        refuses to answer for a ``.git`` git rejects, rather than answering for
+        the enclosing repository, so a session there is left unattributed.
+        Capture's ignore check may treat such an entry differently; this walk
+        follows ethos.
 
-        It ends at the operator's home, which is never yielded and never
-        passed: ``~/.punt-labs`` is the global tree, and reading its pin or its
-        ``ethos/`` as the repo's would attribute a session to the operator's
-        global identity and turn a global refresh into a phantom working-tree
-        diff, while anything above the home belongs to nobody who runs here.
-        The ancestors are resolved paths, so the home is resolved before the
-        comparison: a symlinked ``$HOME`` would otherwise never match and the
-        bound would silently stop applying.
+        Like git, it never examines a directory named in
+        ``GIT_CEILING_DIRECTORIES``, nor anything above one.
         """
-        for ancestor in self._below_home(self._start):
+        for ancestor in self._below_ceilings(self._start):
             marker = GitMarker(ancestor)
             if marker.is_present():
-                if marker.is_repository():
+                if marker.is_accepted_by_git():
                     yield ancestor
                 return
             yield ancestor
 
-    @staticmethod
-    def _below_home(start: Path) -> Iterator[Path]:
-        """Yield *start* and its parents up to, not including, the operator's home."""
-        home = QuarryHome.home().resolve()
+    @classmethod
+    def _below_ceilings(cls, start: Path) -> Iterator[Path]:
+        """Yield *start* and its parents up to, not including, a ceiling directory."""
+        ceilings = cls._ceilings()
         for ancestor in (start, *start.parents):
-            if ancestor == home:
+            if ancestor in ceilings:
                 return
             yield ancestor
+
+    @staticmethod
+    def _ceilings() -> frozenset[Path]:
+        """Return the resolved paths named in ``GIT_CEILING_DIRECTORIES``."""
+        raw = os.environ.get("GIT_CEILING_DIRECTORIES", "")
+        return frozenset(Path(p).resolve() for p in raw.split(os.pathsep) if p)
 
     def pin_files(self) -> Iterator[Path]:
         """Yield every candidate repo-pin path, nearest ancestor first.

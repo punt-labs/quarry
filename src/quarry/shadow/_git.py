@@ -14,6 +14,8 @@ import subprocess
 from pathlib import Path
 from typing import Self, final
 
+from quarry.git_environment import GitEnvironment
+
 logger = logging.getLogger(__name__)
 
 _GIT_TIMEOUT = 30
@@ -51,6 +53,7 @@ class GitRunner:
             proc = subprocess.run(  # noqa: S603
                 argv,
                 cwd=self._cwd,
+                env=GitEnvironment.scrubbed(),
                 capture_output=True,
                 text=True,
                 check=False,

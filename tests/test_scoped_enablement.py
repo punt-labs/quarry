@@ -104,6 +104,20 @@ def test_opt_out_blocks_subdirectory_but_not_nested_checkout(tmp_path: Path) -> 
     assert Activation.governing(child).enabled
 
 
+@pytest.mark.parametrize("target", [".git", "missing"])
+def test_a_dangling_git_link_below_an_opt_out_stays_blocked(
+    tmp_path: Path, target: str
+) -> None:
+    """An unusable ``.git`` must never turn the data tools on under an opt-out."""
+    _git(tmp_path, "init", "-q")
+    disable_project(tmp_path, FakeRegistryClient(), scope=Scope.PROJECT, opt_out=True)
+    project = tmp_path / "proj"
+    project.mkdir()
+    (project / ".git").symlink_to(target)
+    state = Activation.governing(project)
+    assert (state.enabled, state.dormant_checkout) == (False, True)
+
+
 @pytest.mark.parametrize("kind", INERT_KINDS)
 def test_governing_walks_past_an_inert_git_entry(tmp_path: Path, kind: str) -> None:
     """A FIFO or empty ``.git`` is no checkout: the enabled checkout above governs."""

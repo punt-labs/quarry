@@ -10,6 +10,7 @@ import subprocess
 from typing import TYPE_CHECKING, final
 
 from quarry.capture_refusals import CaptureIgnoreCheckError
+from quarry.git_environment import GitEnvironment
 from quarry.git_marker import GitMarker
 
 if TYPE_CHECKING:
@@ -156,15 +157,12 @@ class CheckoutIgnore:
     ) -> subprocess.CompletedProcess[bytes]:
         """Run one git command in *root*; the caller reads its exit status.
 
-        Every ``GIT_*`` variable is dropped: the writer's ``GIT_DIR``,
-        ``GIT_WORK_TREE`` or config overrides would make git answer for some
-        other repository, or with rules the checkout's owner does not have.
+        The environment is scrubbed of every ``GIT_*`` variable.
         """
-        environ = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
         return subprocess.run(  # noqa: S603
             [git, *args],
             cwd=root,
-            env=environ,
+            env=GitEnvironment.scrubbed(),
             capture_output=True,
             check=False,
             input=stdin,

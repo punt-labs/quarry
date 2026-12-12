@@ -50,6 +50,38 @@ def test_a_temp_base_that_reaches_vendored_identities_is_refused(
         conftest.pytest_configure(pytestconfig)
 
 
+def test_an_explicit_basetemp_inside_a_repository_is_refused(
+    tmp_path: Path, pytestconfig: pytest.Config, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    plant_repository(tmp_path)
+    monkeypatch.setattr(pytestconfig.option, "basetemp", str(tmp_path / "work"))
+    with pytest.raises(pytest.UsageError, match="inside a repository"):
+        conftest.pytest_configure(pytestconfig)
+
+
+def test_an_explicit_basetemp_that_reaches_an_ethos_pin_is_refused(
+    tmp_path: Path, pytestconfig: pytest.Config, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (tmp_path / ".punt-labs").mkdir()
+    (tmp_path / ".punt-labs" / "ethos.yaml").write_text("agent: claude\n")
+    monkeypatch.setattr(pytestconfig.option, "basetemp", str(tmp_path / "work"))
+    with pytest.raises(pytest.UsageError, match="ethos tree"):
+        conftest.pytest_configure(pytestconfig)
+
+
+def test_an_explicit_basetemp_is_not_the_default_base(
+    tmp_path: Path, pytestconfig: pytest.Config, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The default base is not what pytest uses, so it must not be the one tested."""
+    default = tmp_path / "default"
+    monkeypatch.setattr(conftest, "_pytest_tmp_base", lambda: default)
+    plant_repository(default)
+    monkeypatch.setattr(pytestconfig.option, "basetemp", str(tmp_path / "work"))
+    monkeypatch.setattr(tempfile, "tempdir", tempfile.tempdir)
+    conftest.pytest_configure(pytestconfig)
+    assert tempfile.tempdir != str(default)
+
+
 def test_an_isolated_temp_base_becomes_the_temp_directory(
     temp_base: Path, pytestconfig: pytest.Config
 ) -> None:

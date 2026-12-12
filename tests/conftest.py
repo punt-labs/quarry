@@ -58,18 +58,22 @@ def pytest_configure(config: pytest.Config) -> None:
     """Point pytest's temp base at a guard-permitted directory (DES-045).
 
     Overriding ``tempfile.tempdir`` (not ``--basetemp``) preserves pytest's
-    ``pytest-of-<user>/pytest-<n>`` rotation and its concurrency safety.
+    ``pytest-of-<user>/pytest-<n>`` rotation and its concurrency safety. The
+    base pytest will actually use (``--basetemp`` when given) must sit in no
+    repository and reach no ethos tree.
     """
-    del config
-    base = _pytest_tmp_base()
-    base.mkdir(parents=True, exist_ok=True)
+    explicit = config.option.basetemp
+    base = Path(explicit).resolve() if explicit else _pytest_tmp_base()
+    if not explicit:
+        base.mkdir(parents=True, exist_ok=True)
     if marker := GitMarker.nearest(base, include_parents=True):
         msg = f"the pytest temp base {base} sits inside a repository at {marker.path}"
         raise pytest.UsageError(msg)
     if reachable := _ethos_trees_above(base):
         msg = f"the pytest temp base {base} can reach an ethos tree at {reachable}"
         raise pytest.UsageError(msg)
-    tempfile.tempdir = str(base)
+    if not explicit:
+        tempfile.tempdir = str(base)
 
 
 def _ethos_trees_above(base: Path) -> Path | None:  # None: no ethos tree to read

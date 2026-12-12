@@ -107,6 +107,46 @@ class TestUnusableGitEntryInCaptures:
 
         assert not repo.is_initialized
 
+    @pytest.mark.parametrize("kind", [*INERT_KINDS, "none"])
+    def test_an_exported_git_dir_leaves_the_parents_origin_alone(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, kind: str
+    ) -> None:
+        """``GIT_DIR`` must not make git answer for the parent for the runner."""
+        public = _parent_with_origin(tmp_path)
+        repo = _repo(public)
+        if kind != "none":
+            plant_inert_git(repo.captures_dir, kind)
+        monkeypatch.setenv("GIT_DIR", str(public / ".git"))
+
+        repo.bootstrap()
+
+        monkeypatch.delenv("GIT_DIR")
+        assert _parent_origin(public) == _PARENT_ORIGIN
+
+    def test_a_linked_worktree_of_the_parent_is_not_an_own_repository(
+        self, tmp_path: Path
+    ) -> None:
+        """``git worktree add`` shares the parent's config; origin must not move."""
+        public = _parent_with_origin(tmp_path)
+        repo = _repo(public)
+        repo.captures_dir.rmdir()
+        _git(public, "worktree", "add", "-q", str(repo.captures_dir), "-b", "caps")
+
+        refused = not repo.bootstrap()
+
+        assert (refused, _parent_origin(public)) == (True, _PARENT_ORIGIN)
+
+    def test_a_directory_that_vanishes_during_the_check_is_a_refusal(
+        self, tmp_path: Path
+    ) -> None:
+        public = _parent_with_origin(tmp_path)
+        repo = _repo(public)
+
+        with patch.object(Path, "samefile", side_effect=FileNotFoundError):
+            refused = not repo.bootstrap()
+
+        assert refused
+
     @pytest.mark.parametrize("target", [".git", "missing"])
     def test_a_dead_pointer_leaves_the_parents_origin_alone(
         self, tmp_path: Path, target: str

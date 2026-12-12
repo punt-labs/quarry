@@ -225,18 +225,44 @@ class ShadowRepo:
         return self._is_own_work_tree()
 
     def _is_own_work_tree(self) -> bool:
-        """Return whether git answers for the captures dir itself, not a parent.
+        """Return whether git answers for the captures dir itself, not another repo.
 
         A ``.git`` git cannot follow is skipped, and the next git command would
-        run against the parent checkout (``remote set-url`` included).
+        run against the parent checkout (``remote set-url`` included). A linked
+        worktree of the parent has its own ``.git`` file but shares the parent's
+        config, so the git dir and the common dir must both be the captures
+        dir's own ``.git``. A directory that vanishes mid-check is a refusal.
         """
-        code, top = self._repo_git.run(["git", "rev-parse", "--show-toplevel"])
-        if code == 0 and Path(top).samefile(self._captures_dir):
-            return True
-        logger.warning(
-            "shadow: git does not treat %s as its own repository", self._captures_dir
+        code, out = self._repo_git.run(
+            [
+                "git",
+                "rev-parse",
+                "--path-format=absolute",
+                "--git-dir",
+                "--git-common-dir",
+                "--show-toplevel",
+            ]
         )
-        return False
+        own_git = self._captures_dir / ".git"
+        is_own = code == 0 and self._same_paths(
+            out.splitlines(), (own_git, own_git, self._captures_dir)
+        )
+        if not is_own:
+            logger.warning(
+                "shadow: git does not treat %s as its own repository",
+                self._captures_dir,
+            )
+        return is_own
+
+    @staticmethod
+    def _same_paths(found: list[str], expected: tuple[Path, ...]) -> bool:
+        """Return whether each *found* path names the matching *expected* one."""
+        try:
+            return len(found) == len(expected) and all(
+                Path(f).samefile(e) for f, e in zip(found, expected, strict=True)
+            )
+        except OSError:
+            return False
 
     def stage(self) -> bool:
         """Stage the working tree; the allowlist bounds it to session-*.md.

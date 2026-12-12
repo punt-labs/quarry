@@ -66,6 +66,31 @@ class GitMarker:
         except OSError:
             return True  # a dead link, or a directory that cannot be listed
 
+    def is_accepted_by_git(self) -> bool:
+        """Report whether git itself would take this entry as a repository.
+
+        Stricter than :meth:`is_repository`, which errs toward refusing a
+        write. This is for readers that must agree with git: a directory needs
+        a ``HEAD``, and a file needs a ``gitdir:`` line naming a directory.
+        Anything else makes git say "not a git repository".
+        """
+        try:
+            mode = self._path.stat().st_mode
+            if stat.S_ISDIR(mode):
+                return (self._path / "HEAD").is_file()
+            return stat.S_ISREG(mode) and self._gitfile_target().is_dir()
+        except (OSError, ValueError):
+            return False
+
+    def _gitfile_target(self) -> Path:
+        """Return the directory a ``.git`` file's ``gitdir:`` line names."""
+        first = self._path.read_text(encoding="utf-8").partition("\n")[0]
+        prefix, _, target = first.partition(":")
+        if prefix != "gitdir" or not target.strip():
+            msg = f"no gitdir line in {self._path}"
+            raise ValueError(msg)
+        return self.directory / target.strip()
+
     def is_present(self) -> bool:
         """Report whether the entry exists, a link that leads nowhere included."""
         try:

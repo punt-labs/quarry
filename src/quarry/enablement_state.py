@@ -110,11 +110,9 @@ class Activation:
     @property
     def dormant_checkout(self) -> bool:
         """Distinguish an off repo from a standalone MCP session."""
-        git = GitMarker(self.root).path
         return not self.enabled and (
             self.decided
-            or git.is_file()
-            or (git / "HEAD").is_file()
+            or GitMarker(self.root).is_present()
             or any(
                 scope.file(self.root, "CLAUDE.md").is_regular_file() for scope in Scope
             )
