@@ -18,7 +18,7 @@ if TYPE_CHECKING:
     from collections.abc import Iterable
     from pathlib import Path
 
-    from quarry.mission_records import MissionContract, MissionRound
+    from quarry.mission_record import MissionRecord
 
 logger = logging.getLogger(__name__)
 
@@ -26,19 +26,6 @@ logger = logging.getLogger(__name__)
 # (``m-YYYY-MM-DD-NNN``) before it is ever joined onto the missions root, so a
 # separator, ``..``, or an absolute path can never become a directory to read.
 _MISSION_ID_PATTERN: Final = re.compile(r"m-\d{4}-\d{2}-\d{2}-\d{3,}")
-
-
-@final
-@dataclass(frozen=True, slots=True)
-class MissionRecord:
-    """A parsed mission directory: its contract and every numbered round."""
-
-    contract: MissionContract
-    rounds: tuple[MissionRound, ...]
-
-    def frozen_rounds(self) -> tuple[MissionRound, ...]:
-        """Return the rounds ethos can no longer append to."""
-        return tuple(r for r in self.rounds if r.is_frozen(self.contract))
 
 
 @final
@@ -154,14 +141,8 @@ class MissionStore:
                 logger.info("missions: %s has no contract.yaml; skipped", path)
                 continue
             try:
-                missions.append(self._load(mission_dir))
+                missions.append(mission_dir.record(self._default_repo))
             except (OSError, yaml.YAMLError, ValueError) as exc:
                 logger.warning("missions: %s failed to load: %s", path, exc)
                 errors.append(FailureReason.line(str(path), exc))
         return MissionScan(missions=tuple(missions), errors=tuple(errors))
-
-    def _load(self, mission_dir: MissionDirectory) -> MissionRecord:
-        return MissionRecord(
-            contract=mission_dir.contract(self._default_repo),
-            rounds=mission_dir.rounds(),
-        )

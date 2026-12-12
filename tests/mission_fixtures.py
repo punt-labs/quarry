@@ -13,11 +13,13 @@ import shutil
 from pathlib import Path
 from typing import TYPE_CHECKING, final
 
+import yaml
+
 from quarry.mission_records import MissionContract, MissionRound
 from quarry.mission_round_parts import EvaluatorReflection, WorkerResult
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable
+    from collections.abc import Callable, Iterable
 
 FIXTURE_MISSIONS = Path(__file__).resolve().parent / "fixtures" / "missions"
 
@@ -34,6 +36,63 @@ def repo_with_missions(
     for mission_id in mission_ids:
         shutil.copytree(FIXTURE_MISSIONS / mission_id, missions_dir / mission_id)
     return root
+
+
+# The closed fixture's round-1 decision as current ethos records it: it matches
+# the round's local reflection (rmh, pivot), so that reflection is admitted.
+PIVOT_BY_RMH: dict[str, object] = {
+    "id": "0123456789abcdef0123456789abcdef",
+    "round": 1,
+    "created_at": "2026-09-09T05:50:07Z",
+    "author": "rmh",
+    "recommendation": "pivot",
+}
+CONTINUE_BY_DJB: dict[str, object] = {
+    **PIVOT_BY_RMH,
+    "author": "djb",
+    "recommendation": "continue",
+}
+
+type Entries = list[dict[str, object]]
+
+
+@final
+class MissionTree:
+    """Edits to a copied fixture mission that reproduce one checkout's state.
+
+    Two checkouts of one repo share the contract but not the local reflection
+    prose, and either can be behind the other. Each edit here turns the copied
+    closed fixture into one of those states.
+    """
+
+    __slots__ = ()
+
+    @staticmethod
+    def directory(repo: Path) -> Path:
+        """Return the closed fixture mission's directory inside *repo*."""
+        return repo / ".punt-labs" / "ethos" / "missions" / CLOSED_MISSION
+
+    @classmethod
+    def decide(cls, repo: Path, entries: Entries, *, keep_prose: bool) -> None:
+        """Record the v1 ``round_decisions`` block in the contract.
+
+        Without *keep_prose* the local reflections are gone too: the checkout
+        holds only the shared contract, as one that never ran the evaluator.
+        """
+        contract = cls.directory(repo) / "contract.yaml"
+        data = yaml.safe_load(contract.read_text())
+        data["round_decisions"] = {"version": 1, "entries": entries}
+        contract.write_text(yaml.safe_dump(data))
+        if not keep_prose:
+            (cls.directory(repo) / "reflections.yaml").unlink()
+
+    @classmethod
+    def edit(cls, repo: Path, kind: str, change: Callable[[Entries], Entries]) -> None:
+        """Rewrite the ``results`` or ``reflections`` list of the closed fixture."""
+        path = cls.directory(repo) / f"{kind}.yaml"
+        data = yaml.safe_load(path.read_text())
+        data[kind] = change(data[kind])
+        path.write_text(yaml.safe_dump(data))
 
 
 @final

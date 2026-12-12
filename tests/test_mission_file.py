@@ -1,0 +1,199 @@
+"""Behaviour of :class:`quarry.mission_file.MissionFile`."""
+
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
+
+import pytest
+import yaml
+
+from quarry.mission_file import (
+    MissionFile,
+    SourceMapping,
+    SourceSequence,
+    TimestampText,
+)
+from quarry.path_guard import FOLLOW_SYMLINKS
+
+if TYPE_CHECKING:
+    from pathlib import Path
+
+
+def _file(tmp_path: Path, text: str | None) -> MissionFile:
+    """Return a file under *tmp_path*; ``None`` leaves it absent."""
+    path = tmp_path / "results.yaml"
+    if text is not None:
+        path.write_text(text)
+    return MissionFile(path, FOLLOW_SYMLINKS)
+
+
+class TestEntries:
+    def test_an_absent_file_is_no_entries(self, tmp_path: Path) -> None:
+        assert _file(tmp_path, None).entries("results") == []
+
+    def test_entries_under_the_key_are_read(self, tmp_path: Path) -> None:
+        entries = _file(tmp_path, "results:\n  - round: 1\n").entries("results")
+        assert entries == [{"round": 1}]
+
+    def test_a_bare_sequence_is_the_entry_list(self, tmp_path: Path) -> None:
+        entries = _file(tmp_path, "- round: 1\n- round: 2\n").entries("results")
+        assert entries == [{"round": 1}, {"round": 2}]
+
+    def test_non_mapping_entries_are_dropped(self, tmp_path: Path) -> None:
+        assert _file(tmp_path, "- 7\n- round: 1\n").entries("results") == [{"round": 1}]
+
+    def test_a_scalar_document_raises(self, tmp_path: Path) -> None:
+        with pytest.raises(ValueError, match="neither a mapping nor a sequence"):
+            _file(tmp_path, "nope\n").entries("results")
+
+    def test_a_non_list_under_the_key_raises(self, tmp_path: Path) -> None:
+        with pytest.raises(ValueError, match="'results' is not a list"):
+            _file(tmp_path, "results: 3\n").entries("results")
+
+
+class TestMapping:
+    def test_an_empty_file_is_an_empty_mapping(self, tmp_path: Path) -> None:
+        assert _file(tmp_path, "").mapping() == {}
+
+    def test_a_sequence_is_not_a_mapping(self, tmp_path: Path) -> None:
+        with pytest.raises(ValueError, match=r"results\.yaml is not a mapping"):
+            _file(tmp_path, "- a\n").mapping()
+
+
+class TestSourceText:
+    def test_a_scalar_keeps_its_text_and_its_native_value(self, tmp_path: Path) -> None:
+        """Ethos reads ``round`` as an int but ``author`` as the text written."""
+        (entry,) = _file(tmp_path, "- round: 1\n  author: 0x10\n").entries("results")
+        assert entry["round"] == 1
+        assert entry["author"] == 16
+        assert isinstance(entry, SourceMapping)
+        assert entry.written("author", "") == "0x10"
+
+    def test_version_stays_an_int(self, tmp_path: Path) -> None:
+        data = _file(tmp_path, "round_decisions:\n  version: 1\n").mapping()
+        block = data["round_decisions"]
+        assert isinstance(block, dict)
+        assert block["version"] == 1
+        assert type(block["version"]) is int
+
+
+class TestYaml12Resolution:
+    """The loader resolves scalars as yaml.v3 does, not as YAML 1.1 PyYAML does."""
+
+    @pytest.mark.parametrize(
+        ("written", "expected"),
+        [
+            ("0o10", 8),
+            ("010", 8),
+            ("0b11", 3),
+            ("0x1F", 31),
+            ("1_000", 1000),
+            ("-5", -5),
+            ("1:30", "1:30"),
+            ("1:30:00", "1:30:00"),
+            ("08", 8.0),
+            ("1e3", 1000.0),
+            ("0.5", 0.5),
+            ("=", "="),
+            ("yes", "yes"),
+        ],
+    )
+    def test_a_scalar_resolves_as_yaml_v3_does(
+        self, tmp_path: Path, written: str, expected: object
+    ) -> None:
+        data = _file(tmp_path, f"k: {written}\n").mapping()
+        assert data["k"] == expected
+        assert type(data["k"]) is type(expected)
+
+    def test_a_sequence_item_keeps_its_text(self, tmp_path: Path) -> None:
+        data = _file(tmp_path, "k: [0x10, ~, 1_000, a]\n").mapping()
+        items = data["k"]
+        assert isinstance(items, SourceSequence)
+        assert items.written() == ("0x10", "~", "1_000", "a")
+
+    def test_a_repeated_key_is_refused_by_name(self, tmp_path: Path) -> None:
+        with pytest.raises(ValueError, match="duplicate key 'author'") as raised:
+            _file(tmp_path, "- author: a\n  author: secret-value\n").entries("r")
+        assert "secret-value" not in str(raised.value)
+
+    def test_a_merge_override_is_not_a_repeat(self, tmp_path: Path) -> None:
+        text = "base: &b {author: a, round: 1}\nentry:\n  <<: *b\n  author: z\n"
+        entry = _file(tmp_path, text).mapping()["entry"]
+        assert isinstance(entry, dict)
+        assert entry["author"] == "z"
+        assert entry["round"] == 1
+
+    def test_a_timestamp_that_is_no_date_is_refused(self, tmp_path: Path) -> None:
+        with pytest.raises(ValueError, match="timestamp"):
+            _file(tmp_path, "k: !!timestamp not-a-date\n").mapping()
+
+
+_WRONG_KIND_TAGS = [
+    "created_at: !!timestamp [a]",
+    "created_at: !!timestamp {a: b}",
+    "k: !!map [a, b]",
+    "k: !!map plain",
+    "k: !!seq {a: b}",
+    "k: !!seq plain",
+    "k: !!int [a]",
+    "k: !!float {a: b}",
+    "k: !!bool [a]",
+    "k: !!str [a]",
+]
+
+
+class TestWrongKindTags:
+    """A tag on the wrong kind of node is a parse error, never a crash."""
+
+    @pytest.mark.parametrize("source", _WRONG_KIND_TAGS)
+    def test_it_raises_the_loaders_parse_error(
+        self, tmp_path: Path, source: str
+    ) -> None:
+        with pytest.raises((yaml.YAMLError, ValueError)):
+            _file(tmp_path, f"{source}\n").mapping()
+
+    def test_the_error_names_the_kind_not_the_value(self, tmp_path: Path) -> None:
+        with pytest.raises(yaml.YAMLError, match="sequence") as raised:
+            _file(tmp_path, "created_at: !!timestamp [secret-prose]\n").mapping()
+        assert "secret" not in str(raised.value)
+
+
+class TestYamlV3Timestamps:
+    """Only what yaml.v3 parseTimestamp accepts is a timestamp; the rest is text."""
+
+    @pytest.mark.parametrize(
+        "written", ["2001-13-45", "2026-02-30", "2026-09-09T05:50:07"]
+    )
+    def test_a_date_yaml_v3_rejects_stays_a_string(
+        self, tmp_path: Path, written: str
+    ) -> None:
+        data = _file(tmp_path, f"k: {written}\nitems: [{written}]\n").mapping()
+        assert type(data["k"]) is str
+        assert data["items"] == [written]
+
+    @pytest.mark.parametrize(
+        "written",
+        ["2026-09-09", "2026-9-9", "2026-09-09T05:50:07Z", "2026-09-09 05:50:07"],
+    )
+    def test_a_date_yaml_v3_accepts_is_a_timestamp(
+        self, tmp_path: Path, written: str
+    ) -> None:
+        data = _file(tmp_path, f"k: {written}\n").mapping()
+        assert type(data["k"]) is TimestampText
+        assert data["k"] == written
+
+
+class TestYamlV3Integers:
+    @pytest.mark.parametrize(
+        ("written", "expected"),
+        [("0X10", 16), ("0B1", 1), ("0O7", 7), ("-_1", -1), ("+_1", 1), ("0x_1", 1)],
+    )
+    def test_go_parseint_spellings_are_ints(
+        self, tmp_path: Path, written: str, expected: int
+    ) -> None:
+        data = _file(tmp_path, f"k: {written}\n").mapping()
+        assert data["k"] == expected
+        assert type(data["k"]) is int
+
+    def test_a_leading_underscore_is_text(self, tmp_path: Path) -> None:
+        assert _file(tmp_path, "k: _1\n").mapping()["k"] == "_1"

@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Self, final
+
+from quarry.mission_admission import QueueAdmission
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
@@ -17,6 +19,11 @@ class SyncOptions:
     mission_id: str = ""
     dry_run: bool = False
     force: bool = False
+    # How a round waits out a full ingest queue; it holds the run's full-queue
+    # streak, so it is not part of what makes two options equal.
+    admission: QueueAdmission = field(
+        default_factory=QueueAdmission, compare=False, repr=False
+    )
 
 
 @final

@@ -6,6 +6,7 @@ from pathlib import Path
 
 import pytest
 
+from quarry.mission_decisions import RoundDecisions
 from quarry.mission_records import MissionContract, MissionRound
 from tests.mission_fixtures import Rounds
 
@@ -58,6 +59,18 @@ class TestMissionContract:
         with pytest.raises(ValueError, match="current_round"):
             _contract(current_round=bad)
 
+    @pytest.mark.timeout(5)
+    def test_an_unbounded_current_round_is_rejected_at_parse(self) -> None:
+        """A cloned contract must not make the sync allocate per claimed round."""
+        with pytest.raises(ValueError, match="current_round"):
+            _contract(current_round=10**12)
+
+    def test_current_round_limit_boundary(self) -> None:
+        limit = RoundDecisions.MAX_ROUNDS
+        assert _contract(current_round=limit).current_round == limit
+        with pytest.raises(ValueError, match=f"current_round {limit + 1}"):
+            _contract(current_round=limit + 1)
+
     def test_status_defaults_to_open(self) -> None:
         mapping: dict[str, object] = {
             "mission_id": "m-1",
@@ -104,3 +117,15 @@ class TestMissionRoundHalves:
 
     def test_neither_is_empty(self) -> None:
         assert MissionRound(1, None, None).is_empty is True
+
+
+class TestContractCreatedAt:
+    def test_absent_reads_empty(self) -> None:
+        assert _contract(created_at="").created_at == ""
+
+    @pytest.mark.parametrize(
+        ("value", "kind"), [(None, "null"), (5, "int"), (["a"], "list")]
+    )
+    def test_a_non_string_is_refused_by_kind(self, value: object, kind: str) -> None:
+        with pytest.raises(ValueError, match=rf"created_at .*\(got {kind}\)"):
+            _contract(created_at=value)
