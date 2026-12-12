@@ -69,25 +69,46 @@ class EthosTree:
 
         This is the one bounded walk every per-repo lookup shares — the repo
         pin and the vendored sidecar — so the two cannot disagree about which
-        directories belong to "this repo". It is bounded the way ethos bounds
-        its own reads: it stops at the first ancestor holding a repository
-        marker (:meth:`GitMarker.is_repository`: a ``.git`` directory with
-        contents, or a worktree's file) after yielding that root itself, so
-        nothing above the checkout — a workspace meta-repo, a parent
-        directory — is ever consulted. The ancestor that *is* the operator's
-        home is never yielded, even on a walk that passes through it (a
-        scratch directory with no repository of its own): ``~/.punt-labs`` is
-        the global tree, and reading its pin or its ``ethos/`` as the repo's
-        would attribute a session to the operator's global identity and turn
-        a global refresh into a phantom working-tree diff. The ancestors are
-        resolved paths, so the home is resolved before the comparison: a
-        symlinked ``$HOME`` would otherwise never match and the skip would
-        silently stop applying.
+        directories belong to "this repo". It is bounded three ways.
+
+        It stops at the first ancestor holding a repository marker
+        (:meth:`GitMarker.is_repository`: a ``.git`` directory with contents,
+        or a worktree's file) after yielding that root itself, so nothing
+        above the checkout — a workspace meta-repo, a parent directory — is
+        ever consulted.
+
+        It stops, yielding nothing for that directory, at any other ``.git``
+        entry (an empty directory, a FIFO): ethos refuses to answer for a
+        ``.git`` git passed over, rather than answering for the enclosing
+        repository, so a session there has no repo pin and is left
+        unattributed. Capture's ignore check may skip such an entry; this walk
+        does not, because ethos does not.
+
+        It ends at the operator's home, which is never yielded and never
+        passed: ``~/.punt-labs`` is the global tree, and reading its pin or its
+        ``ethos/`` as the repo's would attribute a session to the operator's
+        global identity and turn a global refresh into a phantom working-tree
+        diff, while anything above the home belongs to nobody who runs here.
+        The ancestors are resolved paths, so the home is resolved before the
+        comparison: a symlinked ``$HOME`` would otherwise never match and the
+        bound would silently stop applying.
         """
+        for ancestor in self._below_home(self._start):
+            marker = GitMarker(ancestor)
+            if marker.is_present():
+                if marker.is_repository():
+                    yield ancestor
+                return
+            yield ancestor
+
+    @staticmethod
+    def _below_home(start: Path) -> Iterator[Path]:
+        """Yield *start* and its parents up to, not including, the operator's home."""
         home = QuarryHome.home().resolve()
-        for ancestor in GitMarker.checkout_roots(self._start):
-            if ancestor != home:
-                yield ancestor
+        for ancestor in (start, *start.parents):
+            if ancestor == home:
+                return
+            yield ancestor
 
     def pin_files(self) -> Iterator[Path]:
         """Yield every candidate repo-pin path, nearest ancestor first.

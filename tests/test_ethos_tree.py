@@ -13,6 +13,7 @@ from unittest.mock import patch
 import pytest
 
 from quarry.ethos_tree import EthosTree
+from tests.hermetic_env import ENV
 from tests.inert_git import INERT_KINDS, plant_inert_git, plant_repository
 
 if TYPE_CHECKING:
@@ -66,29 +67,81 @@ class TestRepoAncestors:
         ]
 
     @pytest.mark.parametrize("kind", INERT_KINDS)
-    def test_walks_past_an_inert_git_entry(
+    def test_stops_at_an_inert_git_entry_yielding_nothing(
         self, unpinned_root: Path, kind: str
     ) -> None:
-        """A FIFO or empty ``.git`` is no checkout root; the walk continues up."""
+        """Ethos refuses a ``.git`` git does not accept; it never reads the repo above.
+
+        ``resolve.go`` ``walkedPast`` and ``unacceptedDotGit`` answer with an
+        error for an empty directory or a FIFO that git passed over, so a pin
+        from the enclosing checkout must not attribute the session either.
+        """
         child = unpinned_root / "child"
         child.mkdir()
         plant_inert_git(child, kind)
-        assert list(EthosTree(child).repo_ancestors()) == [
+        assert list(EthosTree(child).repo_ancestors()) == []
+
+    @pytest.mark.parametrize("kind", INERT_KINDS)
+    def test_an_inert_git_entry_hides_the_enclosing_checkouts_pin(
+        self, unpinned_root: Path, kind: str
+    ) -> None:
+        pin = unpinned_root / ".punt-labs" / "ethos.yaml"
+        pin.parent.mkdir(parents=True, exist_ok=True)
+        pin.write_text("agent: claude\n")
+        child = unpinned_root / "child"
+        deep = child / "src"
+        deep.mkdir(parents=True)
+        plant_inert_git(child, kind)
+        assert pin not in list(EthosTree(deep).pin_files())
+
+    @pytest.mark.parametrize("target", [".git", "missing"])
+    def test_stops_at_a_dead_git_symlink_without_reading_above(
+        self, unpinned_root: Path, target: str
+    ) -> None:
+        """A link git cannot follow is skipped by git and refused by ethos."""
+        child = unpinned_root / "child"
+        deep = child / "src"
+        deep.mkdir(parents=True)
+        (child / ".git").symlink_to(target)
+        assert list(EthosTree(deep).repo_ancestors()) == [
+            deep.resolve(),
             child.resolve(),
-            unpinned_root.resolve(),
         ]
 
-    def test_home_is_skipped_but_still_bounds_the_walk(
+    def test_home_ends_the_walk_without_being_yielded(
         self, unpinned_root: Path
     ) -> None:
-        """A scratch directory under home walks past it without yielding it."""
+        """A scratch directory under home never reaches the home or what is above."""
         home = unpinned_root / "home"
         scratch = home / "scratch"
         scratch.mkdir(parents=True)
         with patch("quarry.ethos_tree.Path.home", return_value=home):
             chain = list(EthosTree(scratch).repo_ancestors())
         assert home not in chain
-        assert chain == [scratch.resolve(), unpinned_root.resolve()]
+        assert chain == [scratch.resolve()]
+
+    def test_nothing_above_home_is_read(self, unpinned_root: Path) -> None:
+        """A pin or vendored tree above the home is never a project's."""
+        above = unpinned_root / "above"
+        (above / ".punt-labs").mkdir(parents=True)
+        (above / ".punt-labs" / "ethos.yaml").write_text("agent: claude\n")
+        identities = _vendor_identity(above, "intruder")
+        home = above / "home"
+        project = home / "project"
+        project.mkdir(parents=True)
+        with patch("quarry.ethos_tree.Path.home", return_value=home):
+            tree = EthosTree(project)
+            pins = list(tree.pin_files())
+            vendored = tree.vendored_identities()
+        assert above / ".punt-labs" / "ethos.yaml" not in pins
+        assert vendored != identities.resolve()
+
+    def test_a_session_under_the_test_home_never_reaches_the_real_home(
+        self, tmp_path: Path
+    ) -> None:
+        """No walk from a test project may read the operator's ``~/.punt-labs``."""
+        walked = list(EthosTree(tmp_path).repo_ancestors())
+        assert all(ancestor.is_relative_to(ENV.home.resolve()) for ancestor in walked)
 
     def test_a_symlinked_home_is_still_skipped(self, unpinned_root: Path) -> None:
         """``$HOME`` may be a symlink; the ancestors are resolved, so resolve it too.
@@ -105,7 +158,7 @@ class TestRepoAncestors:
             chain = list(EthosTree(scratch).repo_ancestors())
             pins = list(EthosTree(scratch).pin_files())
         assert real_home.resolve() not in chain
-        assert chain == [scratch.resolve(), unpinned_root.resolve()]
+        assert chain == [scratch.resolve()]
         assert not any(
             pin.is_relative_to(real_home.resolve() / ".punt-labs") for pin in pins
         )

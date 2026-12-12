@@ -56,7 +56,7 @@ class GitMarker:
         ``Path.exists`` reports such a link as missing. Anything that cannot be
         examined is a marker too, and nothing here raises.
         """
-        if not self._is_present():
+        if not self.is_present():
             return False
         try:
             mode = self._path.stat().st_mode
@@ -66,7 +66,7 @@ class GitMarker:
         except OSError:
             return True  # a dead link, or a directory that cannot be listed
 
-    def _is_present(self) -> bool:
+    def is_present(self) -> bool:
         """Report whether the entry exists, a link that leads nowhere included."""
         try:
             self._path.lstat()
