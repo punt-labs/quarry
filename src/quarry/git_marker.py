@@ -48,8 +48,15 @@ class GitMarker:
         gitfile format") instead of looking upward, so the write cannot be
         confirmed ignored. An empty ``.git`` directory holds nothing either, so
         it is not a stopping point: a checkout above it still owns the path.
+
+        A symlink that cannot be followed (to nothing, in a loop, through a
+        directory that cannot be searched) is a marker, not an absence: git
+        skips it and would answer for a repository further up, which says
+        nothing about this one. The entry is looked at with ``lstat``, since
+        ``Path.exists`` reports such a link as missing. Anything that cannot be
+        examined is a marker too, and nothing here raises.
         """
-        if not self._path.exists():
+        if not self._is_present():
             return False
         try:
             mode = self._path.stat().st_mode
@@ -57,7 +64,17 @@ class GitMarker:
                 return any(self._path.iterdir())
             return stat.S_ISREG(mode)
         except OSError:
-            return True  # a directory that cannot be listed may hold an index
+            return True  # a dead link, or a directory that cannot be listed
+
+    def _is_present(self) -> bool:
+        """Report whether the entry exists, a link that leads nowhere included."""
+        try:
+            self._path.lstat()
+        except FileNotFoundError:
+            return False
+        except OSError:
+            return True  # present but undecidable: fail closed
+        return True
 
     @classmethod
     def nearest(cls, start: Path, *, include_parents: bool) -> Self | None:

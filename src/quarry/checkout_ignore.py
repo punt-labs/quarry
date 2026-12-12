@@ -86,7 +86,13 @@ class CheckoutIgnore:
         private: tuple[str, ...],
     ) -> bool | None:
         """Ask git; None means the project is outside git."""
-        marker = GitMarker.nearest(root, include_parents=include_parents)
+        try:
+            marker = GitMarker.nearest(root, include_parents=include_parents)
+        except OSError as exc:
+            # An entry that cannot be examined is an undecided answer, never an
+            # absent one
+            msg = f"cannot examine the project's .git ({exc.strerror})"
+            raise CaptureIgnoreCheckError(exc.errno or errno.EIO, msg) from exc
         if marker is None:
             return None
         git = shutil.which("git")

@@ -34,9 +34,42 @@ def test_an_inert_entry_is_not_a_repository(tmp_path: Path, kind: str) -> None:
     assert not GitMarker(tmp_path).is_repository()
 
 
-def test_a_symlink_to_nothing_is_not_a_repository(tmp_path: Path) -> None:
+def test_a_symlink_to_nothing_is_a_repository(tmp_path: Path) -> None:
+    """A pointer git cannot follow is skipped by git, so it must stop the walk."""
     (tmp_path / ".git").symlink_to(tmp_path / "gone")
+    assert GitMarker(tmp_path).is_repository()
+
+
+def test_a_symlink_loop_is_a_repository(tmp_path: Path) -> None:
+    (tmp_path / ".git").symlink_to(".git")
+    assert GitMarker(tmp_path).is_repository()
+
+
+def test_a_symlink_to_a_repository_is_a_repository(tmp_path: Path) -> None:
+    plant_repository(tmp_path / "real")
+    (tmp_path / ".git").symlink_to(tmp_path / "real" / ".git")
+    assert GitMarker(tmp_path).is_repository()
+
+
+def test_a_symlink_to_a_fifo_is_not_a_repository(tmp_path: Path) -> None:
+    os.mkfifo(tmp_path / "pipe")
+    (tmp_path / ".git").symlink_to(tmp_path / "pipe")
     assert not GitMarker(tmp_path).is_repository()
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root can stat through any directory")
+def test_a_symlink_into_an_unsearchable_directory_is_a_repository_not_an_error(
+    tmp_path: Path,
+) -> None:
+    """EACCES while following the link is an undecidable marker, never a raise."""
+    sealed = tmp_path / "sealed"
+    (sealed / "inner").mkdir(parents=True)
+    (tmp_path / ".git").symlink_to(sealed / "inner")
+    sealed.chmod(0)
+    try:
+        assert GitMarker(tmp_path).is_repository()
+    finally:
+        sealed.chmod(0o755)
 
 
 @pytest.mark.skipif(os.geteuid() == 0, reason="root can list any directory")

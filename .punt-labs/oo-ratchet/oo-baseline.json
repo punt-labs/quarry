@@ -789,9 +789,9 @@
   "src/quarry/checkout_ignore.py": {
     "encapsulation_ratio": 1.0,
     "avg_params": 2.83,
-    "max_complexity": 5.0,
-    "avg_complexity": 3.08,
-    "module_size": 159.0,
+    "max_complexity": 6.0,
+    "avg_complexity": 3.25,
+    "module_size": 163.0,
     "init_violations": 0.0,
     "public_attr_violations": 0.0,
     "future_annotations": 1.0
@@ -4094,10 +4094,10 @@
   },
   "src/quarry/git_marker.py": {
     "encapsulation_ratio": 1.0,
-    "avg_params": 0.67,
+    "avg_params": 0.57,
     "max_complexity": 4.0,
-    "avg_complexity": 2.33,
-    "module_size": 43.0,
+    "avg_complexity": 2.43,
+    "module_size": 51.0,
     "init_violations": 0.0,
     "public_attr_violations": 0.0,
     "future_annotations": 1.0

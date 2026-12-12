@@ -380,6 +380,99 @@ def test_a_git_fifo_does_not_hide_an_enclosing_checkout_git_cannot_open(
     assert (_captures(project) / _NAME).read_text() == "owner's file\n"
 
 
+def _broken_pointer(project: Path, kind: str) -> None:
+    """Plant a ``.git`` symlink that cannot be followed."""
+    if kind == "loop":
+        (project / ".git").symlink_to(".git")
+    else:
+        (project / ".git").symlink_to(project / "missing")
+
+
+@pytest.mark.parametrize("kind", ["loop", "missing"])
+def test_a_broken_git_pointer_is_refused_with_no_checkout_above(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, kind: str
+) -> None:
+    """A pointer git cannot follow is a ``.git``: "outside git" would let it through."""
+    project = tmp_path / "project"
+    project.mkdir()
+    _broken_pointer(project, kind)
+    monkeypatch.setenv("GIT_CEILING_DIRECTORIES", str(tmp_path))
+
+    result = CaptureFile(_request(project)).write()
+
+    assert (result.outcome, result.cause) == (
+        CaptureOutcome.FAILED,
+        CaptureIgnoreCheckError.CAUSE,
+    )
+    assert not _captures(project).exists()
+
+
+@pytest.mark.parametrize("kind", ["loop", "missing"])
+def test_a_broken_git_pointer_is_not_answered_by_an_ignoring_checkout_above(
+    tmp_path: Path, kind: str
+) -> None:
+    """The repository above ignores captures, yet it must not vouch for the pointer."""
+    outer = tmp_path / "outer"
+    outer.mkdir()
+    _repository(outer, ignore=".punt-labs/**/local\n")
+    project = outer / "project"
+    project.mkdir()
+    _broken_pointer(project, kind)
+
+    result = CaptureFile(_request(project)).write()
+
+    assert (result.outcome, result.cause) == (
+        CaptureOutcome.FAILED,
+        CaptureIgnoreCheckError.CAUSE,
+    )
+    assert not _captures(project).exists()
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root can stat through any directory")
+def test_a_git_pointer_into_an_unsearchable_directory_is_an_ignore_check_failure(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """EACCES while reading the marker is a refusal, not a generic write failure."""
+    project = tmp_path / "project"
+    project.mkdir()
+    sealed = tmp_path / "sealed"
+    (sealed / "inner").mkdir(parents=True)
+    (project / ".git").symlink_to(sealed / "inner")
+    monkeypatch.setenv("GIT_CEILING_DIRECTORIES", str(tmp_path))
+    sealed.chmod(0)
+    try:
+        result = CaptureFile(_request(project)).write()
+    finally:
+        sealed.chmod(0o755)
+
+    assert (result.outcome, result.cause) == (
+        CaptureOutcome.FAILED,
+        CaptureIgnoreCheckError.CAUSE,
+    )
+
+
+def test_a_marker_check_that_raises_oserror_is_refused_when_raising(
+    tmp_path: Path,
+) -> None:
+    """The verdict turns an OSError from the marker walk into the refusal."""
+    denied = PermissionError(errno.EACCES, "denied")
+    with (
+        patch.object(GitMarker, "nearest", side_effect=denied),
+        pytest.raises(CaptureIgnoreCheckError),
+    ):
+        CheckoutIgnore.covers(tmp_path, ("x",), include_parents=True, raising=True)
+
+
+def test_a_marker_check_that_raises_oserror_is_not_covered_otherwise(
+    tmp_path: Path,
+) -> None:
+    denied = PermissionError(errno.EACCES, "denied")
+    with patch.object(GitMarker, "nearest", side_effect=denied):
+        covered = CheckoutIgnore.covers(tmp_path, ("x",), include_parents=True)
+
+    assert covered is False
+
+
 def test_project_root_goes_past_an_empty_git_directory_to_the_checkout(
     tmp_path: Path,
 ) -> None:
