@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import shutil
-import subprocess
 import tempfile
 from collections.abc import Callable, Generator
 from pathlib import Path
@@ -70,22 +69,10 @@ def pytest_configure(config: pytest.Config) -> None:
 
     Overriding ``tempfile.tempdir`` (not ``--basetemp``) preserves pytest's
     ``pytest-of-<user>/pytest-<n>`` rotation and its concurrency safety.
-
-    The base is also stamped as a repository boundary (a real ``git init``; an
-    empty ``.git`` is not a repository, :class:`~quarry.git_marker.GitMarker`):
-    :class:`~quarry.ethos_tree.EthosTree` bounds its vendored-tree search at
-    the enclosing git root, and without the stamp an ancestor walk from any
-    ``tmp_path`` project reaches THIS repository's committed
-    ``.punt-labs/ethos/identities`` — the enable tests then refresh the real
-    vendored ext files as a side effect of running.
     """
     del config
     base = _pytest_tmp_base()
     base.mkdir(parents=True, exist_ok=True)
-    subprocess.run(["git", "init", "-q", str(base)], check=True)
-    # Everything under the stamp is ignored, so a project that holds no checkout
-    # of its own still finds its capture paths covered by the enclosing rules.
-    (base / ".git" / "info" / "exclude").write_text("*\n")
     tempfile.tempdir = str(base)
 
 

@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 import pytest
 
 from quarry.mission_store import MissionScan, MissionStore
+from tests.inert_git import plant_repository
 from tests.mission_fixtures import CLOSED_MISSION, OPEN_MISSION, repo_with_missions
 
 if TYPE_CHECKING:
@@ -46,7 +47,7 @@ class TestForRepo:
     ) -> None:
         bare = tmp_path / "bare"
         bare.mkdir()
-        (bare / ".git").mkdir()
+        plant_repository(bare)
         with caplog.at_level("INFO", logger="quarry.mission_store"):
             assert MissionStore.for_repo(bare) is None
         assert any(
@@ -310,7 +311,7 @@ class TestScanContainment:
         other = repo_with_missions(tmp_path / "other", (CLOSED_MISSION,))
         bare = tmp_path / "bare"
         (bare / ".punt-labs" / "ethos").mkdir(parents=True)
-        (bare / ".git").mkdir()
+        plant_repository(bare)
         (bare / ".punt-labs" / "ethos" / "missions").symlink_to(
             other / ".punt-labs" / "ethos" / "missions"
         )

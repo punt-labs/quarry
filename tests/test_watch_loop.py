@@ -35,6 +35,7 @@ from quarry.daemon.watch_reconcile import WatchReconciler
 from quarry.daemon.watch_roots import WatchRoots
 from quarry.daemon.watch_roster import WatchRoster
 from quarry.sync_registry import SyncRegistry
+from tests.inert_git import plant_repository
 
 
 def _reconciler(loop: WatchLoop) -> WatchReconciler:
@@ -280,7 +281,7 @@ def test_checkout_watch_follows_effective_markers(tmp_path: Path) -> None:
     async def _run() -> None:
         queue = _RecordingQueue()
         ctx, root = _build(tmp_path, queue=queue)
-        (root / ".git").mkdir()
+        plant_repository(root)
         (root / ".git/HEAD").write_text("ref: refs/heads/main\n")
         source = _FakeSource()
         loop = WatchLoop(ctx, source=source)
@@ -718,7 +719,7 @@ def test_automatic_request_does_not_scan_dormant_checkout(tmp_path: Path) -> Non
         queue = _RecordingQueue()
         ctx, active = _build(tmp_path, queue=queue)
         dormant = tmp_path / "dormant"
-        (dormant / ".git").mkdir(parents=True)
+        plant_repository(dormant)
         (dormant / ".git/HEAD").touch()
         _register(ctx.settings, dormant, "dormant")
         loop = WatchLoop(ctx, source=_FakeSource())
@@ -1465,7 +1466,7 @@ def test_registered_repo_scratch_root_is_never_watched(
     """Refuse repo scratch at startup without logging the path or collection."""
 
     async def _run() -> None:
-        (tmp_path / ".git").mkdir()  # mark tmp_path as a git repo root
+        plant_repository(tmp_path)  # mark tmp_path as a git repo root
         private_name = "scratch-user@example.test"
         scratch_root = tmp_path / ".tmp" / private_name / "docs"
         scratch_root.mkdir(parents=True)

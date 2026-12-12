@@ -32,6 +32,7 @@ from quarry.sync_planner import SyncPlanner
 from quarry.sync_registry import SyncRegistry
 from quarry.sync_resume import HASH_UNKNOWN, ResumePolicy
 from tests.fakes import FakeEmbeddingBackend, patched_embedder
+from tests.inert_git import plant_repository
 
 if TYPE_CHECKING:
     from numpy.typing import NDArray
@@ -520,7 +521,7 @@ class TestIsIndexable:
         fixtures inside it.  ``<repo>/.tmp/...`` is refused up front, so both the
         bulk scan and the live path treat it as empty.
         """
-        (tmp_path / ".git").mkdir()  # mark tmp_path as a git repo root
+        plant_repository(tmp_path)  # mark tmp_path as a git repo root
         root = tmp_path / ".tmp" / "pytest-of-me" / "docs"
         root.mkdir(parents=True)
         (root / "scan.txt").write_text("fixture body")
@@ -646,7 +647,7 @@ class TestIsWatchableDir:
     def test_excluded_scratch_root_makes_every_directory_unwatchable(
         self, tmp_path: Path
     ):
-        (tmp_path / ".git").mkdir()
+        plant_repository(tmp_path)
         root = tmp_path / ".tmp" / "pytest-of-me" / "docs"
         sub = root / "sub"
         sub.mkdir(parents=True)
@@ -1009,7 +1010,7 @@ class TestComputeSyncPlan:
         ``discover()`` returns empty for an excluded root — not a signal that
         every registered file was deleted, so the plan must not wipe them.
         """
-        (tmp_path / ".git").mkdir()  # mark tmp_path a repo root
+        plant_repository(tmp_path)  # mark tmp_path a repo root
         scratch = tmp_path / ".tmp" / "docs"
         scratch.mkdir(parents=True)
         conn = SyncRegistry(tmp_path / "r.db")

@@ -24,6 +24,7 @@ from quarry.mission_memory import MissionMemoryComposer, MissionMemorySync
 from quarry.mission_records import MissionRound
 from quarry.mission_store import MissionRecord, MissionScan, MissionStore
 from quarry.mission_sync_types import SyncOptions
+from tests.inert_git import plant_repository
 from tests.mission_fixtures import CLOSED_MISSION, Rounds, repo_with_missions
 
 if TYPE_CHECKING:
@@ -416,7 +417,7 @@ class TestRun:
     def test_for_repo_without_a_tree_is_empty(self, tmp_path: Path) -> None:
         bare = tmp_path / "bare"
         bare.mkdir()
-        (bare / ".git").mkdir()
+        plant_repository(bare)
         outcome = MissionMemorySync.for_repo(bare, FakeDaemon().client(), SyncOptions())
         assert outcome.filed == ()
         assert outcome.errors == ()
@@ -427,7 +428,7 @@ class TestRun:
         """Asking for one mission where there is no tree at all is not 'filed 0'."""
         bare = tmp_path / "bare"
         bare.mkdir()
-        (bare / ".git").mkdir()
+        plant_repository(bare)
         outcome = MissionMemorySync.for_repo(
             bare, FakeDaemon().client(), SyncOptions(mission_id="m-9999-99-99-999")
         )

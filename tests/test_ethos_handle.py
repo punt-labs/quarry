@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING
 from unittest.mock import patch
 
 from quarry.ethos_handle import EthosConfig
+from tests.inert_git import plant_repository
 
 if TYPE_CHECKING:
     import pytest
@@ -117,7 +118,7 @@ class TestPinWalkBounds:
     ) -> None:
         _write_pin(unpinned_root, "agent: outer\n")
         child = unpinned_root / "child"
-        (child / ".git").mkdir(parents=True)
+        plant_repository(child)
         (child / "src").mkdir()
         assert EthosConfig.agent_handle_at(str(child / "src")) == ""
         assert EthosConfig.subagent_handle_at("", str(child)) == ""
@@ -129,7 +130,7 @@ class TestPinWalkBounds:
         _write_pin(home, "agent: jfreeman\n")
         _write_config(home, "agent: jfreeman\n")
         repo = home / "repo"
-        (repo / ".git").mkdir(parents=True)
+        plant_repository(repo)
         with patch("quarry.ethos_tree.Path.home", return_value=home):
             assert EthosConfig.agent_handle_at(str(repo)) == ""
 
@@ -169,7 +170,7 @@ class TestPinSymlinks:
         outside.write_text("agent: jfreeman\n")
         repo = unpinned_root / "repo"
         (repo / ".punt-labs").mkdir(parents=True)
-        (repo / ".git").mkdir()
+        plant_repository(repo)
         (repo / ".punt-labs" / "ethos.yaml").symlink_to(outside)
         with caplog.at_level("WARNING", logger="quarry.ethos_handle"):
             assert EthosConfig.agent_handle_at(str(repo)) == ""
@@ -181,7 +182,7 @@ class TestPinSymlinks:
         outside.write_text("agent: jfreeman\n")
         repo = unpinned_root / "repo"
         (repo / ".punt-labs" / "ethos").mkdir(parents=True)
-        (repo / ".git").mkdir()
+        plant_repository(repo)
         (repo / ".punt-labs" / "ethos" / "config.yaml").symlink_to(outside)
         assert EthosConfig.agent_handle_at(str(repo)) == ""
 
@@ -194,7 +195,7 @@ class TestPinSymlinks:
         (outside / "ethos.yaml").write_text("agent: jfreeman\n")
         repo = unpinned_root / "repo"
         repo.mkdir()
-        (repo / ".git").mkdir()
+        plant_repository(repo)
         (repo / ".punt-labs").symlink_to(outside)
         assert EthosConfig.agent_handle_at(str(repo)) == ""
 
@@ -206,7 +207,7 @@ class TestPinSymlinks:
         outside.write_text("agent: jfreeman\n")
         repo = unpinned_root / "repo"
         _write_pin(repo, "agent: claude\n")
-        (repo / ".git").mkdir()
+        plant_repository(repo)
         inner = repo / "inner"
         (inner / ".punt-labs").mkdir(parents=True)
         (inner / ".punt-labs" / "ethos.yaml").symlink_to(outside)
@@ -218,7 +219,7 @@ class TestPinSymlinks:
         """The checkout root is the operator's choice and may be reached by a link."""
         repo = unpinned_root / "repo"
         _write_pin(repo, "agent: claude\n")
-        (repo / ".git").mkdir()
+        plant_repository(repo)
         via_link = unpinned_root / "via-link"
         via_link.symlink_to(repo)
         assert EthosConfig.agent_handle_at(str(via_link)) == "claude"
