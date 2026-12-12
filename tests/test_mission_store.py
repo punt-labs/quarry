@@ -543,3 +543,28 @@ class TestRound12Lines:
         )
         (line,) = _store(repo).scan().errors
         assert line == f"{self._dir(repo)}: results.yaml: round is below 1"
+
+
+class TestNonUtf8Files:
+    """A file that is not UTF-8 is one named refusal that quotes no byte."""
+
+    @pytest.mark.parametrize(
+        ("name", "body"),
+        [
+            ("contract.yaml", b"mission_id: private prose \xe9t\xe9\n"),
+            ("results.yaml", b"z: SECRET\xff\xfeVAL\n"),
+        ],
+    )
+    def test_the_scan_line_and_the_log_name_no_byte(
+        self, repo: Path, caplog: pytest.LogCaptureFixture, name: str, body: bytes
+    ) -> None:
+        mission = repo / ".punt-labs" / "ethos" / "missions" / CLOSED_MISSION
+        (mission / name).write_bytes(body)
+        with caplog.at_level(logging.WARNING, logger="quarry.mission_store"):
+            (line,) = _store(repo).scan().errors
+        assert line == f"{mission}: {name}: the file is not valid UTF-8"
+        for text in (line, caplog.text):
+            assert "0x" not in text
+            assert "position" not in text
+            assert "SECRET" not in text
+            assert "private prose" not in text

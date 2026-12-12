@@ -402,3 +402,37 @@ class TestTwoSpaceTimestampAuthor:
         entry = _WRITTEN_ENTRY.replace("author: rmh", "author: 2026-01-01  10:00:00")
         with pytest.raises(MissionRefusalError, match="author is not a string"):
             _from_text(tmp_path, _BLOCK.format(version="1", entries=entry))
+
+
+class TestMergeIntoTheBlock:
+    """Ethos accepts a merge that adds only the block's own keys."""
+
+    _HEAD = "round_decisions:\n  version: 1\n  entries:\n" + _WRITTEN_ENTRY
+
+    @pytest.mark.parametrize("operand", ["{}", "{version: 1}", "{entries: []}", "[]"])
+    def test_an_operand_of_the_blocks_own_keys_is_accepted(
+        self, tmp_path: Path, operand: str
+    ) -> None:
+        decisions = _from_text(tmp_path, self._HEAD + f"  <<: {operand}\n")
+        assert decisions.rounds() == {1}
+
+    @pytest.mark.parametrize(
+        "operand", ["{x: 1}", "[{version: 1}, {x: 1}]", "5", "[5]", "{<<: {}}"]
+    )
+    def test_any_other_operand_is_refused(self, tmp_path: Path, operand: str) -> None:
+        with pytest.raises(MissionRefusalError, match=r"from a merge|constructed"):
+            _from_text(tmp_path, self._HEAD + f"  <<: {operand}\n")
+
+    def test_a_field_that_exists_only_through_the_merge_is_refused(
+        self, tmp_path: Path
+    ) -> None:
+        text = "round_decisions:\n  <<: {version: 1}\n  entries: []\n"
+        with pytest.raises(MissionRefusalError, match="from a merge"):
+            _from_text(tmp_path, text)
+
+    def test_a_merge_key_spelled_with_its_tag_is_still_a_merge(
+        self, tmp_path: Path
+    ) -> None:
+        text = "round_decisions:\n  version: 1\n  !!merge <<: {x: 1}\n  entries: []\n"
+        with pytest.raises(MissionRefusalError, match="from a merge"):
+            _from_text(tmp_path, text)

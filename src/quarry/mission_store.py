@@ -13,6 +13,7 @@ from quarry.ethos_tree import EthosTree
 from quarry.failure_reason import FailureReason
 from quarry.mission_directory import MissionDirectory
 from quarry.path_guard import SealedTree, SealedTreeError
+from quarry.refusal import RefusalError
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
@@ -131,6 +132,13 @@ class MissionStore:
             raise ValueError(msg)
         return target
 
+    @staticmethod
+    def _frames(exc: Exception) -> str:
+        """Return a bug's frames, which quote no message; a refusal has none."""
+        if isinstance(exc, RefusalError):
+            return ""
+        return f"\n{FailureReason.frames(exc)}"
+
     def _scan(self, mission_dirs: Iterable[Path]) -> MissionScan:
         """Load each mission directory; one that fails to parse is one error line."""
         missions: list[MissionRecord] = []
@@ -143,6 +151,7 @@ class MissionStore:
             try:
                 missions.append(mission_dir.record(self._default_repo))
             except (OSError, yaml.YAMLError, ValueError) as exc:
-                logger.warning("missions: %s failed to load: %s", path, exc)
-                errors.append(FailureReason.line(str(path), exc))
+                line = FailureReason.line(str(path), exc)
+                logger.warning("missions: %s%s", line, self._frames(exc))
+                errors.append(line)
         return MissionScan(missions=tuple(missions), errors=tuple(errors))

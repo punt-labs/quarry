@@ -26,6 +26,7 @@ if TYPE_CHECKING:
 
 _KEY = "round_decisions"
 _VERSION = 1
+_BLOCK_KEYS = frozenset({"version", "entries"})
 _ENTRY_KEYS = frozenset({"id", "round", "created_at", "author", "recommendation"})
 
 
@@ -227,15 +228,30 @@ class RoundDecisions:
 
     @staticmethod
     def _require_literal_keys(block: Mapping[str, object]) -> None:
-        """Raise when the block merges keys in: ethos reads its literal nodes only.
+        """Raise unless a merge into the block adds nothing ethos would not read.
 
-        A ``version`` or ``entries`` that arrives through ``<<`` is no node of
-        the block, so ethos refuses the block (round_decisions.go:101).
+        Ethos reads the block's literal ``version`` and ``entries`` nodes
+        (round_decisions.go:101); a merge may only repeat those two keys, as a
+        mapping. A field that exists only through ``<<`` is no node of the
+        block, and an operand with any other key is an unknown field.
         """
-        keys = block.keys_as_written() if isinstance(block, SourceMapping) else ()
-        if "<<" in keys:
-            msg = f"contract.yaml: {_KEY} takes keys from a merge"
+        if isinstance(block, SourceMapping) and "<<" in block.keys_as_written():
+            RoundDecisions._require_block_merge(block)
+
+    @staticmethod
+    def _require_block_merge(block: SourceMapping) -> None:
+        """Raise unless the literal keys are present and each operand is the block's."""
+        literal = {key for key in block.keys_as_written() if key != "<<"}
+        operands = block.merge_operands()
+        is_known = all(map(RoundDecisions._is_block_operand, operands))
+        if not (literal >= _BLOCK_KEYS and is_known):
+            msg = f"contract.yaml: {_KEY} takes more than its keys from a merge"
             raise MissionRefusalError(msg)
+
+    @staticmethod
+    def _is_block_operand(operand: tuple[str | None, ...] | None) -> bool:
+        """Return whether a merge operand is a mapping of only the block's keys."""
+        return operand is not None and all(key in _BLOCK_KEYS for key in operand)
 
     @staticmethod
     def _entry(index: int, entry: object) -> RoundDecision:

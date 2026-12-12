@@ -2,13 +2,16 @@
 
 from __future__ import annotations
 
+import logging
 import re
 from typing import TYPE_CHECKING, ClassVar, Protocol, Self, cast, final, override
 
 import yaml
 
+from quarry.mission_nodes import Entry, NodeGraph
 from quarry.mission_refusal import MissionRefusalError
 from quarry.mission_rules import EthosRules
+from quarry.path_guard import SealedTreeEncodingError
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator, Mapping
@@ -17,11 +20,12 @@ if TYPE_CHECKING:
     from quarry.path_guard import PathGuard
 
 
+logger = logging.getLogger(__name__)
+
 _TIMESTAMP_TAG = "tag:yaml.org,2002:timestamp"
 _INT_TAG = "tag:yaml.org,2002:int"
 _MAP_TAG = "tag:yaml.org,2002:map"
 _SEQ_TAG = "tag:yaml.org,2002:seq"
-_MERGE_TAG = "tag:yaml.org,2002:merge"
 
 # Scalar resolution as yaml.v3 does it (YAML 1.2 core plus its documented
 # leniencies), not as PyYAML's YAML 1.1 does it: a bare ``no`` is a string,
@@ -34,6 +38,7 @@ _INT = re.compile(
 )
 _FLOAT = re.compile(r"^[-+]?(?:\.[0-9]+|[0-9]+(?:\.[0-9]*)?)(?:[eE][-+]?[0-9]+)?$")
 _FLOAT_WORD = re.compile(r"^(?:[-+]?\.(?:inf|Inf|INF)|\.(?:nan|NaN|NAN))$")
+_DAY_MINUTES = 24 * 60
 _QUOTED = re.compile(r"(['\"]).*?\1")
 _DAY = r"(?P<y>[0-9]{4})-(?P<mo>[0-9]{1,2})-(?P<d>[0-9]{1,2})"
 _CLOCK = r"(?P<h>[0-9]{1,2}):(?P<mi>[0-9]{1,2}):(?P<s>[0-9]{1,2})(?:[.,][0-9]+)?"
@@ -80,6 +85,17 @@ class _Timestamp:
         """Return whether *text* is a date or datetime that exists."""
         found = (m for f in _TIMESTAMP_FORMATS if (m := f.match(text)))
         return any(map(_Timestamp._exists, found))
+
+    @staticmethod
+    def exceeds_datetime(text: str) -> bool:
+        """Return whether *text* is a year 0 or a zone Python's datetime cannot hold."""
+        for pattern in _TIMESTAMP_FORMATS:
+            if found := pattern.match(text):
+                fields = found.groupdict()
+                hours, minutes = fields.get("oh"), fields.get("om")
+                zone = int(hours or 0) * 60 + int(minutes or 0)
+                return int(fields["y"]) == 0 or zone >= _DAY_MINUTES
+        return False
 
     @staticmethod
     def _exists(found: re.Match[str]) -> bool:
@@ -159,7 +175,7 @@ class _ScalarRules:
     )
 
     @staticmethod
-    def construct_int(loader: yaml.SafeLoader, node: yaml.ScalarNode) -> int:
+    def construct_int(loader: yaml.SafeLoader, node: yaml.ScalarNode) -> int | str:
         """Build an int as Go's ``ParseInt`` with base 0 reads it.
 
         That is ``0o``, ``0b`` and ``0x`` in either case, and a leading zero
@@ -170,7 +186,14 @@ class _ScalarRules:
             ("-", text[1:]) if text[:1] == "-" else ("", text.removeprefix("+"))
         )
         is_octal = body[:1] == "0" and body[1:2].isdigit()
-        return int(sign + body, 8 if is_octal else 0)
+        try:
+            return int(sign + body, 8 if is_octal else 0)
+        except ValueError:
+            if not body.isdecimal():
+                raise
+            # Python will not read thousands of decimal digits as an int. Ethos
+            # reads a string field from the text, so the text is what is kept.
+            return sign + body
 
     @classmethod
     def resolvers(cls) -> dict[str | None, list[tuple[str, _Matcher]]]:
@@ -212,12 +235,22 @@ class TimestampText(str):
             raise _RefusalError(msg)
         return cls(text)
 
-    def as_datetime_text(self) -> str:
-        """Return the text PyYAML's datetime gave, which earlier filings carry."""
+    def as_datetime_text(self, field: str) -> str:
+        """Return the text PyYAML's datetime gave, which earlier filings carry.
+
+        Go takes a year 0 and a zone up to 24:60, which ``datetime`` cannot
+        hold; those stay as written and *field* is logged, never the value.
+        Any other text PyYAML cannot read is a refusal.
+        """
+        text = str(self)
+        if _Timestamp.exceeds_datetime(text):
+            logger.info("missions: %s is a timestamp kept as written", field)
+            return text
         try:
-            return str(yaml.safe_load(str(self)))
+            return str(yaml.safe_load(text))
         except (yaml.YAMLError, ValueError):
-            return str(self)  # a year or zone PyYAML's datetime cannot hold
+            msg = f"{field} is a timestamp that cannot be read"
+            raise MissionRefusalError(msg) from None
 
 
 @final
@@ -265,21 +298,23 @@ class SourceMapping(dict[str, object]):
     stay native (an ``int`` for ``round``) because ethos requires ints there;
     only the string fields read :meth:`written`.
 
-    :attr:`_entries` is what the node itself wrote, taken before PyYAML merges
+    :attr:`_entries` is what the node itself wrote, read before PyYAML merged
     ``<<`` into it: a merge adds no entry, because ethos counts the nodes of
     the entry, not the fields merged into it. :attr:`_texts` is every scalar
     field's text after the merge, so a merged field keeps its spelling too.
     """
 
-    __slots__ = ("_entries", "_texts")
+    __slots__ = ("_entries", "_operands", "_texts")
 
-    _entries: tuple[tuple[str | None, str | None], ...]
+    _entries: tuple[Entry, ...]
+    _operands: tuple[tuple[str | None, ...] | None, ...]
     _texts: dict[str, str]
 
     def __new__(cls) -> Self:
         """Build an empty mapping with no recorded text."""
         self = super().__new__(cls)
         self._entries = ()
+        self._operands = ()
         self._texts = {}
         return self
 
@@ -287,97 +322,73 @@ class SourceMapping(dict[str, object]):
     def construct(cls, loader: yaml.SafeLoader, node: yaml.Node) -> Iterator[Self]:
         """Yield one, then fill it from a mapping node; PyYAML's constructor hook.
 
-        A key written twice is refused, as yaml.v3's decoder refuses it, a
-        ``<<`` merge key included, and so is a merge operand that repeats one.
+        The loader's :class:`NodeGraph` has already refused a key written twice,
+        in this node or in a merge operand.
         """
-        return cls._build(loader, node, strict=False)
-
-    @classmethod
-    def construct_strict(
-        cls, loader: yaml.SafeLoader, node: yaml.Node
-    ) -> Iterator[Self]:
-        """Build as :meth:`construct`, and refuse a key that is not a scalar.
-
-        That is what ``rejectDuplicateYAMLKeys`` adds (round_decisions.go:132).
-        """
-        return cls._build(loader, node, strict=True)
-
-    @classmethod
-    def _build(
-        cls, loader: yaml.SafeLoader, node: yaml.Node, *, strict: bool
-    ) -> Iterator[Self]:
         if not isinstance(node, yaml.MappingNode):
             raise _RefusalError.wrong_kind("mapping", node)
+        graph = cast("_GraphLoader", loader).graph()
         data = cls()
-        # Before construct_mapping: it flattens ``<<`` merges into the node.
-        cls._refuse_nested(node, strict=strict)
-        data._entries = cls._pairs(node)
-        data._refuse_repeats(strict=strict)
+        data._entries = graph.entries(node)
+        data._operands = graph.operands(node)
         yield data
         data.update(cast("dict[str, object]", loader.construct_mapping(node)))
         data._texts = {
             k: v for k, v in cls._pairs(node) if k is not None and v is not None
         }
 
-    @classmethod
-    def _pairs(
-        cls, node: yaml.MappingNode
-    ) -> tuple[tuple[str | None, str | None], ...]:
-        return tuple((cls._text(key), cls._text(value)) for key, value in node.value)
-
     @staticmethod
-    def _text(node: yaml.Node) -> str | None:
-        return node.value if isinstance(node, yaml.ScalarNode) else None
-
-    @classmethod
-    def _refuse_nested(cls, node: yaml.MappingNode, *, strict: bool) -> None:
-        """Refuse a repeat in each mapping a ``<<`` merge key names, at any depth.
-
-        PyYAML flattens an operand into its parent without building it, so no
-        constructor sees it; yaml.v3 decodes each operand as a mapping.
-        """
-        for operand in cls._operands(node):
-            cls._refuse_in(cls._pairs(operand), strict=strict)
-            cls._refuse_nested(operand, strict=strict)
-
-    @staticmethod
-    def _operands(node: yaml.MappingNode) -> Iterator[yaml.MappingNode]:
-        """Yield the mapping nodes the ``<<`` keys of *node* merge in."""
+    def _pairs(node: yaml.MappingNode) -> Iterator[tuple[str | None, str | None]]:
         for key, value in node.value:
-            if key.tag == _MERGE_TAG:
-                named = value.value if isinstance(value, yaml.SequenceNode) else [value]
-                yield from (n for n in named if isinstance(n, yaml.MappingNode))
-
-    def _refuse_repeats(self, *, strict: bool) -> None:
-        """Raise when a key is written twice, without naming it."""
-        self._refuse_in(self._entries, strict=strict)
-
-    @staticmethod
-    def _refuse_in(
-        entries: tuple[tuple[str | None, str | None], ...], *, strict: bool
-    ) -> None:
-        keys = [key for key, _ in entries]
-        if strict and None in keys:
-            msg = "a mapping has a key that is not a scalar"
-            raise _RefusalError(msg)
-        scalars = [key for key in keys if key is not None]
-        if len(set(scalars)) != len(scalars):
-            msg = "a mapping writes the same key twice"
-            raise _RefusalError(msg)
+            yield (
+                key.value if isinstance(key, yaml.ScalarNode) else None,
+                value.value if isinstance(value, yaml.ScalarNode) else None,
+            )
 
     def keys_as_written(self) -> tuple[str | None, ...]:
         """Return the keys the node wrote, a ``<<`` merge key included.
 
         ``None`` marks a key that is not a scalar.
         """
-        return tuple(key for key, _ in self._entries)
+        return tuple(entry.key for entry in self._entries)
+
+    def merge_operands(self) -> tuple[tuple[str | None, ...] | None, ...]:
+        """Return the keys each ``<<`` operand wrote; ``None`` is a non-mapping."""
+        return self._operands
 
     def written(self, key: str) -> str | None:
         """Return *key*'s scalar text as written; ``None`` when none is recorded."""
         return self._texts.get(key)
 
 
-class _RefusingLoader(yaml.SafeLoader):
+class _GraphLoader(yaml.SafeLoader):
+    """A ``SafeLoader`` that reads the composed document before it builds it.
+
+    The :class:`NodeGraph` is made before any constructor runs, so what it
+    reads is what the file wrote and PyYAML's flattening has not yet expanded.
+    """
+
+    _strict: ClassVar[bool] = False
+    _graph: NodeGraph
+
+    @override
+    def get_single_data(self) -> object:
+        """Return the document's value; a document ethos would refuse is refused."""
+        node = self.get_single_node()
+        if node is None:
+            return None
+        try:
+            self._graph = NodeGraph(node, strict=self._strict)
+        except MissionRefusalError as exc:
+            raise _RefusalError(str(exc)) from None
+        return self.construct_document(node)
+
+    def graph(self) -> NodeGraph:
+        """Return what the document's mapping nodes wrote."""
+        return self._graph
+
+
+class _RefusingLoader(_GraphLoader):
     """A ``SafeLoader`` whose construction errors are :class:`_RefusalError`."""
 
     @override
@@ -425,10 +436,7 @@ class _AliasFreeLoader(_MissionLoader):
     mapping here may not repeat any key or have a key that is not a scalar.
     """
 
-    yaml_constructors: ClassVar[dict[str | None, Callable[..., object]]] = {
-        **_MissionLoader.yaml_constructors,
-        _MAP_TAG: SourceMapping.construct_strict,
-    }
+    _strict = True
 
     @override
     def compose_node(self, parent: yaml.Node | None, index: int) -> yaml.Node | None:
@@ -524,6 +532,9 @@ class MissionFile:
             raise _RefusalError.from_syntax(name, exc) from None
         except RecursionError:
             msg = f"{name}: a mission file nests too deeply"
+            raise _RefusalError(msg) from None
+        except SealedTreeEncodingError:
+            msg = f"{name}: the file is not valid UTF-8"
             raise _RefusalError(msg) from None
 
     def _load(self, text: str) -> object:

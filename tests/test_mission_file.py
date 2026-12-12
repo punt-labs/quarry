@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import logging
+import time
 from typing import TYPE_CHECKING
 
 import pytest
@@ -397,3 +399,89 @@ class TestMergedScalarSpelling:
         (entry,) = _file(tmp_path, text).entries("results")
         assert isinstance(entry, SourceMapping)
         assert entry.written("author") == "0x10"
+
+
+def _bomb(depth: int) -> str:
+    """Return a results file whose merges expand to 2**depth nodes."""
+    node = "&L0 {x: 1}"
+    for level in range(1, depth + 1):
+        node = f"&L{level} {{<<: [{node}, *L{level - 1}]}}"
+    return f"results:\n- <<: {node}\n  round: 1\n  author: a\n  verdict: pass\n"
+
+
+def _wide(depth: int) -> str:
+    lines = ["x0: &a0 {k0: v}"]
+    for level in range(1, depth + 1):
+        operands = ", ".join([f"*a{level - 1}"] * 8)
+        lines.append(f"x{level}: &a{level} {{<<: [{operands}], k{level}: v}}")
+    return "\n".join(lines) + "\nresults: []\n"
+
+
+class TestAliasBudget:
+    """Ethos refuses excessive aliasing; so must a file that expands as one."""
+
+    @pytest.mark.parametrize("text", [_bomb(16), _bomb(22), _wide(9)])
+    def test_an_expanding_document_is_refused_quickly(
+        self, tmp_path: Path, text: str
+    ) -> None:
+        started = time.perf_counter()
+        with pytest.raises(ValueError, match="excessive aliasing"):
+            _file(tmp_path, text).mapping()
+        assert time.perf_counter() - started < 2.0
+
+    def test_modest_aliasing_is_read(self, tmp_path: Path) -> None:
+        text = "a: &a {x: 1}\nb: {<<: *a}\nc: {<<: *a}\n"
+        assert _file(tmp_path, text).mapping()["c"] == {"x": 1}
+
+
+class TestMergeOperandsAreReadAsWritten:
+    def test_an_inherited_key_is_no_repeat(self, tmp_path: Path) -> None:
+        text = (
+            "d: &d {author: q, verdict: pass, round: 1}\n"
+            "a: &a {<<: *d, author: z}\n"
+            "results:\n- <<: *a\n  round: 1\n"
+        )
+        (entry,) = _file(tmp_path, text).entries("results")
+        assert entry["author"] == "z"
+
+
+class TestHugeDecimalIsText:
+    def test_a_5000_digit_author_is_its_written_text(self, tmp_path: Path) -> None:
+        digits = "7" * 5000
+        text = f"results:\n- round: 1\n  author: {digits}\n  verdict: pass\n"
+        (entry,) = _file(tmp_path, text).entries("results")
+        assert RoundEntry.required(entry, "author", "results.yaml") == digits
+
+    def test_a_5000_digit_round_is_still_not_an_integer(self, tmp_path: Path) -> None:
+        text = f"results:\n- round: {'7' * 5000}\n  author: a\n"
+        (entry,) = _file(tmp_path, text).entries("results")
+        with pytest.raises(ValueError, match="round must be an integer"):
+            RoundEntry.round_number(entry, "results.yaml")
+
+
+class TestTimestampFallback:
+    def test_the_normal_form_is_unchanged(self) -> None:
+        stamp = TimestampText("2026-09-09T05:14:15Z")
+        assert stamp.as_datetime_text("created_at") == "2026-09-09 05:14:15+00:00"
+
+    @pytest.mark.parametrize(
+        "text", ["0000-09-09T05:14:15Z", "2026-09-09T05:14:15+24:30"]
+    )
+    def test_go_only_timestamps_stay_as_written_and_log_the_field(
+        self, text: str, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        with caplog.at_level(logging.INFO, logger="quarry.mission_file"):
+            assert TimestampText(text).as_datetime_text("created_at") == text
+        assert "created_at" in caplog.text
+        assert text not in caplog.text
+
+    def test_any_other_failure_is_a_refusal(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        def broken(_: str) -> object:
+            raise ValueError("SECRET")
+
+        monkeypatch.setattr(yaml, "safe_load", broken)
+        with pytest.raises(ValueError, match="created_at is a timestamp") as raised:
+            TimestampText("2026-09-09T05:14:15Z").as_datetime_text("created_at")
+        assert "SECRET" not in str(raised.value)

@@ -63,7 +63,7 @@ class MissionContract:
         ``2026-09-09 05:50:07+00:00``; changing it would refile every round.
         """
         if isinstance(value, TimestampText):
-            return value.as_datetime_text()
+            return value.as_datetime_text("created_at")
         if not isinstance(value, str):
             kind = RoundEntry.describe(value)
             msg = f"contract.yaml: created_at is not a string (got {kind})"
