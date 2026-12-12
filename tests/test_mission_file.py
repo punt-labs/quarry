@@ -16,6 +16,7 @@ from quarry.mission_file import (
     SourceSequence,
     TimestampText,
 )
+from quarry.mission_nodes import NodeGraph
 from quarry.mission_round_parts import RoundEntry
 from quarry.path_guard import FOLLOW_SYMLINKS
 
@@ -620,3 +621,21 @@ class TestPlainDecimalsResolveAsGoDoes:
         self, tmp_path: Path, digits: str, kind: type
     ) -> None:
         assert type(_file(tmp_path, f"x: {digits}\n").mapping()["x"]) is kind
+
+
+class TestMergeSequencesAreWalkedInLinearTime:
+    """Each operand of a ``<<`` sequence is read once, however many there are."""
+
+    def test_a_64000_operand_merge_is_walked_in_under_two_seconds(self) -> None:
+        operands = ", ".join(f"{{k{i}: {i}}}" for i in range(64000))
+        root = yaml.compose(f"x: {{<<: [{operands}]}}\n", Loader=yaml.SafeLoader)
+        started = time.perf_counter()
+        NodeGraph(root, strict=True)
+        assert time.perf_counter() - started < 2.0
+
+    def test_keys_set_in_a_nested_operand_still_shadow_a_later_one(
+        self, tmp_path: Path
+    ) -> None:
+        text = "results:\n- &r {a: 1, p: kept, <<: {b: 2, <<: {p: *r}}}\n"
+        (entry,) = _file(tmp_path, text).entries("results")
+        assert entry["p"] == "kept"

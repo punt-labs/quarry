@@ -98,7 +98,7 @@ class NodeGraph:
         """
         return tuple(op for group in self._operands[id(node)] for op in group)
 
-    def _walk(self, node: yaml.Node, merged: frozenset[str] | None = None) -> int:
+    def _walk(self, node: yaml.Node, merged: set[str] | None = None) -> int:
         """Return the decodes *node* costs; each node is walked once.
 
         *merged* is set for a merge operand: the keys already set where it
@@ -135,7 +135,7 @@ class NodeGraph:
         self._aliased += seen
         self._refuse_aliasing(self._count)
 
-    def _merge_keys(self, node: yaml.MappingNode, merged: frozenset[str] | None) -> int:
+    def _merge_keys(self, node: yaml.MappingNode, merged: set[str] | None) -> int:
         """Return the decodes of the keys yaml.v3 reads again where it merges.
 
         It does so once, at the outermost mapping that merges.
@@ -150,37 +150,47 @@ class NodeGraph:
         return any(key.tag == _MERGE_TAG for key, _ in node.value)
 
     def _children(
-        self, node: yaml.Node, merged: frozenset[str] | None
-    ) -> Iterator[tuple[yaml.Node, frozenset[str] | None]]:
+        self, node: yaml.Node, merged: set[str] | None
+    ) -> Iterator[tuple[yaml.Node, set[str] | None]]:
         """Yield what yaml.v3 decodes under *node*, with the keys already set.
 
-        A merge operand is given the keys set before it, and its own values
-        under those keys are skipped: the first to set a key wins.
+        A merge operand is given the one set of keys set so far, and its own
+        values under those keys are skipped: the first to set a key wins.
         """
         if isinstance(node, yaml.MappingNode):
-            return self._under_mapping(node, merged or frozenset())
+            return self._under_mapping(node, merged)
         if isinstance(node, yaml.SequenceNode):
             return self._under_sequence(node, merged)
         return iter(())
 
     def _under_mapping(
-        self, node: yaml.MappingNode, skip: frozenset[str]
-    ) -> Iterator[tuple[yaml.Node, frozenset[str] | None]]:
-        taken = skip | self._written(node)
+        self, node: yaml.MappingNode, skip: set[str] | None
+    ) -> Iterator[tuple[yaml.Node, set[str] | None]]:
         for key, value in node.value:
             yield key, None
-            if key.tag == _MERGE_TAG:
-                yield value, taken
-            elif self._text(key) not in skip:
+            if key.tag != _MERGE_TAG and (skip is None or self._text(key) not in skip):
                 yield value, None
+        # After the plain values: a mapping's own keys do not shadow its own
+        # values, only what it merges.
+        yield from self._merged_values(node, skip)
+
+    def _merged_values(
+        self, node: yaml.MappingNode, skip: set[str] | None
+    ) -> Iterator[tuple[yaml.Node, set[str]]]:
+        merges = [value for key, value in node.value if key.tag == _MERGE_TAG]
+        taken = set() if skip is None else skip
+        if merges:
+            taken.update(self._written(node))
+        for value in merges:
+            yield value, taken
 
     def _under_sequence(
-        self, node: yaml.SequenceNode, merged: frozenset[str] | None
-    ) -> Iterator[tuple[yaml.Node, frozenset[str] | None]]:
+        self, node: yaml.SequenceNode, merged: set[str] | None
+    ) -> Iterator[tuple[yaml.Node, set[str] | None]]:
         for item in node.value:
             yield item, merged
             if merged is not None:
-                merged |= self._written(item)
+                merged.update(self._written(item))
 
     def _written(self, node: yaml.Node) -> frozenset[str]:
         if not isinstance(node, yaml.MappingNode):
