@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING, Self, final
 
 from quarry.mission_decisions import RoundDecision, RoundDecisions
 from quarry.mission_file import TimestampText
+from quarry.mission_refusal import MissionRefusalError
 from quarry.mission_round_parts import RoundEntry
 
 if TYPE_CHECKING:
@@ -66,7 +67,7 @@ class MissionContract:
         if not isinstance(value, str):
             kind = RoundEntry.describe(value)
             msg = f"contract.yaml: created_at is not a string (got {kind})"
-            raise ValueError(msg)
+            raise MissionRefusalError(msg)
         return value
 
     @property
@@ -83,8 +84,8 @@ class MissionContract:
     def _required(mapping: Mapping[str, object], key: str) -> str:
         value = mapping.get(key)
         if not isinstance(value, str) or not value.strip():
-            msg = f"contract field {key!r} is missing or blank"
-            raise ValueError(msg)
+            msg = f"contract.yaml: {key} is missing or blank"
+            raise MissionRefusalError(msg)
         return value
 
     @staticmethod
@@ -98,8 +99,11 @@ class MissionContract:
     @staticmethod
     def _current_round(value: object) -> int:
         if isinstance(value, bool) or not isinstance(value, int):
-            msg = f"contract field 'current_round' must be an integer, got {value!r}"
-            raise ValueError(msg)
+            msg = (
+                "contract.yaml: current_round must be an integer "
+                f"(got {RoundEntry.describe(value)})"
+            )
+            raise MissionRefusalError(msg)
         return RoundDecisions.checked_current_round(value)
 
 

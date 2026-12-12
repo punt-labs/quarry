@@ -4,7 +4,10 @@ from __future__ import annotations
 
 import calendar
 import re
+from collections.abc import Mapping
 from typing import final
+
+from quarry.mission_refusal import MissionRefusalError
 
 _RECOMMENDATIONS = frozenset({"continue", "advance", "pivot", "stop", "escalate"})
 _VERDICTS = frozenset({"pass", "fail", "escalate"})
@@ -13,9 +16,9 @@ _VERDICTS = frozenset({"pass", "fail", "escalate"})
 # fractional seconds, and a zone of Z or an hh:mm offset. Its range checks are
 # applied in _is_rfc3339.
 _RFC3339 = re.compile(
-    r"^(?P<y>[0-9]{4})-(?P<mo>[0-9]{2})-(?P<d>[0-9]{2})T"
+    r"\A(?P<y>[0-9]{4})-(?P<mo>[0-9]{2})-(?P<d>[0-9]{2})T"
     r"(?P<h>[0-9]{1,2}):(?P<mi>[0-9]{2}):(?P<s>[0-9]{2})(?:[.,][0-9]+)?"
-    r"(?:Z|[-+](?P<oh>[0-9]{2}):(?P<om>[0-9]{2}))$"
+    r"(?:Z|[-+](?P<oh>[0-9]{2}):(?P<om>[0-9]{2}))\Z"
 )
 _DAYS = (31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31)
 
@@ -35,7 +38,7 @@ class EthosRules:
         """Return *text* if it is a recommendation ethos accepts (reflection.go:150)."""
         if text not in _RECOMMENDATIONS:
             msg = f"{where}: recommendation is not one of the five ethos accepts"
-            raise ValueError(msg)
+            raise MissionRefusalError(msg)
         return text
 
     @staticmethod
@@ -43,7 +46,7 @@ class EthosRules:
         """Return *text* if it is a verdict ethos accepts (result.go:194)."""
         if text not in _VERDICTS:
             msg = f"{where}: verdict is not one of pass, fail, escalate"
-            raise ValueError(msg)
+            raise MissionRefusalError(msg)
         return text
 
     @staticmethod
@@ -51,7 +54,7 @@ class EthosRules:
         """Return *text* if it parses as RFC 3339 (round_decisions.go:63)."""
         if not EthosRules._is_rfc3339(text):
             msg = f"{where}: created_at is not an RFC 3339 timestamp"
-            raise ValueError(msg)
+            raise MissionRefusalError(msg)
         return text
 
     @staticmethod
@@ -65,10 +68,10 @@ class EthosRules:
         if found is None:
             return False
         fields = {k: int(v) for k, v in found.groupdict(default="0").items()}
-        return EthosRules._day_exists(fields) and EthosRules._clock_in_range(fields)
+        return EthosRules.day_exists(fields) and EthosRules.clock_in_range(fields)
 
     @staticmethod
-    def _day_exists(fields: dict[str, int]) -> bool:
+    def day_exists(fields: Mapping[str, int]) -> bool:
         """Return whether the year, month and day name a day Go accepts."""
         month = fields["mo"]
         if not 1 <= month <= 12:
@@ -77,7 +80,7 @@ class EthosRules:
         return 1 <= fields["d"] <= longest
 
     @staticmethod
-    def _clock_in_range(fields: dict[str, int]) -> bool:
+    def clock_in_range(fields: Mapping[str, int]) -> bool:
         """Return whether the clock and the zone are within Go's ranges."""
         return (
             fields["h"] <= 23

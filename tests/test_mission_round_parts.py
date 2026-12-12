@@ -269,3 +269,17 @@ class TestWorkerResultCreatedAt:
 
     def test_an_absent_created_at_is_accepted(self) -> None:
         WorkerResult.from_mapping(self._BASE)
+
+    @pytest.mark.parametrize(
+        "padded",
+        [
+            " 2026-09-09T05:50:07Z",
+            "2026-09-09T05:50:07Z ",
+            "2026-09-09T05:50:07Z\n",
+            " ",
+        ],
+    )
+    def test_a_padded_created_at_is_refused(self, padded: str) -> None:
+        """Ethos parses the text unmodified (result.go:206)."""
+        with pytest.raises(ValueError, match="created_at is not an RFC 3339"):
+            WorkerResult.from_mapping({**self._BASE, "created_at": padded})

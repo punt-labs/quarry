@@ -52,6 +52,14 @@ _ALLOWED: dict[str, int] = {
     "daemon/ingest_refusal.py": 1,  # the factory: its callers pass fixed reasons
     "daemon/thread_call.py": 1,  # the caller's stop reason: a fixed phrase of the run
     "extractors/sheet_tables.py": 0,
+    # Mission files: a file name, a schema field name, a round number and the
+    # kind of a YAML node.  Never a value, a key as written or a source line;
+    # tests/test_mission_file.py and test_mission_store.py pin that.
+    "mission_decisions.py": 17,
+    "mission_file.py": 11,
+    "mission_records.py": 3,
+    "mission_round_parts.py": 9,
+    "mission_rules.py": 3,
 }
 
 

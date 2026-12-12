@@ -8,6 +8,7 @@ from itertools import repeat
 from typing import TYPE_CHECKING, Self, final
 
 from quarry.mission_file import SourceMapping, SourceSequence, TimestampText
+from quarry.mission_refusal import MissionRefusalError
 from quarry.mission_rules import EthosRules
 
 if TYPE_CHECKING:
@@ -66,7 +67,7 @@ class RoundEntry:
         text = RoundEntry.string(mapping, key, source)
         if not text.strip():
             msg = f"{source}: {key} is blank"
-            raise ValueError(msg)
+            raise MissionRefusalError(msg)
         return text
 
     @staticmethod
@@ -89,7 +90,7 @@ class RoundEntry:
         value = mapping[key]
         if not isinstance(value, (str, int, float)):
             msg = f"{source}: {key} is not a string (got {RoundEntry.describe(value)})"
-            raise ValueError(msg)
+            raise MissionRefusalError(msg)
         text = RoundEntry._canonical(value)
         if isinstance(mapping, SourceMapping):
             return mapping.written(key, text)
@@ -106,7 +107,7 @@ class RoundEntry:
         value = mapping.get("round")
         if isinstance(value, bool) or not isinstance(value, int):
             msg = f"round must be an integer (got {RoundEntry.describe(value)})"
-            raise ValueError(msg)
+            raise MissionRefusalError(msg)
         return RoundEntry._from_one(value)
 
     @staticmethod
@@ -114,7 +115,7 @@ class RoundEntry:
         """Return *number*, raising when it is below 1."""
         if number < 1:
             msg = f"round {number} is below 1"
-            raise ValueError(msg)
+            raise MissionRefusalError(msg)
         return number
 
     @staticmethod
@@ -140,7 +141,7 @@ class RoundEntry:
         """Pair each item of the list *value* with its text as written, if kept."""
         if not isinstance(value, list):
             msg = f"{source}: {key} is not a list (got {RoundEntry.describe(value)})"
-            raise ValueError(msg)
+            raise MissionRefusalError(msg)
         texts = value.written() if isinstance(value, SourceSequence) else repeat(None)
         return list(zip(value, texts, strict=False))
 
@@ -152,7 +153,7 @@ class RoundEntry:
         if not isinstance(item, (str, int, float)):
             kind = RoundEntry.describe(item)
             msg = f"{source}: {key} has an item that is not a string (got {kind})"
-            raise ValueError(msg)
+            raise MissionRefusalError(msg)
         return RoundEntry._written_or_canonical(item, written)
 
     @staticmethod
@@ -182,7 +183,7 @@ class RoundEntry:
         word = _BOOL_WORDS.get(value) if isinstance(value, str) else None
         if word is None:
             msg = f"{source}: {key} is not a bool (got {RoundEntry.describe(value)})"
-            raise ValueError(msg)
+            raise MissionRefusalError(msg)
         return word
 
     @staticmethod
@@ -198,7 +199,7 @@ class RoundEntry:
         number = RoundEntry._real(value, key, source)
         if not 0.0 <= number <= 1.0:
             msg = f"{source}: {key} is outside 0 to 1"
-            raise ValueError(msg)
+            raise MissionRefusalError(msg)
         return number
 
     @staticmethod
@@ -206,7 +207,7 @@ class RoundEntry:
         """Return a number as a float; any other kind raises, naming the kind."""
         if isinstance(value, bool) or not isinstance(value, (int, float)):
             msg = f"{source}: {key} is not a number (got {RoundEntry.describe(value)})"
-            raise ValueError(msg)
+            raise MissionRefusalError(msg)
         return RoundEntry._float(value)
 
     @staticmethod
@@ -222,8 +223,11 @@ class RoundEntry:
 
     @staticmethod
     def stamp(mapping: Mapping[str, object], key: str, source: str) -> str:
-        """Return *key* stripped; absent or null is ``""``, else it must be RFC 3339."""
-        text = RoundEntry.optional_string(mapping, key, source).strip()
+        """Return *key* as written; absent or null is ``""``, else it is RFC 3339.
+
+        Ethos parses the text unmodified (result.go:206), so padding is refused.
+        """
+        text = RoundEntry.optional_string(mapping, key, source)
         return EthosRules.created_at(text, source) if text else text
 
 

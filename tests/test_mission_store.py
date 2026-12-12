@@ -186,14 +186,16 @@ class TestScanErrors:
             "mission_id: m-2026-09-30-002\ncurrent_round: 1\n"
         )
         scan = _store(repo).scan()
-        assert any(e.endswith(": internal error: ValueError") for e in scan.errors)
+        assert any(
+            e.endswith("contract.yaml: worker is missing or blank") for e in scan.errors
+        )
 
     def test_non_integer_round_is_collected(self, repo: Path) -> None:
         results = self._missions_dir(repo) / CLOSED_MISSION / "results.yaml"
         results.write_text("results:\n  - round: two\n")
         scan = _store(repo).scan()
         assert any(
-            CLOSED_MISSION in e and e.endswith("internal error: ValueError")
+            CLOSED_MISSION in e and e.endswith("round must be an integer (got str)")
             for e in scan.errors
         )
         assert [m.contract.mission_id for m in scan.missions] == [OPEN_MISSION]
@@ -203,14 +205,16 @@ class TestScanErrors:
             "- a\n"
         )
         scan = _store(repo).scan()
-        assert any(e.endswith(": internal error: ValueError") for e in scan.errors)
+        assert any(e.endswith("contract.yaml is not a mapping") for e in scan.errors)
 
     def test_non_list_results_is_collected(self, repo: Path) -> None:
         (self._missions_dir(repo) / CLOSED_MISSION / "results.yaml").write_text(
             "results: nope\n"
         )
         scan = _store(repo).scan()
-        assert any(e.endswith(": internal error: ValueError") for e in scan.errors)
+        assert any(
+            e.endswith("results.yaml: 'results' is not a list") for e in scan.errors
+        )
 
     def test_the_detail_is_logged_for_the_operator(
         self, repo: Path, caplog: pytest.LogCaptureFixture
@@ -231,7 +235,7 @@ class TestScanErrors:
             "results: nope\n"
         )
         scan = _store(repo).scan()
-        assert not any("nope" in e or "is not a list" in e for e in scan.errors)
+        assert not any("nope" in e for e in scan.errors)
 
     def test_stray_files_in_the_tree_are_ignored(self, repo: Path) -> None:
         (self._missions_dir(repo) / "missions.jsonl").write_text("{}\n")
@@ -423,3 +427,74 @@ class TestAliasesFollowEthos:
             "results:\n  - &a {round: 1, author: a, verdict: pass}\n  - *a\n"
         )
         assert not _store(repo).scan().errors
+
+
+class TestScanLinesAreValueFree:
+    """Whatever a file holds, the scan's error line and log carry no file text."""
+
+    _SCANNER = "mission_id: m\nsecret: 'PRIVATE PROSE unterminated\n"
+    _TAB = "mission_id: m\nkey:\n\tPRIVATE: 1\n"
+    _PARSER = "a: [PRIVATE,\n b: }\n"
+    _COMPOSER = "a: *PRIVATE\n"
+    _DEEP = "a: " + "[" * 3000 + "]" * 3000 + "\n"
+
+    def _missions_dir(self, repo: Path) -> Path:
+        return repo / ".punt-labs" / "ethos" / "missions"
+
+    @pytest.mark.parametrize(
+        "text",
+        [_SCANNER, _TAB, _PARSER, _COMPOSER, "k: !PRIVATE x\n", "? [a]\n: PRIVATE\n"],
+    )
+    def test_a_yaml_error_names_no_source_text(
+        self, repo: Path, caplog: pytest.LogCaptureFixture, text: str
+    ) -> None:
+        (self._missions_dir(repo) / CLOSED_MISSION / "contract.yaml").write_text(text)
+        with caplog.at_level(logging.WARNING, logger="quarry.mission_store"):
+            scan = _store(repo).scan()
+        assert [m.contract.mission_id for m in scan.missions] == [OPEN_MISSION]
+        assert len(scan.errors) == 1
+        assert "PRIVATE" not in scan.errors[0] + caplog.text
+        assert "line " not in caplog.text
+        assert "contract.yaml" in scan.errors[0]
+
+    def test_a_repeated_key_is_not_named(self, repo: Path) -> None:
+        path = self._missions_dir(repo) / CLOSED_MISSION
+        (path / "contract.yaml").write_text("PRIVATEKEY: 1\nPRIVATEKEY: 2\n")
+        (line,) = _store(repo).scan().errors
+        assert line == (f"{path}: contract.yaml: a mapping writes the same key twice")
+
+    def test_a_field_rule_refusal_reaches_the_line_as_its_own_text(
+        self, repo: Path
+    ) -> None:
+        path = self._missions_dir(repo) / CLOSED_MISSION
+        (path / "results.yaml").write_text(
+            "results:\n  - round: 1\n    author: a\n    verdict: maybe\n"
+        )
+        (line,) = _store(repo).scan().errors
+        assert line == (
+            f"{path}: results.yaml: verdict is not one of pass, fail, escalate"
+        )
+
+    def test_a_contract_current_round_error_names_the_kind_only(
+        self, repo: Path
+    ) -> None:
+        path = self._missions_dir(repo) / CLOSED_MISSION
+        contract = (path / "contract.yaml").read_text()
+        (path / "contract.yaml").write_text(
+            contract.replace("current_round: 2", "current_round: PRIVATEROUND")
+        )
+        (line,) = _store(repo).scan().errors
+        assert line == (
+            f"{path}: contract.yaml: current_round must be an integer (got str)"
+        )
+
+    def test_a_deeply_nested_file_costs_one_mission_not_the_scan(
+        self, repo: Path
+    ) -> None:
+        path = self._missions_dir(repo) / CLOSED_MISSION
+        (path / "contract.yaml").write_text(self._DEEP)
+        scan = _store(repo).scan()
+        assert [m.contract.mission_id for m in scan.missions] == [OPEN_MISSION]
+        assert scan.errors == (
+            f"{path}: contract.yaml: a mission file nests too deeply",
+        )

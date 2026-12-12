@@ -15,6 +15,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Final, Self, cast, final
 
 from quarry.mission_file import SourceMapping, TimestampText
+from quarry.mission_refusal import MissionRefusalError
 from quarry.mission_round_parts import RoundEntry
 from quarry.mission_rules import EthosRules
 
@@ -72,7 +73,7 @@ class RoundDecisions:
         for decision in decisions:
             if decision.round in by_round:
                 msg = f"contract.yaml: {_KEY} round {decision.round} is decided twice"
-                raise ValueError(msg)
+                raise MissionRefusalError(msg)
             by_round[decision.round] = decision
         self._by_round = by_round
         self._recorded = recorded
@@ -148,13 +149,13 @@ class RoundDecisions:
         """
         if current_round < 1:
             msg = f"contract.yaml: current_round {current_round} is below 1"
-            raise ValueError(msg)
+            raise MissionRefusalError(msg)
         if current_round > cls.MAX_ROUNDS:
             msg = (
                 f"contract.yaml: current_round {current_round} is above the "
                 f"limit of {cls.MAX_ROUNDS} rounds"
             )
-            raise ValueError(msg)
+            raise MissionRefusalError(msg)
         return current_round
 
     def _check_history(self, current_round: int) -> None:
@@ -176,20 +177,20 @@ class RoundDecisions:
                 f"contract.yaml: {_KEY} has no decision for crossed round "
                 f"{self._first_gap(crossed)}"
             )
-            raise ValueError(msg)
+            raise MissionRefusalError(msg)
 
     @staticmethod
     def _check_round(number: int, current_round: int) -> None:
         """Raise unless decided round *number* lies in 1 .. *current_round*."""
         if number < 1:
             msg = f"contract.yaml: {_KEY} round {number} is below 1"
-            raise ValueError(msg)
+            raise MissionRefusalError(msg)
         if number > current_round:
             msg = (
                 f"contract.yaml: {_KEY} round {number} is past "
                 f"current_round {current_round}"
             )
-            raise ValueError(msg)
+            raise MissionRefusalError(msg)
 
     @staticmethod
     def _first_gap(crossed: list[int]) -> int:
@@ -204,13 +205,13 @@ class RoundDecisions:
         """Return the block's entry list after checking its shape and version."""
         if not isinstance(block, dict):
             msg = f"contract.yaml: {_KEY} is not a mapping"
-            raise ValueError(msg)
+            raise MissionRefusalError(msg)
         fields = cast("dict[str, object]", block)
         RoundDecisions._require_version(block)
         entries = fields.get("entries")
         if not isinstance(entries, list):
             msg = f"contract.yaml: {_KEY} 'entries' is not a list"
-            raise ValueError(msg)
+            raise MissionRefusalError(msg)
         return cast("list[object]", entries)
 
     @staticmethod
@@ -235,13 +236,13 @@ class RoundDecisions:
                 f"contract.yaml: {_KEY} version must be {_VERSION} "
                 f"(got {RoundEntry.describe(version)})"
             )
-            raise ValueError(msg)
+            raise MissionRefusalError(msg)
 
     @staticmethod
     def _entry(index: int, entry: object) -> RoundDecision:
         if not isinstance(entry, dict):
             msg = f"contract.yaml: {_KEY} entry {index} is not a mapping"
-            raise ValueError(msg)
+            raise MissionRefusalError(msg)
         fields = cast("dict[str, object]", entry)
         RoundDecisions._refuse_extra_keys(index, fields)
         where = f"contract.yaml: {_KEY} entry {index}"
@@ -249,11 +250,12 @@ class RoundDecisions:
             round=RoundEntry.round_number(fields),
             author=RoundDecisions._text(index, fields, "author"),
             recommendation=EthosRules.recommendation(
-                RoundDecisions._text(index, fields, "recommendation"), where
+                RoundDecisions._text(index, fields, "recommendation", strip=False),
+                where,
             ),
             decision_id=RoundDecisions._keyed_text(index, fields, "id"),
             created_at=EthosRules.created_at(
-                RoundDecisions._text(index, fields, "created_at"), where
+                RoundDecisions._text(index, fields, "created_at", strip=False), where
             ),
         )
 
@@ -272,19 +274,24 @@ class RoundDecisions:
         )
         if any(key not in _ENTRY_KEYS for key in written):
             msg = f"contract.yaml: {_KEY} entry {index} has an unexpected key"
-            raise ValueError(msg)
+            raise MissionRefusalError(msg)
 
     @staticmethod
-    def _text(index: int, entry: Mapping[str, object], field: str) -> str:
-        """Return a required string field, stripped; anything else is corruption.
+    def _text(
+        index: int, entry: Mapping[str, object], field: str, *, strip: bool = True
+    ) -> str:
+        """Return a required string field, stripped unless *strip* is false.
+
+        A field ethos validates as written (round_decisions.go:60-63) is read
+        with *strip* false, so padding is refused as ethos refuses it.
 
         Ethos writes both fields as non-blank strings. Coercing a number or a
         missing value to text would file an attribution ethos never made.
         """
-        text = RoundDecisions._optional_text(index, entry, field)
+        text = RoundDecisions._optional_text(index, entry, field, strip=strip)
         if not text:
             msg = f"contract.yaml: {_KEY} entry {index} has no {field}"
-            raise ValueError(msg)
+            raise MissionRefusalError(msg)
         return text
 
     @staticmethod
@@ -296,11 +303,13 @@ class RoundDecisions:
         """
         if field not in entry:
             msg = f"contract.yaml: {_KEY} entry {index} has no {field}"
-            raise ValueError(msg)
+            raise MissionRefusalError(msg)
         return RoundDecisions._optional_text(index, entry, field)
 
     @staticmethod
-    def _optional_text(index: int, entry: Mapping[str, object], field: str) -> str:
+    def _optional_text(
+        index: int, entry: Mapping[str, object], field: str, *, strip: bool = True
+    ) -> str:
         """Return a string field, stripped, or ``""`` when absent; else corruption.
 
         An explicit null is not an absent key: ethos rejects it.
@@ -315,5 +324,5 @@ class RoundDecisions:
                 f"contract.yaml: {_KEY} entry {index} {field} is not a string "
                 f"(got {RoundEntry.describe(value)})"
             )
-            raise ValueError(msg)
-        return value.strip()
+            raise MissionRefusalError(msg)
+        return value.strip() if strip else value

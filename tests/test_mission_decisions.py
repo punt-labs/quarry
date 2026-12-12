@@ -19,7 +19,7 @@ _ENTRY: dict[str, object] = {
     "round": 2,
     "created_at": "2026-09-09T05:50:07Z",
     "author": "rmh",
-    "recommendation": "  continue  ",
+    "recommendation": "continue",
 }
 _FIRST: dict[str, object] = {**_ENTRY, "round": 1, "recommendation": "pivot"}
 
@@ -37,7 +37,7 @@ class TestFromContract:
         assert decisions.recorded
         assert decisions.for_round(1) is None
 
-    def test_entry_is_indexed_by_round_and_trimmed(self) -> None:
+    def test_entry_is_indexed_by_round(self) -> None:
         decisions = RoundDecisions.from_contract(
             {"round_decisions": {"version": 1, "entries": [_FIRST, _ENTRY]}},
             current_round=2,
@@ -234,7 +234,14 @@ class TestDecisionEntryRules:
         assert "secret" not in str(raised.value)
 
     @pytest.mark.parametrize(
-        "stamp", ["yesterday", "2026-09-09 05:50:07", "2026-02-30T00:00:00Z"]
+        "stamp",
+        [
+            "yesterday",
+            "2026-09-09 05:50:07",
+            "2026-02-30T00:00:00Z",
+            " 2026-09-09T05:50:07Z",
+            "2026-09-09T05:50:07Z ",
+        ],
     )
     def test_a_created_at_that_is_not_rfc3339_is_refused(self, stamp: str) -> None:
         with pytest.raises(ValueError, match="created_at is not an RFC 3339") as raised:
@@ -257,6 +264,30 @@ def _from_text(tmp_path: Path, text: str) -> RoundDecisions:
     path.write_text(text)
     contract = MissionFile(path, FOLLOW_SYMLINKS).mapping()
     return RoundDecisions.from_contract(contract, current_round=2)
+
+
+class TestPaddedFieldsAreRefused:
+    """Ethos checks a decision's recommendation and created_at unmodified."""
+
+    @pytest.mark.parametrize("field", ["recommendation", "created_at"])
+    def test_a_padded_field_is_refused(self, tmp_path: Path, field: str) -> None:
+        entry = _WRITTEN_ENTRY.replace(
+            "recommendation: pivot" if field == "recommendation" else "05:50:07Z",
+            "recommendation: ' pivot'" if field == "recommendation" else "05:50:07Z ",
+        )
+        with pytest.raises(ValueError, match=field):
+            _from_text(tmp_path, _BLOCK.format(version="1", entries=entry))
+
+    @pytest.mark.parametrize(
+        "stamp", ["2026-09-09T05:50:07,5Z", "0000-01-01T00:00:00Z"]
+    )
+    def test_an_unquoted_go_timestamp_is_not_a_string(
+        self, tmp_path: Path, stamp: str
+    ) -> None:
+        """yaml.v3 tags it !!timestamp, which round_decisions.go:118 refuses."""
+        entry = _WRITTEN_ENTRY.replace("'2026-09-09T05:50:07Z'", stamp)
+        with pytest.raises(ValueError, match="created_at is not a string"):
+            _from_text(tmp_path, _BLOCK.format(version="1", entries=entry))
 
 
 class TestDecisionsAsWritten:

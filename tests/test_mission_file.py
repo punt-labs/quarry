@@ -113,9 +113,10 @@ class TestYaml12Resolution:
         assert items.written() == ("0x10", "~", "1_000", "a")
 
     def test_a_repeated_key_is_refused_by_name(self, tmp_path: Path) -> None:
-        with pytest.raises(ValueError, match="duplicate key 'author'") as raised:
+        with pytest.raises(ValueError, match="writes the same key twice") as raised:
             _file(tmp_path, "- author: a\n  author: secret-value\n").entries("r")
         assert "secret-value" not in str(raised.value)
+        assert "author" not in str(raised.value)
 
     def test_a_merge_override_is_not_a_repeat(self, tmp_path: Path) -> None:
         text = "base: &b {author: a, round: 1}\nentry:\n  <<: *b\n  author: z\n"
@@ -254,3 +255,71 @@ class TestYamlV3BoolWords:
     def test_a_truthy_word_in_a_flag_is_true(self, tmp_path: Path, word: str) -> None:
         data = _file(tmp_path, f"converging: {word}\n").mapping()
         assert RoundEntry.flag(data, "converging", "f.yaml") is True
+
+
+class TestWordingAndKeyError:
+    def test_an_int_is_an_int_in_the_message(self, tmp_path: Path) -> None:
+        with pytest.raises(yaml.YAMLError, match="an !!int scalar node") as raised:
+            _file(tmp_path, "a: !!int SECRETVALUE\n").mapping()
+        assert "a int" not in str(raised.value)
+
+    def test_a_bool_tag_on_a_non_bool_word_is_refused(self, tmp_path: Path) -> None:
+        with pytest.raises(yaml.YAMLError, match="bool scalar node"):
+            _file(tmp_path, "a: !!bool SECRETVALUE\n").mapping()
+
+
+class TestTimestampsAreWhatGoParses:
+    """yaml.v3 tags a scalar a timestamp when ``time.Parse`` accepts it."""
+
+    @pytest.mark.parametrize(
+        "written",
+        [
+            "2026-01-01T00:00:00,5Z",
+            "2026-01-01 00:00:00,5",
+            "0000-01-01T00:00:00Z",
+            "0000-02-29",
+            "2026-01-01T00:00:00+24:60",
+        ],
+    )
+    def test_these_are_timestamps(self, tmp_path: Path, written: str) -> None:
+        data = _file(tmp_path, f"a: {written}\n").mapping()
+        assert type(data["a"]) is TimestampText
+
+    @pytest.mark.parametrize(
+        "written",
+        [
+            "2026-01-01T00:00:00+25:00",
+            "2026-01-01T00:00:00\u0661Z",
+            "\u0662026-01-01",
+            "0001-02-29",
+        ],
+    )
+    def test_these_are_text(self, tmp_path: Path, written: str) -> None:
+        data = _file(tmp_path, f'a: "{written}"\n'.replace('"', "")).mapping()
+        assert type(data["a"]) is str
+
+
+def _strict(tmp_path: Path, text: str) -> MissionFile:
+    path = tmp_path / "contract.yaml"
+    path.write_text(text)
+    return MissionFile(path, FOLLOW_SYMLINKS, refuses_aliases=True)
+
+
+class TestStrictKeys:
+    """contract.yaml and reflections.yaml pass ``rejectDuplicateYAMLKeys``."""
+
+    def test_a_repeated_merge_key_is_refused(self, tmp_path: Path) -> None:
+        with pytest.raises(ValueError, match="same key twice"):
+            _strict(tmp_path, "a: {<<: {x: 1}, <<: {y: 2}}\n").mapping()
+
+    def test_a_non_scalar_key_is_refused(self, tmp_path: Path) -> None:
+        with pytest.raises(ValueError, match="not a scalar"):
+            _strict(tmp_path, "? [a]\n: 1\n").mapping()
+
+    def test_a_single_merge_key_is_read(self, tmp_path: Path) -> None:
+        data = _strict(tmp_path, "a: {<<: {x: 1}, y: 2}\n").mapping()
+        assert data["a"] == {"x": 1, "y": 2}
+
+    def test_results_keep_the_merge_exemption(self, tmp_path: Path) -> None:
+        data = _file(tmp_path, "a: {<<: {x: 1}, <<: {y: 2}}\n").mapping()
+        assert "a" in data
