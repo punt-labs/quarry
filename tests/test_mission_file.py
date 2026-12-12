@@ -197,3 +197,50 @@ class TestYamlV3Integers:
 
     def test_a_leading_underscore_is_text(self, tmp_path: Path) -> None:
         assert _file(tmp_path, "k: _1\n").mapping()["k"] == "_1"
+
+
+class TestShortClockTimestamps:
+    """yaml.v3 reads ``15:4:5``: one- or two-digit minutes and seconds."""
+
+    @pytest.mark.parametrize(
+        "written", ["2026-01-01T10:5:3Z", "2026-1-1 1:2:3", "2026-01-01T10:05:03Z"]
+    )
+    def test_it_loads_as_the_text_written(self, tmp_path: Path, written: str) -> None:
+        data = _file(tmp_path, f"a: {written}\n").mapping()
+        assert type(data["a"]) is TimestampText
+        assert data["a"] == written
+
+    def test_an_explicit_tag_on_one_loads_too(self, tmp_path: Path) -> None:
+        data = _file(tmp_path, "a: !!timestamp 2026-1-1 1:2:3\n").mapping()
+        assert data["a"] == "2026-1-1 1:2:3"
+
+
+_VALUE_FREE_ERRORS = [
+    ("a: !!int SECRETVALUE", "int"),
+    ("a: !!int 0xZZSECRET", "int"),
+    ("a: !!float SECRETVALUE", "float"),
+    ("a: !!omap SECRETVALUE", "collection"),
+    ("a: !!set SECRETVALUE", "collection"),
+    ("a: !!binary SECRETVALUE", "binary"),
+    ("a: !!python/name:os.system SECRETVALUE", "tag"),
+    ("a: !!timestamp SECRETVALUE", "timestamp"),
+    ("a: !!bool SECRETVALUE", "bool"),
+    ("a: !!int [SECRETVALUE]", "sequence"),
+]
+
+
+class TestErrorsNameKindsOnly:
+    """What leaves the loader never carries a value or the source line."""
+
+    @pytest.mark.parametrize(("source", "kind"), _VALUE_FREE_ERRORS)
+    def test_the_error_is_a_parse_error_without_the_value(
+        self, tmp_path: Path, source: str, kind: str
+    ) -> None:
+        with pytest.raises((yaml.YAMLError, ValueError)) as raised:
+            _file(tmp_path, f"{source}\n").mapping()
+        text = str(raised.value)
+        assert "SECRETVALUE" not in text.upper()
+        assert "SECRET" not in text.upper()
+        assert source not in text
+        assert "line" not in text
+        assert kind in text

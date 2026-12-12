@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import datetime
 import re
-from typing import TYPE_CHECKING, Protocol, Self, cast, final, override
+from typing import TYPE_CHECKING, ClassVar, Protocol, Self, cast, final, override
 
 import yaml
 
@@ -96,49 +96,63 @@ class _Timestamp:
         return True
 
 
-_YAML12_SCALARS: tuple[tuple[str, _Matcher, str], ...] = (
-    ("tag:yaml.org,2002:bool", _BOOL, "tTfF"),
-    ("tag:yaml.org,2002:int", _WithoutUnderscores(_INT), "-+0123456789"),
-    ("tag:yaml.org,2002:float", _FLOAT_WORD, "-+."),
-    ("tag:yaml.org,2002:float", _WithoutUnderscores(_FLOAT), "-+0123456789."),
-    (_TIMESTAMP_TAG, _Timestamp(), "0123456789"),
-)
-_REPLACED_TAGS = frozenset({tag for tag, _, _ in _YAML12_SCALARS}) | {
-    "tag:yaml.org,2002:value"
-}
+@final
+class _RefusalError(yaml.YAMLError, ValueError):
+    """A parse error that names kinds only: no value, no mark, no source line.
 
-
-def _yaml12_resolvers() -> dict[str | None, list[tuple[str, _Matcher]]]:
-    """Return the implicit resolvers with scalar resolution as yaml.v3 does it."""
-    table: dict[str | None, list[tuple[str, _Matcher]]] = {}
-    for tag, pattern, firsts in _YAML12_SCALARS:
-        for first in firsts:
-            table.setdefault(first, []).append((tag, pattern))
-    for first, rules in yaml.SafeLoader.yaml_implicit_resolvers.items():
-        kept = [(tag, rx) for tag, rx in rules if tag not in _REPLACED_TAGS]
-        table.setdefault(first, []).extend(kept)
-    return table
-
-
-def _construct_int(loader: yaml.SafeLoader, node: yaml.ScalarNode) -> int:
-    """Build an int as Go's ``ParseInt`` with base 0 reads it.
-
-    That is ``0o``, ``0b`` and ``0x`` in either case, and a leading zero for octal.
+    PyYAML's own errors quote the source line, which may be private prose, so
+    nothing that leaves the loader is one of those.
     """
-    text = loader.construct_scalar(node).replace("_", "")
-    sign, body = ("-", text[1:]) if text[:1] == "-" else ("", text.removeprefix("+"))
-    is_octal = body[:1] == "0" and body[1:2].isdigit()
-    return int(sign + body, 8 if is_octal else 0)
+
+    __slots__ = ()
+
+    @classmethod
+    def wrong_kind(cls, expected: str, node: yaml.Node) -> Self:
+        """Return the error for a node of the wrong kind."""
+        found = type(node).__name__.removesuffix("Node").lower()
+        return cls(f"expected a {expected} node, but found a {found} node")
+
+    @classmethod
+    def unconstructible(
+        cls, node: yaml.Node, known_tags: Mapping[str | None, object]
+    ) -> Self:
+        """Return the error for a node PyYAML could not construct.
+
+        A tag is named only when it is one PyYAML's safe constructors know;
+        any other tag is source text.
+        """
+        kind = type(node).__name__.removesuffix("Node").lower()
+        if node.tag in known_tags:
+            return cls(f"a {node.tag.rsplit(':', 1)[-1]!s} {kind} node cannot be built")
+        return cls(f"a {kind} node has an unsupported tag")
 
 
-def _kind_error(expected: str, node: yaml.Node) -> yaml.constructor.ConstructorError:
-    """Return the parse error for a node of the wrong kind, naming kinds only.
+@final
+class _ScalarRules:
+    """The implicit scalar resolvers, as yaml.v3 reads them."""
 
-    PyYAML's own error quotes the source line, which may be private prose.
-    """
-    found = type(node).__name__.removesuffix("Node").lower()
-    msg = f"expected a {expected} node, but found a {found} node"
-    return yaml.constructor.ConstructorError(None, None, msg, None)
+    __slots__ = ()
+
+    _SCALARS: tuple[tuple[str, _Matcher, str], ...] = (
+        ("tag:yaml.org,2002:bool", _BOOL, "tTfF"),
+        ("tag:yaml.org,2002:int", _WithoutUnderscores(_INT), "-+0123456789"),
+        ("tag:yaml.org,2002:float", _FLOAT_WORD, "-+."),
+        ("tag:yaml.org,2002:float", _WithoutUnderscores(_FLOAT), "-+0123456789."),
+        (_TIMESTAMP_TAG, _Timestamp(), "0123456789"),
+    )
+
+    @classmethod
+    def resolvers(cls) -> dict[str | None, list[tuple[str, _Matcher]]]:
+        """Return the implicit resolvers with scalar resolution as yaml.v3 does it."""
+        replaced = {tag for tag, _, _ in cls._SCALARS} | {"tag:yaml.org,2002:value"}
+        table: dict[str | None, list[tuple[str, _Matcher]]] = {}
+        for tag, pattern, firsts in cls._SCALARS:
+            for first in firsts:
+                table.setdefault(first, []).append((tag, pattern))
+        for first, rules in yaml.SafeLoader.yaml_implicit_resolvers.items():
+            kept = [(tag, rx) for tag, rx in rules if tag not in replaced]
+            table.setdefault(first, []).extend(kept)
+        return table
 
 
 @final
@@ -162,10 +176,9 @@ class TimestampText(str):
         """
         # The loader's construct_scalar refuses a collection node.
         text = loader.construct_scalar(node)
-        if not loader.timestamp_regexp.match(text):
+        if not _Timestamp().match(text):
             msg = "a !!timestamp scalar is not a date or datetime"
-            raise ValueError(msg)
-        loader.construct_yaml_timestamp(node)
+            raise _RefusalError(msg)
         return cls(text)
 
     def as_datetime_text(self) -> str:
@@ -195,7 +208,7 @@ class SourceSequence(list[object]):
     def construct(cls, loader: yaml.SafeLoader, node: yaml.Node) -> Iterator[Self]:
         """Yield one, then fill it from a sequence node; PyYAML's constructor hook."""
         if not isinstance(node, yaml.SequenceNode):
-            raise _kind_error("sequence", node)
+            raise _RefusalError.wrong_kind("sequence", node)
         data = cls()
         yield data
         data.extend(loader.construct_sequence(node))
@@ -239,7 +252,7 @@ class SourceMapping(dict[str, object]):
         never its value.
         """
         if not isinstance(node, yaml.MappingNode):
-            raise _kind_error("mapping", node)
+            raise _RefusalError.wrong_kind("mapping", node)
         cls._refuse_repeats(node)
         data = cls()
         yield data
@@ -257,7 +270,7 @@ class SourceMapping(dict[str, object]):
                 continue
             if key.value in seen:
                 msg = f"duplicate key {key.value!r} in a mapping"
-                raise ValueError(msg)
+                raise _RefusalError(msg)
             seen.add(key.value)
 
     def written(self, key: str, default: str) -> str:
@@ -265,34 +278,66 @@ class SourceMapping(dict[str, object]):
         return self._written.get(key, default)
 
 
-def _constructors() -> dict[str | None, Callable[..., object]]:
-    """Return the safe constructors with text-keeping ones for the three kinds."""
-    return {
-        **yaml.SafeLoader.yaml_constructors,
-        _TIMESTAMP_TAG: TimestampText.construct,
-        _INT_TAG: _construct_int,
-        _MAP_TAG: SourceMapping.construct,
-        _SEQ_TAG: SourceSequence.construct,
-    }
-
-
 @final
 class _MissionLoader(yaml.SafeLoader):
     """A ``SafeLoader`` that reads scalars as yaml.v3 does and keeps their text.
 
     Both tables are built once, on this class, so the process-wide
-    ``SafeLoader`` other modules use is left alone.
+    ``SafeLoader`` other modules use is left alone. Every error that leaves it
+    is a :class:`_RefusalError`.
     """
 
-    yaml_implicit_resolvers = _yaml12_resolvers()
-    yaml_constructors = _constructors()
+    def construct_int(self, node: yaml.ScalarNode) -> int:
+        """Build an int as Go's ``ParseInt`` with base 0 reads it.
+
+        That is ``0o``, ``0b`` and ``0x`` in either case, and a leading zero
+        for octal.
+        """
+        text = self.construct_scalar(node).replace("_", "")
+        sign, body = (
+            ("-", text[1:]) if text[:1] == "-" else ("", text.removeprefix("+"))
+        )
+        is_octal = body[:1] == "0" and body[1:2].isdigit()
+        return int(sign + body, 8 if is_octal else 0)
+
+    yaml_implicit_resolvers: dict[str | None, list[tuple[str, _Matcher]]] = (
+        _ScalarRules.resolvers()
+    )
+    yaml_constructors: ClassVar[dict[str | None, Callable[..., object]]] = {
+        **yaml.SafeLoader.yaml_constructors,
+        _TIMESTAMP_TAG: TimestampText.construct,
+        _INT_TAG: construct_int,
+        _MAP_TAG: SourceMapping.construct,
+        _SEQ_TAG: SourceSequence.construct,
+    }
 
     @override
     def construct_scalar(self, node: yaml.Node) -> str:
         """Return a scalar node's text; any other kind is a value-free error."""
         if not isinstance(node, yaml.ScalarNode):
-            raise _kind_error("scalar", node)
+            raise _RefusalError.wrong_kind("scalar", node)
         return super().construct_scalar(node)
+
+    @override
+    def construct_object(self, node: yaml.Node, deep: bool = False) -> object:
+        """Build *node*; whatever PyYAML raises becomes a value-free refusal."""
+        try:
+            return super().construct_object(node, deep=deep)
+        except _RefusalError:
+            raise
+        except (yaml.YAMLError, ValueError, KeyError):
+            raise _RefusalError.unconstructible(node, self.yaml_constructors) from None
+
+    @override
+    def construct_document(self, node: yaml.Node) -> object:
+        """Build the document; an error in a collection's body has no node here."""
+        try:
+            return super().construct_document(node)
+        except _RefusalError:
+            raise
+        except yaml.YAMLError:
+            msg = "a collection node could not be constructed"
+            raise _RefusalError(msg) from None
 
 
 @final
