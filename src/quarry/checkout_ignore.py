@@ -23,7 +23,8 @@ class CheckoutIgnore:
     A checkout is recognized by a ``.git`` entry at or above the project. A bare
     repository used with a separate work tree and no ``.git`` entry (dotfiles
     style, ``git --git-dir=~/.dotfiles --work-tree=~``) is not covered: nothing
-    on disk names it, and the ``GIT_*`` variables that would are stripped.
+    at or above the project names it, and the ``GIT_*`` variables that would are
+    stripped.
     """
 
     __slots__ = ()
@@ -229,7 +230,10 @@ class CheckoutIgnore:
         """Recognize a worktree pointer file or a ``.git`` directory with contents.
 
         A FIFO, socket or device holds nothing that could track a file, and git
-        itself does not take one as a repository.
+        itself does not take one as a repository. A regular file counts even
+        when git cannot parse it: git then refuses to operate there ("invalid
+        gitfile format") instead of looking upward, so the write cannot be
+        confirmed ignored.
         """
         try:
             mode = marker.stat().st_mode

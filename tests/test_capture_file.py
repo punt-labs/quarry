@@ -339,6 +339,24 @@ def test_a_git_fifo_is_not_a_repository_so_the_capture_is_written(
     assert (_captures(project) / _NAME).is_file()
 
 
+def test_an_empty_git_file_is_refused_even_with_no_checkout_above(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Git will not operate beside a ``.git`` file it cannot parse, nor look upward."""
+    project = tmp_path / "project"
+    project.mkdir()
+    (project / ".git").write_bytes(b"")
+    monkeypatch.setenv("GIT_CEILING_DIRECTORIES", str(tmp_path))
+
+    result = CaptureFile(_request(project)).write()
+
+    assert (result.outcome, result.cause) == (
+        CaptureOutcome.FAILED,
+        CaptureIgnoreCheckError.CAUSE,
+    )
+    assert not _captures(project).exists()
+
+
 def test_a_git_fifo_does_not_hide_an_enclosing_checkout_git_cannot_open(
     tmp_path: Path,
 ) -> None:
