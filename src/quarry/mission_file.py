@@ -70,9 +70,17 @@ class _GoInt:
     __slots__ = ()
 
     @staticmethod
+    def split_sign(text: str) -> tuple[str, str]:
+        """Return the one leading sign (or ``""``) and the rest."""
+        return (text[0], text[1:]) if text[:1] in ("+", "-") else ("", text)
+
+    @staticmethod
     def value(text: str) -> int:
         """Return the int *text* reads as under base 0; ``ValueError`` if none."""
-        sign, body = ("-", text[1:]) if text[:1] == "-" else ("", text.lstrip("+"))
+        sign, body = _GoInt.split_sign(text)
+        if body[:1] in ("+", "-"):
+            msg = "more than one sign"
+            raise ValueError(msg)
         is_octal = body[:1] == "0" and body[1:2].isdigit()
         return int(sign + body, 8 if is_octal else 0)
 
@@ -224,7 +232,7 @@ class _ScalarRules:
         try:
             return _GoInt.value(text)
         except ValueError:
-            if not text.lstrip("+-").isdecimal():
+            if not _GoInt.split_sign(text)[1].isdecimal():
                 raise
             # An explicit `!!int` Python cannot read (`08`, or thousands of
             # digits) is still an int node to yaml.v3, so not a string node.

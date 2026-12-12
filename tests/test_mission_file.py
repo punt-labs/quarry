@@ -639,3 +639,19 @@ class TestMergeSequencesAreWalkedInLinearTime:
         text = "results:\n- &r {a: 1, p: kept, <<: {b: 2, <<: {p: *r}}}\n"
         (entry,) = _file(tmp_path, text).entries("results")
         assert entry["p"] == "kept"
+
+
+class TestExplicitIntSigns:
+    """Go reads at most one leading sign on an int."""
+
+    @pytest.mark.parametrize("written", ["++5", "+-2", "--2", "-+2"])
+    def test_a_repeated_sign_is_refused_without_its_value(
+        self, tmp_path: Path, written: str
+    ) -> None:
+        with pytest.raises(yaml.YAMLError, match="an !!int scalar node") as raised:
+            _file(tmp_path, f"a: !!int {written}\n").mapping()
+        assert written not in str(raised.value)
+
+    @pytest.mark.parametrize(("written", "value"), [("+5", 5), ("-5", -5)])
+    def test_one_sign_is_read(self, tmp_path: Path, written: str, value: int) -> None:
+        assert _file(tmp_path, f"a: !!int {written}\n").mapping()["a"] == value
