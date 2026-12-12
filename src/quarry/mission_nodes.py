@@ -54,6 +54,7 @@ class NodeGraph:
         "_decodes",
         "_entries",
         "_keys_of",
+        "_loose",
         "_operands",
         "_path",
         "_quiet",
@@ -66,6 +67,7 @@ class NodeGraph:
     _keys_of: dict[int, _OperandKeys]
     _count: int
     _quiet: int
+    _loose: set[int]
     _decodes: dict[int, int]
     _path: set[int]
     _aliased: int
@@ -83,6 +85,7 @@ class NodeGraph:
         self._keys_of = {}
         self._count = 1  # the document node
         self._quiet = 0
+        self._loose = set()
         self._decodes = {}
         self._path = set()
         self._aliased = 0
@@ -110,6 +113,7 @@ class NodeGraph:
         """
         decodes = 1
         self._bill(1)
+        self._mark(node)
         # Marked before its children: an anchor that contains its own alias ends.
         self._decodes[id(node)] = decodes
         self._path.add(id(node))
@@ -126,7 +130,11 @@ class NodeGraph:
         self, child: yaml.Node, below: set[str] | None, *, is_shadowed: bool
     ) -> int:
         """Return what *child* adds to its parent's decodes."""
-        seen = self._decodes.get(id(child))
+        seen = (
+            None
+            if self._is_unchecked(child, is_shadowed=is_shadowed)
+            else self._decodes.get(id(child))
+        )
         if is_shadowed:
             # Not decoded by yaml.v3, but PyYAML builds it where another mapping
             # merges the same node, so it is read, uncharged and never refused.
@@ -143,6 +151,17 @@ class NodeGraph:
         cost = self._aliased_cost(child, seen, below)
         self._alias(cost)
         return 1 + cost
+
+    def _mark(self, node: yaml.Node) -> None:
+        """Note that a quiet walk did not check *node*'s cycles; a checked one did."""
+        if self._quiet:
+            self._loose.add(id(node))
+        else:
+            self._loose.discard(id(node))
+
+    def _is_unchecked(self, node: yaml.Node, *, is_shadowed: bool) -> bool:
+        """Return whether *node* is decoded now but was only read quietly before."""
+        return id(node) in self._loose and not (self._quiet or is_shadowed)
 
     def _walk_quietly(self, node: yaml.Node) -> None:
         self._quiet += 1

@@ -700,3 +700,16 @@ class TestAMergeDirectiveIsNeverShadowed:
         text = f"big: &n\n  <<: {{{keys}}}\npad:\n{receivers}\n"
         with pytest.raises(ValueError, match="excessive aliasing"):
             _file(tmp_path, text).mapping()
+
+
+class TestAQuietlyReadCycleIsCheckedWhereItIsDecoded:
+    """A node first read inside a shadowed value is checked when it is decoded."""
+
+    def test_a_cycle_only_inside_a_shadowed_value_loads(self, tmp_path: Path) -> None:
+        text = "x: {e: 1, <<: {e: &a [q, *a]}}\n"
+        assert _file(tmp_path, text).mapping()["x"] == {"e": 1}
+
+    def test_the_same_anchor_used_unshadowed_is_refused(self, tmp_path: Path) -> None:
+        text = "x: {e: 1, <<: {e: &a [q, *a]}}\ny: *a\n"
+        with pytest.raises(ValueError, match="an anchor contains itself"):
+            _file(tmp_path, text).mapping()
