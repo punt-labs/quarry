@@ -299,6 +299,32 @@ def test_a_git_directory_that_lost_its_head_still_guards_its_index(
     assert (_captures(tmp_path) / _NAME).read_text() == "owner's file\n"
 
 
+def test_an_empty_git_directory_does_not_hide_an_enclosing_checkout_git_cannot_open(
+    tmp_path: Path,
+) -> None:
+    """An empty ``.git`` is no repository, so discovery goes on to the checkout above.
+
+    The enclosing checkout lost its ``HEAD``: git will not open it, but its index
+    still tracks the capture path. Its rules are unknown, so the write is refused
+    exactly as if the empty directory were absent.
+    """
+    outer = tmp_path / "outer"
+    outer.mkdir()
+    project = outer / "project"
+    (project / ".git").mkdir(parents=True)
+    _repository(outer)
+    _track(outer, f"project/{CaptureDirectory.RELATIVE_PATH}/{_NAME}")
+    (outer / ".git" / "HEAD").unlink()
+
+    result = CaptureFile(_request(project)).write()
+
+    assert (result.outcome, result.cause) == (
+        CaptureOutcome.FAILED,
+        CaptureIgnoreCheckError.CAUSE,
+    )
+    assert (_captures(project) / _NAME).read_text() == "owner's file\n"
+
+
 def test_a_git_directory_holding_only_an_index_is_refused(tmp_path: Path) -> None:
     """Whatever a ``.git`` directory still holds, it is not "outside git"."""
     (tmp_path / ".git").mkdir()
