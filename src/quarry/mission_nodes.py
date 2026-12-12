@@ -44,12 +44,13 @@ class NodeGraph:
     once; that is before any flattening and linear in the size of the text.
     """
 
-    __slots__ = ("_aliased", "_decodes", "_entries", "_operands", "_strict")
+    __slots__ = ("_aliased", "_decodes", "_entries", "_operands", "_path", "_strict")
 
     _strict: bool
     _entries: dict[int, tuple[Entry, ...]]
     _operands: dict[int, tuple[tuple[str | None, ...] | None, ...]]
     _decodes: dict[int, int]
+    _path: set[int]
     _aliased: int
 
     def __new__(cls, root: yaml.Node, *, strict: bool) -> Self:
@@ -63,6 +64,7 @@ class NodeGraph:
         self._entries = {}
         self._operands = {}
         self._decodes = {}
+        self._path = set()
         self._aliased = 0
         total = self._walk(root)
         self._refuse_aliasing(total)
@@ -86,17 +88,22 @@ class NodeGraph:
         decodes = 1
         # Marked before its children: an anchor that contains its own alias ends.
         self._decodes[id(node)] = decodes
+        self._path.add(id(node))
         if isinstance(node, yaml.MappingNode):
             self._record(node)
         for child in self._children(node):
             seen = self._decodes.get(id(child))
             if seen is None:
                 decodes += self._walk(child)
+            elif id(child) in self._path:
+                msg = "an anchor contains itself"
+                raise MissionRefusalError(msg)
             else:
                 # An alias: its anchor's whole subtree is decoded again.
                 decodes += 1 + seen
                 self._aliased += 1 + seen
         self._decodes[id(node)] = decodes
+        self._path.discard(id(node))
         return decodes
 
     @staticmethod

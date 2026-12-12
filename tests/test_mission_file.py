@@ -485,3 +485,30 @@ class TestTimestampFallback:
         with pytest.raises(ValueError, match="created_at is a timestamp") as raised:
             TimestampText("2026-09-09T05:14:15Z").as_datetime_text("created_at")
         assert "SECRET" not in str(raised.value)
+
+
+class TestAnAnchorMayNotContainItself:
+    """yaml.v3 refuses an alias whose target is a node still being decoded."""
+
+    @pytest.mark.parametrize(
+        "text",
+        [
+            "x: &a {<<: *a, k: v}\n",
+            "x: &a {k: *a}\n",
+            "x: &a [*a]\n",
+            "x: &a {<<: [{y: 1}, *a], k: v}\n",
+        ],
+    )
+    def test_results_refuse_a_self_reference(self, tmp_path: Path, text: str) -> None:
+        with pytest.raises(
+            ValueError, match=r"results\.yaml: an anchor contains itself"
+        ):
+            _file(tmp_path, text + "results: []\n").mapping()
+
+    def test_a_shared_anchor_is_not_a_self_reference(self, tmp_path: Path) -> None:
+        text = "a: &a {x: 1}\nb: {p: *a, q: *a}\nc: [*a, *a]\n"
+        assert _file(tmp_path, text).mapping()["c"] == [{"x": 1}, {"x": 1}]
+
+    def test_contract_files_still_refuse_every_alias(self, tmp_path: Path) -> None:
+        with pytest.raises(ValueError, match="alias is not supported"):
+            _strict(tmp_path, "x: &a {k: *a}\n").mapping()
