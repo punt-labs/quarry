@@ -2,10 +2,19 @@
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
+import pytest
+
 from quarry.mission_decisions import RoundDecisions
 from quarry.mission_refile import Disposition, Verdict
 from quarry.mission_review import FiledState
 from quarry.mission_round_parts import EvaluatorReflection
+from quarry.mission_store import MissionStore
+from tests.mission_fixtures import CLOSED_MISSION, OPEN_MISSION, repo_with_missions
+
+if TYPE_CHECKING:
+    from pathlib import Path
 
 _A, _B = "a" * 16, "b" * 16
 
@@ -91,3 +100,21 @@ class TestReflectionPairing:
             }
         )
         assert not decisions.admits(older)
+
+
+class TestOneBadMissionDoesNotStopTheRest:
+    @pytest.mark.parametrize(
+        "tagged",
+        ["!!timestamp [a]", "!!map [a, b]", "!!seq {a: b}", "!!int [a]"],
+    )
+    def test_a_wrong_kind_tag_is_that_missions_scan_error(
+        self, tmp_path: Path, tagged: str
+    ) -> None:
+        repo = repo_with_missions(tmp_path)
+        closed = repo / ".punt-labs/ethos/missions" / CLOSED_MISSION
+        (closed / "reflections.yaml").write_text(f"reflections:\n  - round: {tagged}\n")
+        store = MissionStore.for_repo(repo)
+        assert store is not None
+        scan = store.scan()
+        assert len(scan.errors) == 1
+        assert [m.contract.mission_id for m in scan.missions] == [OPEN_MISSION]

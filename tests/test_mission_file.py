@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 import pytest
+import yaml
 
 from quarry.mission_file import MissionFile, SourceMapping, SourceSequence
 from quarry.path_guard import FOLLOW_SYMLINKS
@@ -120,3 +121,33 @@ class TestYaml12Resolution:
     def test_a_timestamp_that_is_no_date_is_refused(self, tmp_path: Path) -> None:
         with pytest.raises(ValueError, match="timestamp"):
             _file(tmp_path, "k: !!timestamp not-a-date\n").mapping()
+
+
+_WRONG_KIND_TAGS = [
+    "created_at: !!timestamp [a]",
+    "created_at: !!timestamp {a: b}",
+    "k: !!map [a, b]",
+    "k: !!map plain",
+    "k: !!seq {a: b}",
+    "k: !!seq plain",
+    "k: !!int [a]",
+    "k: !!float {a: b}",
+    "k: !!bool [a]",
+    "k: !!str [a]",
+]
+
+
+class TestWrongKindTags:
+    """A tag on the wrong kind of node is a parse error, never a crash."""
+
+    @pytest.mark.parametrize("source", _WRONG_KIND_TAGS)
+    def test_it_raises_the_loaders_parse_error(
+        self, tmp_path: Path, source: str
+    ) -> None:
+        with pytest.raises((yaml.YAMLError, ValueError)):
+            _file(tmp_path, f"{source}\n").mapping()
+
+    def test_the_error_names_the_kind_not_the_value(self, tmp_path: Path) -> None:
+        with pytest.raises(yaml.YAMLError, match="sequence") as raised:
+            _file(tmp_path, "created_at: !!timestamp [secret-prose]\n").mapping()
+        assert "secret" not in str(raised.value)

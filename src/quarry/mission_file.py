@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import re
-from typing import TYPE_CHECKING, Self, cast, final
+from typing import TYPE_CHECKING, Self, cast, final, override
 
 import yaml
 
@@ -63,6 +63,16 @@ def _yaml12_resolvers() -> dict[str | None, list[tuple[str, re.Pattern[str]]]]:
     return table
 
 
+def _kind_error(expected: str, node: yaml.Node) -> yaml.constructor.ConstructorError:
+    """Return the parse error for a node of the wrong kind, naming kinds only.
+
+    PyYAML's own error quotes the source line, which may be private prose.
+    """
+    found = type(node).__name__.removesuffix("Node").lower()
+    msg = f"expected a {expected} node, but found a {found} node"
+    return yaml.constructor.ConstructorError(None, None, msg, None)
+
+
 @final
 class TimestampText(str):
     """An unquoted YAML timestamp, kept as the text that was written.
@@ -82,11 +92,13 @@ class TimestampText(str):
         A scalar tagged ``!!timestamp`` that is no date or datetime is refused
         here, so no later reader renders text that was never a timestamp.
         """
-        if not loader.timestamp_regexp.match(node.value):
+        # The loader's construct_scalar refuses a collection node.
+        text = loader.construct_scalar(node)
+        if not loader.timestamp_regexp.match(text):
             msg = "a !!timestamp scalar is not a date or datetime"
             raise ValueError(msg)
         loader.construct_yaml_timestamp(node)
-        return cls(node.value)
+        return cls(text)
 
     def as_datetime_text(self) -> str:
         """Return the text PyYAML's datetime gave, which earlier filings carry."""
@@ -112,10 +124,10 @@ class SourceSequence(list[object]):
         return self
 
     @classmethod
-    def construct(
-        cls, loader: yaml.SafeLoader, node: yaml.SequenceNode
-    ) -> Iterator[Self]:
+    def construct(cls, loader: yaml.SafeLoader, node: yaml.Node) -> Iterator[Self]:
         """Yield one, then fill it from a sequence node; PyYAML's constructor hook."""
+        if not isinstance(node, yaml.SequenceNode):
+            raise _kind_error("sequence", node)
         data = cls()
         yield data
         data.extend(loader.construct_sequence(node))
@@ -150,9 +162,7 @@ class SourceMapping(dict[str, object]):
         return self
 
     @classmethod
-    def construct(
-        cls, loader: yaml.SafeLoader, node: yaml.MappingNode
-    ) -> Iterator[Self]:
+    def construct(cls, loader: yaml.SafeLoader, node: yaml.Node) -> Iterator[Self]:
         """Yield one, then fill it from a mapping node; PyYAML's constructor hook.
 
         A key written twice is refused, as yaml.v3 refuses it. The check reads
@@ -160,6 +170,8 @@ class SourceMapping(dict[str, object]):
         that overrides a merged one is not a repeat. The message names the key,
         never its value.
         """
+        if not isinstance(node, yaml.MappingNode):
+            raise _kind_error("mapping", node)
         cls._refuse_repeats(node)
         data = cls()
         yield data
@@ -205,6 +217,13 @@ class _MissionLoader(yaml.SafeLoader):
 
     yaml_implicit_resolvers = _yaml12_resolvers()
     yaml_constructors = _constructors()
+
+    @override
+    def construct_scalar(self, node: yaml.Node) -> str:
+        """Return a scalar node's text; any other kind is a value-free error."""
+        if not isinstance(node, yaml.ScalarNode):
+            raise _kind_error("scalar", node)
+        return super().construct_scalar(node)
 
 
 @final
