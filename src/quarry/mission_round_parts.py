@@ -29,6 +29,17 @@ class RoundEntry:
         return "" if value is None else str(value)
 
     @staticmethod
+    def string(mapping: Mapping[str, object], key: str) -> str:
+        """Return *key* when it is a string; anything else reads as ``""``.
+
+        Unlike :meth:`text`, a number, list or mapping is not turned into text:
+        ethos pairs a reflection with its decision by exact string, so a
+        malformed value must not become one that can match.
+        """
+        value = mapping.get(key)
+        return value if isinstance(value, str) else ""
+
+    @staticmethod
     def round_number(mapping: Mapping[str, object]) -> int:
         """Return the ``round`` field; ethos numbers rounds from 1, so less raises."""
         value = mapping.get("round")
@@ -109,10 +120,10 @@ class EvaluatorReflection:
         """Parse one reflection entry; raises ``ValueError`` on a bad ``round``."""
         return cls(
             round=RoundEntry.round_number(mapping),
-            author=RoundEntry.text(mapping, "author"),
+            author=RoundEntry.string(mapping, "author"),
             converging=mapping.get("converging") is True,
             signals=RoundEntry.strings(mapping, "signals"),
-            recommendation=RoundEntry.text(mapping, "recommendation"),
+            recommendation=RoundEntry.string(mapping, "recommendation"),
             reason=RoundEntry.text(mapping, "reason").strip(),
-            created_at=str(mapping.get("created_at") or "").strip(),
+            created_at=RoundEntry.string(mapping, "created_at").strip(),
         )

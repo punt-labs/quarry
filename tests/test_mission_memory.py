@@ -475,6 +475,20 @@ class TestInlineRoundDecisions:
         assert "## Reflection signals" not in first.content
         assert "pivot" not in first.content
 
+    def test_an_unquoted_timestamp_matches_the_quoted_decision_timestamp(
+        self, repo: Path
+    ) -> None:
+        """Ethos keeps the timestamp text as written; a datetime must not differ."""
+        self.decide_with_local_reflection(repo, _PIVOT_BY_RMH)
+        reflections = repo / ".punt-labs/ethos/missions" / CLOSED_MISSION
+        path = reflections / "reflections.yaml"
+        text = path.read_text()
+        quoted = 'created_at: "2026-09-09T05:50:07Z"'
+        assert quoted in text
+        path.write_text(text.replace(quoted, "created_at: 2026-09-09T05:50:07Z"))
+        (_h1, first), _second = MissionMemorySync.requests(_scan(repo, CLOSED_MISSION))
+        assert "## Reflection signals" in first.content
+
     def test_a_local_reflection_matching_the_decision_is_rendered(
         self, repo: Path
     ) -> None:

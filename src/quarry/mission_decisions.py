@@ -228,8 +228,8 @@ class RoundDecisions:
             round=RoundEntry.round_number(fields),
             author=RoundDecisions._text(index, fields, "author"),
             recommendation=RoundDecisions._text(index, fields, "recommendation"),
-            decision_id=str(fields.get("id") or "").strip(),
-            created_at=str(fields.get("created_at") or "").strip(),
+            decision_id=RoundDecisions._optional_text(index, fields, "id"),
+            created_at=RoundDecisions._optional_text(index, fields, "created_at"),
         )
 
     @staticmethod
@@ -239,12 +239,19 @@ class RoundDecisions:
         Ethos writes both fields as non-blank strings. Coercing a number or a
         missing value to text would file an attribution ethos never made.
         """
-        value = entry.get(field)
-        if value is not None and not isinstance(value, str):
-            msg = f"contract.yaml: {_KEY} entry {index} {field} is not a string"
-            raise ValueError(msg)
-        text = (value or "").strip()
+        text = RoundDecisions._optional_text(index, entry, field)
         if not text:
             msg = f"contract.yaml: {_KEY} entry {index} has no {field}"
             raise ValueError(msg)
         return text
+
+    @staticmethod
+    def _optional_text(index: int, entry: Mapping[str, object], field: str) -> str:
+        """Return a string field, stripped, or ``""`` when absent; else corruption."""
+        value = entry.get(field)
+        if value is None:
+            return ""
+        if not isinstance(value, str):
+            msg = f"contract.yaml: {_KEY} entry {index} {field} is not a string"
+            raise ValueError(msg)
+        return value.strip()

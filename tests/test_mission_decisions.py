@@ -69,6 +69,18 @@ class TestFromContract:
                 current_round=1,
             )
 
+    @pytest.mark.parametrize("field", ["id", "created_at", "author", "recommendation"])
+    @pytest.mark.parametrize("malformed", [7, True, ["x"], {"k": "v"}])
+    def test_a_non_string_field_is_malformed_not_coerced(
+        self, field: str, malformed: object
+    ) -> None:
+        entry = {**_FIRST, field: malformed}
+        with pytest.raises(ValueError, match=f"{field} is not a string"):
+            RoundDecisions.from_contract(
+                {"round_decisions": {"version": 1, "entries": [entry]}},
+                current_round=1,
+            )
+
     @pytest.mark.parametrize("current", [0, -3])
     def test_a_current_round_below_one_is_malformed(self, current: int) -> None:
         with pytest.raises(ValueError, match=f"current_round {current} is below 1"):
@@ -153,6 +165,24 @@ class TestAdmits:
         self, author: str, recommendation: str
     ) -> None:
         assert not self._DECIDED.admits(_reflection(author, recommendation))
+
+    @pytest.mark.parametrize("field", ["author", "recommendation", "created_at"])
+    @pytest.mark.parametrize("malformed", [7, True])
+    def test_a_non_string_field_is_not_its_string_equivalent(
+        self, field: str, malformed: object
+    ) -> None:
+        text = str(malformed)
+        decided = RoundDecisions(
+            (RoundDecision(1, text, text, created_at=text),), recorded=True
+        )
+        entry: dict[str, object] = {
+            "round": 1,
+            "author": text,
+            "recommendation": text,
+            "created_at": text,
+        }
+        entry[field] = malformed
+        assert decided.admits(EvaluatorReflection.from_mapping(entry)) is False
 
     def test_an_undecided_round_admits_no_reflection_under_the_block(self) -> None:
         assert not RoundDecisions((), recorded=True).admits(_reflection("rmh", "pivot"))

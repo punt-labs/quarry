@@ -13,6 +13,9 @@ if TYPE_CHECKING:
     from quarry.path_guard import PathGuard
 
 
+_TIMESTAMP_TAG = "tag:yaml.org,2002:timestamp"
+
+
 @final
 class MissionFile:
     """One YAML file of a mission directory, read through the directory's guard."""
@@ -75,5 +78,17 @@ class MissionFile:
         return ValueError(f"{self._path.name} is neither a mapping nor a sequence")
 
     def _parse(self) -> object:
-        """Parse the file through the guard; YAML yields any shape until narrowed."""
-        return yaml.safe_load(self._guard.read_text(self._path))
+        """Parse the file through the guard, timestamps kept as text; any shape."""
+        loader = yaml.SafeLoader(self._guard.read_text(self._path))
+        # Ethos reads ``created_at`` into a string and pairs a reflection with
+        # its round decision by comparing those strings. Resolving an unquoted
+        # timestamp to a datetime would change it (``2026-09-09T05:50:07Z``
+        # becomes ``2026-09-09 05:50:07+00:00``) and break the pairing.
+        loader.yaml_implicit_resolvers = {
+            first: [(tag, rx) for tag, rx in resolvers if tag != _TIMESTAMP_TAG]
+            for first, resolvers in loader.yaml_implicit_resolvers.items()
+        }
+        try:
+            return loader.get_single_data()
+        finally:
+            loader.dispose()
