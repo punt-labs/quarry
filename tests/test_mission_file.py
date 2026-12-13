@@ -670,13 +670,31 @@ class TestPlainDecimalsResolveAsGoDoes:
 class TestMergeSequencesAreWalkedInLinearTime:
     """Each operand of a ``<<`` sequence is read once, however many there are."""
 
-    def test_a_64000_operand_merge_is_walked_once_per_node(
+    def test_one_key_set_serves_every_operand_of_a_2000_operand_merge(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        operands = ", ".join(f"{{k{i}: {i}}}" for i in range(64000))
+        """Copying the keys set so far for each operand is O(N**2) work.
+
+        The copies do not add walks, so the step limit cannot see them; the
+        identity of the set handed to each operand can, at any size.
+        """
+        operands = ", ".join(f"{{k{i}: {i}}}" for i in range(2000))
         text = f"x: {{<<: [{operands}]}}\n"
         _limit_walks_to_the_nodes(monkeypatch, text)
+        key_sets: list[set[str]] = []
+        walk = NodeGraph._walk
+
+        def recording_walk(
+            graph: NodeGraph, node: yaml.Node, merged: set[str] | None = None
+        ) -> int:
+            if merged is not None:
+                key_sets.append(merged)
+            return walk(graph, node, merged)
+
+        monkeypatch.setattr(NodeGraph, "_walk", recording_walk)
         NodeGraph(yaml.compose(text, Loader=yaml.SafeLoader), strict=True)
+        assert len(key_sets) == 1 + 2000  # the ``<<`` sequence and its operands
+        assert len({id(keys) for keys in key_sets}) == 1
 
     def test_keys_set_in_a_nested_operand_still_shadow_a_later_one(
         self, tmp_path: Path
