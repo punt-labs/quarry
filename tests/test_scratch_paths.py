@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 
 from quarry.scratch_paths import ScratchGuard
+from tests.inert_git import INERT_KINDS, plant_inert_git, plant_repository
 
 
 @pytest.mark.parametrize(
@@ -39,7 +40,7 @@ def test_os_temp_roots_are_refused(root: Path) -> None:
 
 def test_repo_scratch_root_is_refused(tmp_path: Path) -> None:
     """``<repo>/.tmp`` (a repo's gitignored scratch) is refused as a root."""
-    (tmp_path / ".git").mkdir()  # mark tmp_path as a git repo root
+    plant_repository(tmp_path)  # mark tmp_path as a git repo root
     scratch_root = tmp_path / ".tmp" / "pytest-of-me" / "docs"
     scratch_root.mkdir(parents=True)
     assert ScratchGuard().refuses_root(scratch_root) is True
@@ -52,13 +53,24 @@ def test_nested_repo_under_outer_scratch_is_refused(tmp_path: Path) -> None:
     root is not under) and wrongly permit a root still inside the OUTER repo's
     ``.tmp`` — reopening the OCR storm.  Walking every ancestor refuses it.
     """
-    (tmp_path / ".git").mkdir()  # OUTER repo
+    plant_repository(tmp_path)  # OUTER repo
     inner = tmp_path / ".tmp" / "inner"
     inner.mkdir(parents=True)
-    (inner / ".git").mkdir()  # nested INNER repo under outer's scratch
+    plant_repository(inner)  # nested INNER repo under outer's scratch
     root = inner / "docs"
     root.mkdir()
     assert ScratchGuard().refuses_root(root) is True
+
+
+@pytest.mark.parametrize("kind", INERT_KINDS)
+def test_inert_git_entry_does_not_anchor_repo_scratch(
+    tmp_path: Path, kind: str
+) -> None:
+    """A FIFO or empty ``.git`` is no repository, so its ``.tmp`` is not scratch."""
+    plant_inert_git(tmp_path, kind)
+    root = tmp_path / ".tmp" / "docs"
+    root.mkdir(parents=True)
+    assert ScratchGuard().refuses_root(root) is False
 
 
 def test_project_root_is_not_refused(tmp_path: Path) -> None:
@@ -69,7 +81,7 @@ def test_project_root_is_not_refused(tmp_path: Path) -> None:
     there — IS refused; that over-refusal is the accepted tradeoff that closes
     the nested-repo bypass, exercised by ``test_nested_repo...``.)
     """
-    (tmp_path / ".git").mkdir()
+    plant_repository(tmp_path)
     project = tmp_path / "src" / "docs"
     project.mkdir(parents=True)
     assert ScratchGuard().refuses_root(project) is False

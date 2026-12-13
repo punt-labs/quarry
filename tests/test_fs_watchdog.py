@@ -23,6 +23,7 @@ import pytest
 
 from quarry.daemon import fs_watchdog
 from quarry.daemon.fs_watchdog import WatchdogSource
+from tests.inert_git import plant_repository
 
 if TYPE_CHECKING:
     from watchdog.events import FileSystemEventHandler
@@ -192,7 +193,7 @@ def test_schedule_failure_returns_none_and_spares_other_trees(
 
 def test_schedule_refuses_an_excluded_scratch_root(tmp_path: Path) -> None:
     """A root that is itself a repo's own .tmp scratch is refused, not scheduled."""
-    (tmp_path / ".git").mkdir()
+    plant_repository(tmp_path)
     root = tmp_path / ".tmp" / "pytest-of-me" / "docs"
     root.mkdir(parents=True)
     source = WatchdogSource(use_polling=True, poll_interval_s=0.1)

@@ -32,6 +32,7 @@ from quarry.mission_store import MissionScan, MissionStore
 from quarry.mission_sync_types import MissionSyncOutcome, SyncOptions
 from quarry.run_halt import RunHalt
 from quarry.scrub import Scrubber, ScrubConfig
+from tests.inert_git import plant_repository
 from tests.mission_fixtures import (
     CLOSED_MISSION,
     CONTINUE_BY_DJB,
@@ -845,10 +846,26 @@ class TestRun:
     def test_for_repo_without_a_tree_is_empty(self, tmp_path: Path) -> None:
         bare = tmp_path / "bare"
         bare.mkdir()
-        (bare / ".git").mkdir()
+        plant_repository(bare)
         outcome = MissionMemorySync.for_repo(bare, FakeDaemon().client(), SyncOptions())
         assert outcome.filed == ()
         assert outcome.errors == ()
+
+    def test_for_repo_below_a_refused_git_entry_is_an_error(
+        self, unpinned_root: Path
+    ) -> None:
+        """Ethos refuses there, so a clean 'filed 0' would hide the enclosing repo."""
+        plant_repository(unpinned_root)
+        (unpinned_root / ".punt-labs" / "ethos" / "missions").mkdir(parents=True)
+        child = unpinned_root / "child"
+        child.mkdir()
+        (child / ".git").mkdir()
+        outcome = MissionMemorySync.for_repo(
+            child, FakeDaemon().client(), SyncOptions()
+        )
+        assert outcome.filed == ()
+        assert len(outcome.errors) == 1
+        assert str(child) in outcome.errors[0]
 
     def test_for_repo_without_a_tree_but_a_mission_id_is_an_error(
         self, tmp_path: Path
@@ -856,7 +873,7 @@ class TestRun:
         """Asking for one mission where there is no tree at all is not 'filed 0'."""
         bare = tmp_path / "bare"
         bare.mkdir()
-        (bare / ".git").mkdir()
+        plant_repository(bare)
         outcome = MissionMemorySync.for_repo(
             bare, FakeDaemon().client(), SyncOptions(mission_id="m-9999-99-99-999")
         )

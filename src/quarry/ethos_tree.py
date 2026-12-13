@@ -2,10 +2,14 @@
 
 from __future__ import annotations
 
+import os
 import re
 from pathlib import Path
 from typing import TYPE_CHECKING, Final, Self, final
 
+from quarry.git_marker import GitMarker
+from quarry.git_walk import GitWalk
+from quarry.git_worktree import WorktreeTop
 from quarry.home_paths import QuarryHome
 from quarry.path_guard import FOLLOW_SYMLINKS, PathGuard, SealedTree
 
@@ -63,56 +67,119 @@ class EthosTree:
                 return
             current = parent
 
-    def repo_ancestors(self) -> Iterator[Path]:
-        """Yield the ancestors inside the checkout that contains the start.
+    def repo_roots(self) -> Iterator[Path]:
+        """Yield the checkout root that contains the start, or nothing.
 
-        This is the one bounded walk every per-repo lookup shares — the repo
-        pin and the vendored sidecar — so the two cannot disagree about which
-        directories belong to "this repo". It is bounded the way ethos bounds
-        its own reads: it stops at the first ancestor holding ``.git`` (a
-        directory, or a worktree's file) after yielding that root itself, so
-        nothing above the checkout — a workspace meta-repo, a parent
-        directory — is ever consulted. The ancestor that *is* the operator's
-        home is never yielded, even on a walk that passes through it (a
-        scratch directory with no repository of its own): ``~/.punt-labs`` is
-        the global tree, and reading its pin or its ``ethos/`` as the repo's
-        would attribute a session to the operator's global identity and turn
-        a global refresh into a phantom working-tree diff. The ancestors are
-        resolved paths, so the home is resolved before the comparison: a
-        symlinked ``$HOME`` would otherwise never match and the skip would
-        silently stop applying.
+        Ethos reads the repo pin and the vendored sidecar only at the root git
+        finds for the working directory (``gitLocate`` in
+        ``internal/resolve/resolve.go``); outside a repository it answers from
+        the global store alone. So at most one directory is yielded, and the
+        operator's home is no special case: it is a root when it is a
+        checkout and holds no pin when it is not.
+
+        The directories examined are those git examines (:class:`GitWalk`, a
+        port of ``gitenv.WalkEnv``). The first whose ``.git`` git accepts
+        (:meth:`GitMarker.is_accepted_by_git`) is the root. Any other present
+        ``.git`` ends the walk with nothing yielded: an empty directory, a
+        FIFO, a directory without ``HEAD``, ``objects/`` or ``refs/``, a link
+        that leads nowhere, a malformed gitfile, or an entry that cannot be
+        read. Ethos refuses there too (``walkedPast`` runs
+        ``DanglingDotGit`` and ``unacceptedDotGit``, which refuse on every
+        existing ``.git`` below the root, in ``internal/resolve/resolve.go``),
+        and answers from neither the enclosing repository nor the global store;
+        adopting the enclosing checkout's pin would file a capture under an
+        identity the session never declared. ``ETHOS_REPO_ROOT`` names the root
+        outright when set, as it does for ethos, and the root is the top level
+        git reports, which ``core.worktree`` can place above the ``.git``
+        directory. The capture ignore check
+        (``CheckoutIgnore``) is separate and passes over an empty ``.git`` as
+        git does.
         """
-        home = QuarryHome.home().resolve()
-        for ancestor in self.ancestors():
-            if ancestor != home:
-                yield ancestor
-            if (ancestor / ".git").exists():
-                return
+        override = self._override_roots()
+        return iter(override) if override is not None else self._walked_roots()
+
+    @staticmethod
+    def _override_roots() -> tuple[Path, ...] | None:
+        """Return the ``ETHOS_REPO_ROOT`` answer, or ``None`` when it is unset.
+
+        Ethos trusts the override over git, but only for a directory holding an
+        ethos store. Otherwise it refuses rather than adopting the enclosing
+        checkout, so no pin is read: an empty tuple.
+        """
+        value = os.environ.get("ETHOS_REPO_ROOT", "").strip()
+        if not value:
+            return None
+        root = Path(value)
+        try:
+            has_store = (root / _ETHOS_DIR).is_dir()
+        except OSError:
+            # A store that cannot be examined is one ethos cannot use either
+            has_store = False
+        return (root.resolve(),) if has_store else ()
+
+    def is_refused(self) -> bool:
+        """Return whether ethos refuses to resolve a checkout here.
+
+        Distinct from there being none: a ``.git`` that git does not accept, or
+        an ``ETHOS_REPO_ROOT`` without a store, makes ethos answer from neither
+        the enclosing repository nor the global store, so a caller must not
+        fall back to either.
+        """
+        override = self._override_roots()
+        if override is not None:
+            return not override
+        entry = self._first_entry()
+        return entry is not None and not entry[1]
+
+    def _walked_roots(self) -> Iterator[Path]:
+        """Yield the top level of the first ``.git`` git accepts, if it is the first."""
+        entry = self._first_entry()
+        if entry is not None and entry[1]:
+            yield WorktreeTop(entry[0], self._start).resolve()
+
+    def _first_entry(self) -> tuple[GitMarker, bool] | None:
+        """Return the first present ``.git`` and whether git accepts it, else ``None``.
+
+        The walk ends at the first present entry, accepted or not.
+        """
+        for ancestor in GitWalk(self._start).directories():
+            marker = GitMarker(ancestor)
+            if marker.is_present():
+                return marker, self._is_accepted(marker)
+        return None
+
+    @staticmethod
+    def _is_accepted(marker: GitMarker) -> bool:
+        """Return whether git accepts *marker*; an unreadable entry is not accepted."""
+        try:
+            return marker.is_accepted_by_git()
+        except (OSError, ValueError):
+            return False
 
     def pin_files(self) -> Iterator[Path]:
-        """Yield every candidate repo-pin path, nearest ancestor first.
+        """Yield every candidate repo-pin path.
 
-        Candidates come only from :meth:`repo_ancestors`: a session is
+        Candidates come only from :meth:`repo_roots`: a session is
         attributed to the pin of the checkout it runs in, never to a parent
-        directory's or the global tree's. At each ancestor the current
+        directory's or the global tree's. At the root the current
         ``ethos.yaml`` precedes the legacy ``ethos/config.yaml``; the paths are
         candidates, not checked for existence, so the caller decides what an
         absent or malformed file means.
         """
-        for ancestor in self.repo_ancestors():
+        for root in self.repo_roots():
             for pin in _PIN_FILES:
-                yield ancestor / pin
+                yield root / pin
 
     def nearest(self, relative: Path) -> Path | None:
-        """Return the closest repo ancestor's *relative* directory, or ``None``.
+        """Return the checkout root's *relative* directory, or ``None``.
 
         ``None`` is the documented "no such sidecar above here" contract — a
         repo without a vendored ethos tree is ordinary, not an error. A
         vendored tree is the one committed in the repository that contains
-        ``cwd``, so only :meth:`repo_ancestors` are searched.
+        ``cwd``, so only :meth:`repo_roots` are searched.
         """
-        for ancestor in self.repo_ancestors():
-            candidate = ancestor / relative
+        for root in self.repo_roots():
+            candidate = root / relative
             if candidate.is_dir():
                 return candidate
         return None
@@ -139,8 +206,11 @@ class EthosTree:
         The vendored tree is cloned content and is sealed at its checkout
         root: an identity reached through a symlink is not the repo's. The
         global tree is the operator's own and follows symlinks (dotfile
-        managers put them there on purpose).
+        managers put them there on purpose). Where ethos refuses the checkout
+        (:meth:`is_refused`) it consults neither tree, so none is returned.
         """
+        if self.is_refused():
+            return ()
         trees: list[tuple[Path, PathGuard]] = []
         vendored = self.vendored_identities()
         if vendored is not None:

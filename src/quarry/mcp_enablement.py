@@ -9,6 +9,7 @@ from typing import Any, Literal, Self, final
 from mcp.server.mcpserver import Context, MCPServer
 from mcp_types import CallToolResult, InputRequiredResult, TextContent
 
+from quarry.activation_reason import Reason
 from quarry.client import QuarryClient
 from quarry.disable_report import DisableReport
 from quarry.enable import disable_project, enable_project
@@ -34,7 +35,7 @@ class CheckoutMcpServer(MCPServer[None]):
         state = Activation.governing(cwd)
         if name not in {"status", "enablement"} and state.dormant_checkout:
             command = "quarry enable"
-            if state.reason == "project opt-out":
+            if state.reason is Reason.PROJECT_OPT_OUT:
                 command += " --scope project --clear-opt-out"
             return CallToolResult(
                 content=[

@@ -6,6 +6,8 @@ from dataclasses import dataclass
 from enum import StrEnum
 from typing import TYPE_CHECKING, Self, final
 
+from quarry.activation_reason import Reason
+from quarry.git_marker import GitMarker
 from quarry.safe_paths import SafeRepoPath
 
 if TYPE_CHECKING:
@@ -51,7 +53,7 @@ class Activation:
     """The effective runtime decision and the file that determined it."""
 
     enabled: bool
-    reason: str
+    reason: Reason
     path: Path
 
     @classmethod
@@ -60,22 +62,20 @@ class Activation:
         directory = directory.resolve()
         opt_out = cls.opt_out(directory)
         if opt_out is not None:
-            return cls(enabled=False, reason="project opt-out", path=opt_out)
+            return cls(enabled=False, reason=Reason.PROJECT_OPT_OUT, path=opt_out)
         for root in (directory, *directory.parents):
             result = cls.at(root)
-            if result.reason != "no enabled marker" or (root / ".git").exists():
+            if result.decided or GitMarker(root).is_repository():
                 return result
         return cls.at(directory)
 
     @staticmethod
     def opt_out(directory: Path) -> Path | None:
         """Find an opt-out in the owning checkout without crossing a Git root."""
-        for root in (directory, *directory.parents):
+        for root in GitMarker.checkout_roots(directory):
             marker = Scope.PROJECT.file(root, "opt-out")
             if marker.is_regular_file():
                 return marker.path
-            if (root / ".git").exists():
-                break
         return None
 
     @classmethod
@@ -87,10 +87,15 @@ class Activation:
             state = cls.at(directory)
             if state.enabled:
                 yield directory
-            elif state.reason != "no enabled marker":
+            elif state.decided:
                 return
-            if (directory / ".git").exists():
+            if GitMarker(directory).is_repository():
                 return
+
+    @property
+    def decided(self) -> bool:
+        """Return whether a marker spoke, so the walk upward may stop here."""
+        return self.reason is not Reason.NO_MARKER
 
     def describe(self) -> str:
         """Report whether background behavior is on and what decided it."""
@@ -99,25 +104,15 @@ class Activation:
     @property
     def root(self) -> Path:
         """Return the project directory to which the marker belongs."""
-        tree = (
-            Scope.LOCAL.tree
-            if self.reason
-            in (
-                "personal override",
-                "personal enabled",
-            )
-            else Scope.PROJECT.tree
-        )
-        return self.path.parents[len(tree)]
+        scope = Scope.LOCAL if self.reason.is_personal else Scope.PROJECT
+        return self.path.parents[len(scope.tree)]
 
     @property
     def dormant_checkout(self) -> bool:
         """Distinguish an off repo from a standalone MCP session."""
-        git = self.root / ".git"
         return not self.enabled and (
-            self.reason != "no enabled marker"
-            or git.is_file()
-            or (git / "HEAD").is_file()
+            self.decided
+            or GitMarker(self.root).is_present()
             or any(
                 scope.file(self.root, "CLAUDE.md").is_regular_file() for scope in Scope
             )
@@ -132,17 +127,17 @@ class Activation:
     def at(cls, root: Path) -> Activation:
         """Apply opt-out and personal disable before either enable marker."""
         for scope, name, enabled, reason in (
-            (Scope.PROJECT, "opt-out", False, "project opt-out"),
-            (Scope.LOCAL, "disabled", False, "personal override"),
-            (Scope.PROJECT, "enabled", True, "project enabled"),
-            (Scope.LOCAL, "enabled", True, "personal enabled"),
+            (Scope.PROJECT, "opt-out", False, Reason.PROJECT_OPT_OUT),
+            (Scope.LOCAL, "disabled", False, Reason.PERSONAL_OVERRIDE),
+            (Scope.PROJECT, "enabled", True, Reason.PROJECT_ENABLED),
+            (Scope.LOCAL, "enabled", True, Reason.PERSONAL_ENABLED),
         ):
             marker = scope.file(root, name)
             if marker.is_regular_file():
                 return cls(enabled, reason, marker.path)
         return cls(
             enabled=False,
-            reason="no enabled marker",
+            reason=Reason.NO_MARKER,
             path=Scope.PROJECT.file(root, "enabled").path,
         )
 

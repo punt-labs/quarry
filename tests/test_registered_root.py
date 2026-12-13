@@ -8,6 +8,7 @@ import pytest
 
 from quarry.registered_root import RegisteredRoot
 from quarry.scratch_paths import ScratchGuard
+from tests.inert_git import plant_repository
 
 
 @pytest.fixture
@@ -26,7 +27,7 @@ class TestAvailability:
         assert not RegisteredRoot(tmp_path / "missing").available
 
     def test_a_repo_scratch_root_is_not_available(self, tmp_path: Path):
-        (tmp_path / ".git").mkdir()
+        plant_repository(tmp_path)
         scratch = tmp_path / ".tmp" / "docs"
         scratch.mkdir(parents=True)
         assert not RegisteredRoot(scratch).available

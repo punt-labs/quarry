@@ -21,6 +21,8 @@ from quarry.capture_outcome import CaptureOutcome
 from quarry.capture_refusals import CaptureIgnoreCheckError, CaptureUnignoredError
 from quarry.capture_temp import CaptureTemp
 from quarry.checkout_ignore import CheckoutIgnore
+from quarry.git_marker import GitMarker
+from quarry.gitignore import CAPTURES_GITIGNORE_ENTRY, QuarryGitignore
 
 _NAME = "session-abcd1234.md"
 _EMPTY_ARTIFACTS = SessionArtifacts(
@@ -299,6 +301,257 @@ def test_a_git_directory_that_lost_its_head_still_guards_its_index(
     assert (_captures(tmp_path) / _NAME).read_text() == "owner's file\n"
 
 
+def test_an_empty_git_directory_does_not_hide_an_enclosing_checkout_git_cannot_open(
+    tmp_path: Path,
+) -> None:
+    """An empty ``.git`` is no repository, so discovery goes on to the checkout above.
+
+    The enclosing checkout lost its ``HEAD``: git will not open it, but its index
+    still tracks the capture path. Its rules are unknown, so the write is refused
+    exactly as if the empty directory were absent.
+    """
+    outer = tmp_path / "outer"
+    outer.mkdir()
+    project = outer / "project"
+    (project / ".git").mkdir(parents=True)
+    _repository(outer)
+    _track(outer, f"project/{CaptureDirectory.RELATIVE_PATH}/{_NAME}")
+    (outer / ".git" / "HEAD").unlink()
+
+    result = CaptureFile(_request(project)).write()
+
+    assert (result.outcome, result.cause) == (
+        CaptureOutcome.FAILED,
+        CaptureIgnoreCheckError.CAUSE,
+    )
+    assert (_captures(project) / _NAME).read_text() == "owner's file\n"
+
+
+def test_a_git_fifo_is_not_a_repository_so_the_capture_is_written(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Nothing can track a file through a FIFO, and git ignores it as a marker."""
+    project = tmp_path / "project"
+    project.mkdir()
+    os.mkfifo(project / ".git")
+    monkeypatch.setenv("GIT_CEILING_DIRECTORIES", str(tmp_path))
+
+    assert _write(project) is CaptureOutcome.WRITTEN
+    assert (_captures(project) / _NAME).is_file()
+
+
+def test_an_empty_git_file_is_refused_even_with_no_checkout_above(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Git will not operate beside a ``.git`` file it cannot parse, nor look upward."""
+    project = tmp_path / "project"
+    project.mkdir()
+    (project / ".git").write_bytes(b"")
+    monkeypatch.setenv("GIT_CEILING_DIRECTORIES", str(tmp_path))
+
+    result = CaptureFile(_request(project)).write()
+
+    assert (result.outcome, result.cause) == (
+        CaptureOutcome.FAILED,
+        CaptureIgnoreCheckError.CAUSE,
+    )
+    assert not _captures(project).exists()
+
+
+def test_an_empty_git_file_does_not_hide_the_checkout_above_it(
+    tmp_path: Path,
+) -> None:
+    """The empty marker is refused, not skipped in favour of the checkout above."""
+    _repository(tmp_path)
+    project = tmp_path / "project"
+    project.mkdir()
+    (project / ".git").write_bytes(b"")
+
+    result = CaptureFile(_request(project)).write()
+
+    assert (result.outcome, result.cause) == (
+        CaptureOutcome.FAILED,
+        CaptureIgnoreCheckError.CAUSE,
+    )
+    assert not _captures(project).exists()
+
+
+def test_a_git_fifo_does_not_hide_an_enclosing_checkout_git_cannot_open(
+    tmp_path: Path,
+) -> None:
+    """A device-like ``.git`` is skipped, so the damaged checkout above still guards."""
+    outer = tmp_path / "outer"
+    outer.mkdir()
+    project = outer / "project"
+    project.mkdir()
+    os.mkfifo(project / ".git")
+    _repository(outer)
+    _track(outer, f"project/{CaptureDirectory.RELATIVE_PATH}/{_NAME}")
+    (outer / ".git" / "HEAD").unlink()
+
+    result = CaptureFile(_request(project)).write()
+
+    assert (result.outcome, result.cause) == (
+        CaptureOutcome.FAILED,
+        CaptureIgnoreCheckError.CAUSE,
+    )
+    assert (_captures(project) / _NAME).read_text() == "owner's file\n"
+
+
+def _broken_pointer(project: Path, kind: str) -> None:
+    """Plant a ``.git`` symlink that cannot be followed."""
+    if kind == "loop":
+        (project / ".git").symlink_to(".git")
+    else:
+        (project / ".git").symlink_to(project / "missing")
+
+
+@pytest.mark.parametrize("kind", ["loop", "missing"])
+def test_a_broken_git_pointer_is_refused_with_no_checkout_above(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, kind: str
+) -> None:
+    """A pointer git cannot follow is a ``.git``: "outside git" would let it through."""
+    project = tmp_path / "project"
+    project.mkdir()
+    _broken_pointer(project, kind)
+    monkeypatch.setenv("GIT_CEILING_DIRECTORIES", str(tmp_path))
+
+    result = CaptureFile(_request(project)).write()
+
+    assert (result.outcome, result.cause) == (
+        CaptureOutcome.FAILED,
+        CaptureIgnoreCheckError.CAUSE,
+    )
+    assert not _captures(project).exists()
+
+
+@pytest.mark.parametrize("kind", ["loop", "missing"])
+def test_a_broken_git_pointer_is_not_answered_by_an_ignoring_checkout_above(
+    tmp_path: Path, kind: str
+) -> None:
+    """The repository above ignores captures, yet it must not vouch for the pointer."""
+    outer = tmp_path / "outer"
+    outer.mkdir()
+    _repository(outer, ignore=".punt-labs/**/local\n")
+    project = outer / "project"
+    project.mkdir()
+    _broken_pointer(project, kind)
+
+    result = CaptureFile(_request(project)).write()
+
+    assert (result.outcome, result.cause) == (
+        CaptureOutcome.FAILED,
+        CaptureIgnoreCheckError.CAUSE,
+    )
+    assert not _captures(project).exists()
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root can stat through any directory")
+def test_a_git_pointer_into_an_unsearchable_directory_is_an_ignore_check_failure(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """EACCES while reading the marker is a refusal, not a generic write failure."""
+    project = tmp_path / "project"
+    project.mkdir()
+    sealed = tmp_path / "sealed"
+    (sealed / "inner").mkdir(parents=True)
+    (project / ".git").symlink_to(sealed / "inner")
+    monkeypatch.setenv("GIT_CEILING_DIRECTORIES", str(tmp_path))
+    sealed.chmod(0)
+    try:
+        result = CaptureFile(_request(project)).write()
+    finally:
+        sealed.chmod(0o755)
+
+    assert (result.outcome, result.cause) == (
+        CaptureOutcome.FAILED,
+        CaptureIgnoreCheckError.CAUSE,
+    )
+
+
+def test_a_marker_check_that_raises_oserror_is_refused_when_raising(
+    tmp_path: Path,
+) -> None:
+    """The verdict turns an OSError from the marker walk into the refusal."""
+    denied = PermissionError(errno.EACCES, "denied")
+    with (
+        patch.object(GitMarker, "nearest", side_effect=denied),
+        pytest.raises(CaptureIgnoreCheckError),
+    ):
+        CheckoutIgnore.covers(tmp_path, ("x",), include_parents=True, raising=True)
+
+
+def test_a_marker_check_that_raises_oserror_is_not_covered_otherwise(
+    tmp_path: Path,
+) -> None:
+    denied = PermissionError(errno.EACCES, "denied")
+    with patch.object(GitMarker, "nearest", side_effect=denied):
+        covered = CheckoutIgnore.covers(tmp_path, ("x",), include_parents=True)
+
+    assert covered is False
+
+
+def test_project_root_goes_past_an_empty_git_directory_to_the_checkout(
+    tmp_path: Path,
+) -> None:
+    """With no Quarry config between them, git's own view of the checkout wins."""
+    outer = tmp_path / "outer"
+    outer.mkdir()
+    _repository(outer)
+    project = outer / "project"
+    (project / ".git").mkdir(parents=True)
+
+    assert CheckoutIgnore.project_root(project) == outer.resolve()
+
+
+def test_an_empty_git_directory_in_a_checkout_is_outside_git_for_enablement(
+    tmp_path: Path,
+) -> None:
+    """Enablement asks only about the project itself: an empty ``.git`` is not it."""
+    outer = tmp_path / "outer"
+    outer.mkdir()
+    _repository(outer)
+    project = outer / "project"
+    (project / ".git").mkdir(parents=True)
+
+    assert CaptureDirectory(project).is_ignored(_NAME) is None
+    assert QuarryGitignore(project).ensure() is True
+    rules = (project / ".gitignore").read_text().splitlines()
+    assert CAPTURES_GITIGNORE_ENTRY in rules
+
+
+def test_an_empty_git_directory_does_not_hide_a_tracked_capture_in_a_healthy_checkout(
+    tmp_path: Path,
+) -> None:
+    """The checkout above is real and tracks the capture: the write is refused."""
+    outer = tmp_path / "outer"
+    outer.mkdir()
+    project = outer / "project"
+    (project / ".git").mkdir(parents=True)
+    _repository(outer)
+    _track(outer, f"project/{CaptureDirectory.RELATIVE_PATH}/{_NAME}")
+
+    assert _write(project) is not CaptureOutcome.WRITTEN
+    assert (_captures(project) / _NAME).read_text() == "owner's file\n"
+
+
+def test_a_failed_git_probe_with_a_tracking_index_is_refused_not_outside_git(
+    tmp_path: Path,
+) -> None:
+    """A ``.git`` without ``HEAD`` still holds the index that tracks the capture."""
+    _repository(tmp_path)
+    _track(tmp_path, f"{CaptureDirectory.RELATIVE_PATH}/{_NAME}")
+    (tmp_path / ".git" / "HEAD").unlink()
+
+    result = CaptureFile(_request(tmp_path)).write()
+
+    assert (result.outcome, result.cause) == (
+        CaptureOutcome.FAILED,
+        CaptureIgnoreCheckError.CAUSE,
+    )
+    assert (_captures(tmp_path) / _NAME).read_text() == "owner's file\n"
+
+
 def test_a_git_directory_holding_only_an_index_is_refused(tmp_path: Path) -> None:
     """Whatever a ``.git`` directory still holds, it is not "outside git"."""
     (tmp_path / ".git").mkdir()
@@ -360,7 +613,7 @@ def test_a_tracked_ignore_marker_is_refused(tmp_path: Path) -> None:
 
 
 def test_capture_stays_ignored_after_git_init(tmp_path: Path) -> None:
-    with patch.object(CheckoutIgnore, "_find_marker", return_value=None):
+    with patch.object(GitMarker, "nearest", return_value=None):
         assert _write(tmp_path) is CaptureOutcome.WRITTEN
         assert _write(tmp_path) is CaptureOutcome.WRITTEN
 
@@ -389,7 +642,7 @@ def test_incomplete_ignore_marker_is_removed_and_capture_can_retry(
         opened.append(fd)
         return real_write(fd, data[:1])
 
-    with patch.object(CheckoutIgnore, "_find_marker", return_value=None):
+    with patch.object(GitMarker, "nearest", return_value=None):
         with patch("os.write", short_write):
             assert _write(tmp_path) is CaptureOutcome.FAILED
 

@@ -23,6 +23,7 @@ from pathlib import Path
 from typing import Self, final
 
 from quarry.capture_directory import CaptureDirectory
+from quarry.git_marker import GitMarker
 from quarry.shadow._git import GitRunner
 from quarry.shadow.config import ShadowConfig
 from quarry.shadow.visibility import Visibility
@@ -83,8 +84,12 @@ class ShadowRepo:
 
     @property
     def is_initialized(self) -> bool:
-        """Return whether the nested git repo already exists."""
-        return (self._captures_dir / ".git").exists()
+        """Return whether the captures dir holds a ``.git`` that marks a repository.
+
+        An empty directory or a FIFO is not one: ``git init`` must still run,
+        and git commands run there would answer for the parent checkout.
+        """
+        return GitMarker(self._captures_dir).is_repository()
 
     def resolved_remote(self) -> str:
         """Return the configured remote, else derive ``<origin>-quarry``."""
@@ -217,7 +222,53 @@ class ShadowRepo:
         ):
             logger.warning("shadow: git init failed in %s", self._captures_dir)
             return False
-        return True
+        return self._is_own_work_tree()
+
+    def _is_own_work_tree(self) -> bool:
+        """Return whether git answers for the captures dir itself, not another repo.
+
+        A ``.git`` git cannot follow is skipped, and the next git command would
+        run against the parent checkout (``remote set-url`` included). A linked
+        worktree of the parent has its own ``.git`` file but shares the parent's
+        config, so the git dir and the common dir must both be the captures
+        dir's own ``.git``. A directory that vanishes mid-check is a refusal.
+        """
+        code, out = self._repo_git.run(
+            [
+                "git",
+                "rev-parse",
+                "--path-format=absolute",
+                "--git-dir",
+                "--git-common-dir",
+                "--show-toplevel",
+            ]
+        )
+        own_git = self._captures_dir / ".git"
+        # samefile follows links, so a link to the parent's git directory would
+        # pass the comparison while git still answers for the parent's metadata.
+        is_own = (
+            code == 0
+            and not own_git.is_symlink()
+            and self._same_paths(
+                out.splitlines(), (own_git, own_git, self._captures_dir)
+            )
+        )
+        if not is_own:
+            logger.warning(
+                "shadow: git does not treat %s as its own repository",
+                self._captures_dir,
+            )
+        return is_own
+
+    @staticmethod
+    def _same_paths(found: list[str], expected: tuple[Path, ...]) -> bool:
+        """Return whether each *found* path names the matching *expected* one."""
+        try:
+            return len(found) == len(expected) and all(
+                Path(f).samefile(e) for f, e in zip(found, expected, strict=True)
+            )
+        except OSError:
+            return False
 
     def stage(self) -> bool:
         """Stage the working tree; the allowlist bounds it to session-*.md.

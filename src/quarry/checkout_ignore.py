@@ -10,6 +10,8 @@ import subprocess
 from typing import TYPE_CHECKING, final
 
 from quarry.capture_refusals import CaptureIgnoreCheckError
+from quarry.git_environment import GitEnvironment
+from quarry.git_marker import GitMarker
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -17,7 +19,14 @@ if TYPE_CHECKING:
 
 @final
 class CheckoutIgnore:
-    """Use Git's own ignore rules without treating tracked files as ignored."""
+    """Use Git's own ignore rules without treating tracked files as ignored.
+
+    A checkout is recognized by a ``.git`` entry at or above the project. A bare
+    repository used with a separate work tree and no ``.git`` entry (dotfiles
+    style, ``git --git-dir=~/.dotfiles --work-tree=~``) is not covered: nothing
+    at or above the project names it, and the ``GIT_*`` variables that would are
+    stripped.
+    """
 
     __slots__ = ()
 
@@ -25,10 +34,10 @@ class CheckoutIgnore:
     def project_root(cls, directory: Path) -> Path:
         """Find the nearest Quarry project within the owning checkout."""
         directory = directory.resolve()
-        marker = cls._find_marker(directory, include_parents=True)
-        if marker is None or not cls._is_repository(marker):
+        marker = GitMarker.nearest(directory, include_parents=True)
+        if marker is None:
             return directory
-        root = marker.parent
+        root = marker.directory
         while directory != root:
             quarry = directory / ".punt-labs" / "quarry"
             if (quarry / "config.md").is_file() or (quarry / "enabled").is_file():
@@ -78,15 +87,19 @@ class CheckoutIgnore:
         private: tuple[str, ...],
     ) -> bool | None:
         """Ask git; None means the project is outside git."""
-        marker = cls._find_marker(root, include_parents=include_parents)
+        try:
+            marker = GitMarker.nearest(root, include_parents=include_parents)
+        except OSError as exc:
+            # An entry that cannot be examined is an undecided answer, never an
+            # absent one
+            msg = f"cannot examine the project's .git ({exc.strerror})"
+            raise CaptureIgnoreCheckError(exc.errno or errno.EIO, msg) from exc
         if marker is None:
             return None
         git = shutil.which("git")
         if git is None:
             raise CaptureIgnoreCheckError(errno.ENOENT, "git is not on PATH")
-        owned = cls._owned_by_git(git, root, marker)
-        if owned is not True:
-            return owned
+        cls._require_git_answers_for(git, root, marker)
         if cls._tracks(git, root, (*paths, *private)):
             return False
         return cls._ignores(git, root, paths, include_parents=include_parents)
@@ -109,30 +122,25 @@ class CheckoutIgnore:
         return cls._from_root_rules(result.stdout, paths)
 
     @classmethod
-    def _owned_by_git(cls, git: str, root: Path, marker: Path) -> bool | None:
-        """Return True when git opens the checkout *marker* names, None outside git.
+    def _require_git_answers_for(cls, git: str, root: Path, marker: GitMarker) -> None:
+        """Raise unless git opens the checkout *marker* names.
 
-        A ``.git`` that is a pointer file or a directory holding anything at all
-        is a repository even when git will not open it (another owner,
-        corruption, a lost ``HEAD``, a broken pointer): what it still holds,
-        an index above all, may track the capture path, and its rules are
+        *marker* is a repository: a pointer file or a directory holding anything
+        at all. Such a ``.git`` is one even when git will not open it (another
+        owner, corruption, a lost ``HEAD``, a broken pointer): what it still
+        holds, an index above all, may track the capture path, and its rules are
         unknown. Git's failure is raised, never treated as outside git, and
-        never answered by a repository further up. Only an empty ``.git``
-        directory holds nothing that could track a file: the project is outside
-        git unless git finds an enclosing checkout.
+        never answered by a repository further up.
         """
         args = ("rev-parse", "--show-toplevel")
         toplevel = cls._git(git, root, args)
-        if not cls._is_repository(marker):
-            return None if toplevel.returncode != 0 else True
         if toplevel.returncode != 0:
             raise CaptureIgnoreCheckError.from_git(args, toplevel)
-        if not marker.parent.samefile(os.fsdecode(toplevel.stdout.rstrip(b"\n"))):
+        if not marker.directory.samefile(os.fsdecode(toplevel.stdout.rstrip(b"\n"))):
             # git skipped the project's own .git and answered for a checkout
             # above it, whose ignore rules say nothing about this one
             msg = "git answered for a different checkout than the project's .git"
             raise CaptureIgnoreCheckError(errno.EIO, msg)
-        return True
 
     @classmethod
     def _tracks(cls, git: str, root: Path, paths: tuple[str, ...]) -> bool:
@@ -149,15 +157,12 @@ class CheckoutIgnore:
     ) -> subprocess.CompletedProcess[bytes]:
         """Run one git command in *root*; the caller reads its exit status.
 
-        Every ``GIT_*`` variable is dropped: the writer's ``GIT_DIR``,
-        ``GIT_WORK_TREE`` or config overrides would make git answer for some
-        other repository, or with rules the checkout's owner does not have.
+        The environment is scrubbed of every ``GIT_*`` variable.
         """
-        environ = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
         return subprocess.run(  # noqa: S603
             [git, *args],
             cwd=root,
-            env=environ,
+            env=GitEnvironment.scrubbed(),
             capture_output=True,
             check=False,
             input=stdin,
@@ -223,20 +228,3 @@ class CheckoutIgnore:
                 raise PermissionError(msg)
         finally:
             os.close(fd)
-
-    @staticmethod
-    def _is_repository(marker: Path) -> bool:
-        """Recognize a worktree pointer file or a ``.git`` directory with contents."""
-        if marker.is_file():
-            return True
-        try:
-            return any(marker.iterdir())
-        except OSError:
-            return True  # a directory that cannot be listed may hold an index
-
-    @staticmethod
-    def _find_marker(root: Path, *, include_parents: bool) -> Path | None:
-        """Recognize both Git directories and worktree pointer files."""
-        candidates = (root, *root.parents) if include_parents else (root,)
-        markers = (path / ".git" for path in candidates)
-        return next((marker for marker in markers if marker.exists()), None)

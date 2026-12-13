@@ -10,6 +10,7 @@ import yaml
 
 from quarry.ethos_ext_block import MEMORY_GUIDE_HEADER
 from quarry.ethos_memory import EthosMemoryBootstrap, EthosMemoryResult
+from tests.inert_git import plant_repository
 
 if TYPE_CHECKING:
     import pytest
@@ -224,6 +225,31 @@ class TestForRepo:
 
         assert result.vendored_updated == ["claude"]
         assert "kpz" in result.failed
+
+
+class TestHomeIsTheCheckout:
+    """One identities directory is refreshed once, under the global policy."""
+
+    def test_a_symlinked_global_extension_is_not_reported_failed(
+        self, unpinned_root: Path
+    ) -> None:
+        plant_repository(unpinned_root)
+        identities = _vendored(unpinned_root, "claude")
+        dotfiles = unpinned_root / "dotfiles" / "quarry.yaml"
+        dotfiles.parent.mkdir()
+        dotfiles.write_text("memory_collection: memory-claude\n" + _V1_BLOCK)
+        link = identities / "claude.ext" / "quarry.yaml"
+        link.unlink()
+        link.symlink_to(dotfiles)
+
+        with patch(
+            "quarry.home_paths.QuarryHome.ethos_identities", return_value=identities
+        ):
+            result = EthosMemoryBootstrap.for_repo(unpinned_root).run()
+
+        assert result.failed == []
+        assert result.updated == ["claude"]
+        assert result.vendored_updated == []
 
 
 class TestVendoredSeal:

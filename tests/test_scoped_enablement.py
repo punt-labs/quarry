@@ -13,6 +13,7 @@ from quarry.enable_report import EnableReport
 from quarry.enablement_state import Activation, Scope
 from quarry.mcp_server import mcp
 from tests.fake_registry_client import FakeRegistryClient
+from tests.inert_git import INERT_KINDS, plant_inert_git
 
 
 def _git(root: Path, *args: str) -> str:
@@ -101,6 +102,63 @@ def test_opt_out_blocks_subdirectory_but_not_nested_checkout(tmp_path: Path) -> 
         enable_project(child, client, scope=Scope.PROJECT, clear_opt_out=True)
     _git(child, "init", "-q")
     assert Activation.governing(child).enabled
+
+
+@pytest.mark.parametrize("target", [".git", "missing"])
+def test_a_dangling_git_link_below_an_opt_out_stays_blocked(
+    tmp_path: Path, target: str
+) -> None:
+    """An unusable ``.git`` must never turn the data tools on under an opt-out."""
+    _git(tmp_path, "init", "-q")
+    disable_project(tmp_path, FakeRegistryClient(), scope=Scope.PROJECT, opt_out=True)
+    project = tmp_path / "proj"
+    project.mkdir()
+    (project / ".git").symlink_to(target)
+    state = Activation.governing(project)
+    assert (state.enabled, state.dormant_checkout) == (False, True)
+
+
+@pytest.mark.parametrize("kind", INERT_KINDS)
+def test_governing_walks_past_an_inert_git_entry(tmp_path: Path, kind: str) -> None:
+    """A FIFO or empty ``.git`` is no checkout: the enabled checkout above governs."""
+    _git(tmp_path, "init", "-q")
+    enable_project(tmp_path, FakeRegistryClient())
+    project = tmp_path / "proj"
+    project.mkdir()
+    plant_inert_git(project, kind)
+    activation = Activation.governing(project)
+    assert activation.enabled
+    assert activation.path == tmp_path / ".punt-labs/local/quarry/enabled"
+
+
+@pytest.mark.parametrize("kind", INERT_KINDS)
+def test_opt_out_walks_past_an_inert_git_entry(tmp_path: Path, kind: str) -> None:
+    _git(tmp_path, "init", "-q")
+    disable_project(tmp_path, FakeRegistryClient(), scope=Scope.PROJECT, opt_out=True)
+    project = tmp_path / "proj"
+    project.mkdir()
+    plant_inert_git(project, kind)
+    assert Activation.opt_out(project) == tmp_path / ".punt-labs/quarry/opt-out"
+
+
+@pytest.mark.parametrize("kind", INERT_KINDS)
+def test_enabled_roots_walk_past_an_inert_git_entry(tmp_path: Path, kind: str) -> None:
+    _git(tmp_path, "init", "-q")
+    enable_project(tmp_path, FakeRegistryClient())
+    project = tmp_path / "proj"
+    project.mkdir()
+    plant_inert_git(project, kind)
+    trail = (project, tmp_path)
+    assert list(Activation.enabled_roots(trail)) == [tmp_path]
+
+
+def test_a_repository_git_dir_still_bounds_governing(tmp_path: Path) -> None:
+    _git(tmp_path, "init", "-q")
+    enable_project(tmp_path, FakeRegistryClient())
+    project = tmp_path / "proj"
+    project.mkdir()
+    _git(project, "init", "-q")
+    assert not Activation.governing(project).enabled
 
 
 @pytest.mark.parametrize("target", ["CLAUDE.local.md", ".claude/settings.local.json"])

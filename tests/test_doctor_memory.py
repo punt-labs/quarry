@@ -6,10 +6,12 @@ from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 from quarry.doctor_memory import MemoryDiagnostics
+from tests.inert_git import plant_repository
 
 
 def _write_ethos_config(root: Path, agent: str) -> None:
     """Deposit the ethos repo pin at ``root/.punt-labs/ethos.yaml``."""
+    plant_repository(root)
     punt_labs = root / ".punt-labs"
     punt_labs.mkdir(parents=True)
     (punt_labs / "ethos.yaml").write_text(f"agent: {agent}\n")

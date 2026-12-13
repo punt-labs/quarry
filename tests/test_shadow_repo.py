@@ -17,6 +17,7 @@ from quarry.shadow.repo import PARENT_TRACKED_REMEDIATION, ShadowRepo
 from quarry.shadow.rescrub import CaptureReScrubber
 from quarry.shadow.sync import CaptureSync
 from quarry.shadow.visibility import Visibility
+from tests.inert_git import INERT_KINDS, plant_inert_git
 
 _CAPTURES = (".punt-labs", "local", "quarry", "captures")
 
@@ -58,6 +59,117 @@ def _tracked_files(captures: Path) -> list[str]:
         ["git", "ls-files"], cwd=captures, capture_output=True, text=True, check=True
     )
     return sorted(out.stdout.splitlines())
+
+
+_PARENT_ORIGIN = "https://example.test/org/proj.git"
+
+
+def _parent_origin(public: Path) -> str:
+    out = subprocess.run(
+        ["git", "remote", "get-url", "origin"],
+        cwd=public,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    return out.stdout.strip()
+
+
+def _parent_with_origin(tmp_path: Path) -> Path:
+    public = _public_repo(tmp_path)
+    _git(public, "remote", "add", "origin", _PARENT_ORIGIN)
+    _repo(public).captures_dir.mkdir(parents=True)
+    return public
+
+
+class TestUnusableGitEntryInCaptures:
+    """A ``.git`` in captures that is no repository must never redirect the parent."""
+
+    @pytest.mark.parametrize("kind", INERT_KINDS)
+    def test_an_inert_entry_leaves_the_parents_origin_alone(
+        self, tmp_path: Path, kind: str
+    ) -> None:
+        public = _parent_with_origin(tmp_path)
+        repo = _repo(public)
+        plant_inert_git(repo.captures_dir, kind)
+
+        repo.bootstrap()
+
+        assert _parent_origin(public) == _PARENT_ORIGIN
+
+    @pytest.mark.parametrize("kind", INERT_KINDS)
+    def test_an_inert_entry_is_not_an_initialized_repository(
+        self, tmp_path: Path, kind: str
+    ) -> None:
+        public = _parent_with_origin(tmp_path)
+        repo = _repo(public)
+        plant_inert_git(repo.captures_dir, kind)
+
+        assert not repo.is_initialized
+
+    @pytest.mark.parametrize("kind", [*INERT_KINDS, "none"])
+    def test_an_exported_git_dir_leaves_the_parents_origin_alone(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, kind: str
+    ) -> None:
+        """``GIT_DIR`` must not make git answer for the parent for the runner."""
+        public = _parent_with_origin(tmp_path)
+        repo = _repo(public)
+        if kind != "none":
+            plant_inert_git(repo.captures_dir, kind)
+        monkeypatch.setenv("GIT_DIR", str(public / ".git"))
+
+        repo.bootstrap()
+
+        monkeypatch.delenv("GIT_DIR")
+        assert _parent_origin(public) == _PARENT_ORIGIN
+
+    def test_a_linked_worktree_of_the_parent_is_not_an_own_repository(
+        self, tmp_path: Path
+    ) -> None:
+        """``git worktree add`` shares the parent's config; origin must not move."""
+        public = _parent_with_origin(tmp_path)
+        repo = _repo(public)
+        repo.captures_dir.rmdir()
+        _git(public, "worktree", "add", "-q", str(repo.captures_dir), "-b", "caps")
+
+        refused = not repo.bootstrap()
+
+        assert (refused, _parent_origin(public)) == (True, _PARENT_ORIGIN)
+
+    def test_a_live_link_to_the_parents_git_directory_is_not_an_own_repository(
+        self, tmp_path: Path
+    ) -> None:
+        """A followable ``.git`` link makes git report captures as its work tree."""
+        public = _parent_with_origin(tmp_path)
+        repo = _repo(public)
+        (repo.captures_dir / ".git").symlink_to(public / ".git")
+
+        refused = not repo.bootstrap()
+
+        assert (refused, _parent_origin(public)) == (True, _PARENT_ORIGIN)
+
+    def test_a_directory_that_vanishes_during_the_check_is_a_refusal(
+        self, tmp_path: Path
+    ) -> None:
+        public = _parent_with_origin(tmp_path)
+        repo = _repo(public)
+
+        with patch.object(Path, "samefile", side_effect=FileNotFoundError):
+            refused = not repo.bootstrap()
+
+        assert refused
+
+    @pytest.mark.parametrize("target", [".git", "missing"])
+    def test_a_dead_pointer_leaves_the_parents_origin_alone(
+        self, tmp_path: Path, target: str
+    ) -> None:
+        public = _parent_with_origin(tmp_path)
+        repo = _repo(public)
+        (repo.captures_dir / ".git").symlink_to(target)
+
+        refused = not repo.bootstrap()
+
+        assert (refused, _parent_origin(public)) == (True, _PARENT_ORIGIN)
 
 
 class TestBootstrapGates:
