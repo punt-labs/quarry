@@ -434,6 +434,26 @@ class TestUnacceptedGitRefusal:
         (child / ".git" / "HEAD").write_text("ref: refs/heads/main\n")
         self._assert_refused(child)
 
+    def test_an_unaccepted_entry_is_refused(self, unpinned_root: Path) -> None:
+        child = self._pinned_parent_with_child(unpinned_root)
+        (child / ".git").mkdir()
+        assert EthosTree(child).is_refused() is True
+
+    def test_a_checkout_is_not_refused(self, unpinned_root: Path) -> None:
+        plant_repository(unpinned_root)
+        assert EthosTree(unpinned_root).is_refused() is False
+
+    def test_no_checkout_is_not_refused(self, unpinned_root: Path) -> None:
+        assert EthosTree(unpinned_root).is_refused() is False
+
+    def test_a_refused_entry_reads_no_global_identity(
+        self, unpinned_root: Path, global_identity: Path
+    ) -> None:
+        child = self._pinned_parent_with_child(unpinned_root)
+        (child / ".git").mkdir()
+        assert global_identity.is_file()
+        assert EthosTree(child).identity_exists("kpz") is False
+
     def test_a_refused_entry_below_the_start_hides_the_enclosing_pin(
         self, unpinned_root: Path
     ) -> None:

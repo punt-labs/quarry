@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING, Self, final
 
 from quarry.api import RememberRequest, ShowRequest
 from quarry.client import HttpError, QuarryError
+from quarry.ethos_tree import EthosTree
 from quarry.memory_types import MemoryType
 from quarry.mission_store import MissionStore
 from quarry.mission_sync_types import MissionSyncOutcome, SyncOptions, SyncTally
@@ -181,7 +182,13 @@ class MissionMemorySync:
         if store is not None:
             return cls(client, options).run(store.scan(options.mission_id))
         tally = SyncTally()
-        if options.mission_id:
+        if EthosTree(cwd).is_refused():
+            tally.record_error(
+                f"ethos refuses to resolve a checkout at {cwd}: "
+                "a .git git does not accept, or ETHOS_REPO_ROOT without an "
+                "ethos store"
+            )
+        elif options.mission_id:
             tally.record_error(
                 f"mission {options.mission_id} not found: "
                 f"no .punt-labs/ethos/missions/ above {cwd}"

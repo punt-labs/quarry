@@ -117,26 +117,44 @@ class EthosTree:
             has_store = False
         return (root.resolve(),) if has_store else ()
 
+    def is_refused(self) -> bool:
+        """Return whether ethos refuses to resolve a checkout here.
+
+        Distinct from there being none: a ``.git`` that git does not accept, or
+        an ``ETHOS_REPO_ROOT`` without a store, makes ethos answer from neither
+        the enclosing repository nor the global store, so a caller must not
+        fall back to either.
+        """
+        override = self._override_roots()
+        if override is not None:
+            return not override
+        entry = self._first_entry()
+        return entry is not None and not entry[1]
+
     def _walked_roots(self) -> Iterator[Path]:
-        """Yield the first directory git accepts, ending the walk at any ``.git``."""
+        """Yield the top level of the first ``.git`` git accepts, if it is the first."""
+        entry = self._first_entry()
+        if entry is not None and entry[1]:
+            yield WorktreeTop(entry[0], self._start).resolve()
+
+    def _first_entry(self) -> tuple[GitMarker, bool] | None:
+        """Return the first present ``.git`` and whether git accepts it, else ``None``.
+
+        The walk ends at the first present entry, accepted or not.
+        """
         for ancestor in GitWalk(self._start).directories():
             marker = GitMarker(ancestor)
-            is_root, ends_walk = self._examine(marker)
-            if is_root:
-                yield WorktreeTop(marker, self._start).resolve()
-            if ends_walk:
-                return
+            if marker.is_present():
+                return marker, self._is_accepted(marker)
+        return None
 
     @staticmethod
-    def _examine(marker: GitMarker) -> tuple[bool, bool]:
-        """Return whether the directory is the root and whether the walk ends there."""
-        if not marker.is_present():
-            return False, False
+    def _is_accepted(marker: GitMarker) -> bool:
+        """Return whether git accepts *marker*; an unreadable entry is not accepted."""
         try:
-            accepted = marker.is_accepted_by_git()
+            return marker.is_accepted_by_git()
         except (OSError, ValueError):
-            accepted = False
-        return accepted, True
+            return False
 
     def pin_files(self) -> Iterator[Path]:
         """Yield every candidate repo-pin path.
@@ -188,8 +206,11 @@ class EthosTree:
         The vendored tree is cloned content and is sealed at its checkout
         root: an identity reached through a symlink is not the repo's. The
         global tree is the operator's own and follows symlinks (dotfile
-        managers put them there on purpose).
+        managers put them there on purpose). Where ethos refuses the checkout
+        (:meth:`is_refused`) it consults neither tree, so none is returned.
         """
+        if self.is_refused():
+            return ()
         trees: list[tuple[Path, PathGuard]] = []
         vendored = self.vendored_identities()
         if vendored is not None:

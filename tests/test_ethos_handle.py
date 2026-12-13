@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from quarry.ethos_handle import EthosConfig
+from quarry.ethos_tree import EthosTree
 from tests.inert_git import plant_repository
 
 if TYPE_CHECKING:
@@ -247,6 +248,22 @@ class TestSubagentHandleAt:
         plant_repository(tmp_path)
         _write_pin(tmp_path, "agent: claude\n")
         assert EthosConfig.subagent_handle_at("", str(tmp_path)) == "claude"
+
+    def test_a_global_identity_is_not_used_below_a_refused_git_entry(
+        self, unpinned_root: Path
+    ) -> None:
+        """Ethos answers from neither the checkout nor the global store there."""
+        child = unpinned_root / "child"
+        child.mkdir()
+        (child / ".git").mkdir()
+        home = EthosTree.global_identities()
+        home.mkdir(parents=True, exist_ok=True)
+        identity = home / "kpz.yaml"
+        identity.write_text("name: kpz\n")
+        try:
+            assert EthosConfig.subagent_handle_at("kpz", str(child)) == ""
+        finally:
+            identity.unlink()
 
     def test_identity_found_from_a_subdirectory(self, tmp_path: Path) -> None:
         plant_repository(tmp_path)

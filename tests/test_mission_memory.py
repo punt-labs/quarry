@@ -422,6 +422,22 @@ class TestRun:
         assert outcome.filed == ()
         assert outcome.errors == ()
 
+    def test_for_repo_below_a_refused_git_entry_is_an_error(
+        self, unpinned_root: Path
+    ) -> None:
+        """Ethos refuses there, so a clean 'filed 0' would hide the enclosing repo."""
+        plant_repository(unpinned_root)
+        (unpinned_root / ".punt-labs" / "ethos" / "missions").mkdir(parents=True)
+        child = unpinned_root / "child"
+        child.mkdir()
+        (child / ".git").mkdir()
+        outcome = MissionMemorySync.for_repo(
+            child, FakeDaemon().client(), SyncOptions()
+        )
+        assert outcome.filed == ()
+        assert len(outcome.errors) == 1
+        assert str(child) in outcome.errors[0]
+
     def test_for_repo_without_a_tree_but_a_mission_id_is_an_error(
         self, tmp_path: Path
     ) -> None:
