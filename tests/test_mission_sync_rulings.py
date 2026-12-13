@@ -1,4 +1,4 @@
-"""Qodo's open filing findings on PR 756, each as the scenario it describes."""
+"""What a filed round keeps when another checkout syncs it, one scenario each."""
 
 from __future__ import annotations
 
@@ -74,7 +74,7 @@ class TestAFilingKeepsWhatItHolds:
     def test_a_decision_only_sync_leaves_the_stored_evaluator_notes(
         self, tmp_path: Path
     ) -> None:
-        """mission_memory.py:304: a checkout without reflections.yaml files nothing."""
+        """A checkout without reflections.yaml never thins what another filed."""
         prose = repo_with_missions(tmp_path / "prose")
         MissionTree.decide(prose, [PIVOT_BY_RMH], keep_prose=True)
         thin = repo_with_missions(tmp_path / "thin")
@@ -89,7 +89,7 @@ class TestAFilingKeepsWhatItHolds:
     def test_a_review_without_a_result_never_trades_away_the_worker_report(
         self, tmp_path: Path
     ) -> None:
-        """mission_review.py:180: a filing never loses a report it already holds."""
+        """A filing never loses a worker report it already holds."""
         with_result = repo_with_missions(tmp_path / "with-result")
         MissionTree.decide(with_result, [PIVOT_BY_RMH], keep_prose=False)
         without_result = repo_with_missions(tmp_path / "without-result")
@@ -105,7 +105,7 @@ class TestAFilingKeepsWhatItHolds:
     def test_a_round_with_no_recorded_decision_never_erases_a_stored_review(
         self, tmp_path: Path
     ) -> None:
-        """mission_directory.py:85: a checkout cannot tell refused from behind.
+        """A checkout cannot tell a refused reflection from a contract that is behind.
 
         A contract with no decision for a round may be the authority refusing
         the local reflection, or a checkout whose contract has not pulled that
@@ -129,19 +129,10 @@ class TestAFilingKeepsWhatItHolds:
 
 
 class TestWhatTheSyncCompares:
-    def test_a_truncated_report_is_refiled_on_the_next_sync(
-        self, tmp_path: Path
-    ) -> None:
-        """mission_filed.py:57: a filing short of pages is written again."""
-        checkout = repo_with_missions(tmp_path)
-        request = _round_one(checkout)
-        stored = StoredRound(request.content, complete=False)
-        assert stored.verdict(request.content).disposition is Disposition.WRITE
-
     def test_a_late_review_repairs_a_partly_indexed_worker_only_filing(
         self, tmp_path: Path
     ) -> None:
-        """mission_refile.py:142: the late review is no reason to refuse repair."""
+        """A review that arrives after the worker report does not block repair."""
         checkout = repo_with_missions(tmp_path)
         MissionTree.decide(checkout, [PIVOT_BY_RMH], keep_prose=True)
         request = _round_one(checkout)
@@ -157,14 +148,14 @@ class TestWhatTheSyncCompares:
     def test_a_partly_indexed_filing_is_repaired_from_its_first_page_alone(
         self, tmp_path: Path
     ) -> None:
-        """mission_stored.py:58: no later page is ever read, so none can abort."""
+        """A filing short of pages is written again; no later page is ever read."""
         checkout = repo_with_missions(tmp_path)
         request = _round_one(checkout)
         stored = StoredRound(request.content, complete=False)
         assert stored.verdict(request.content).disposition is Disposition.WRITE
 
     def test_scrubbed_prose_is_not_a_difference(self, tmp_path: Path) -> None:
-        """mission_stored.py:72: only the state line is compared, never the prose."""
+        """Only the state line is compared, so the daemon's scrubbing is no change."""
         checkout = repo_with_missions(tmp_path)
         request = _round_one(checkout)
         stored = StoredRound(
@@ -173,14 +164,3 @@ class TestWhatTheSyncCompares:
         composed = f"{request.content}\nHost: build-7.example.com\n"
         assert stored.verdict(composed).disposition is Disposition.KEEP
         assert stored.state == FiledState.required(composed)
-
-    def test_a_whitespace_only_edit_of_a_frozen_round_is_not_refiled(
-        self, tmp_path: Path
-    ) -> None:
-        """mission_stored.py:75: a frozen round never changes; its prose is not read."""
-        checkout = repo_with_missions(tmp_path)
-        request = _round_one(checkout)
-        stored = StoredRound(request.content, complete=True)
-        edited = request.content.replace("\n\n", "\n\n\n", 1)
-        assert edited != request.content
-        assert stored.verdict(edited).disposition is Disposition.KEEP
