@@ -74,6 +74,53 @@ class TestRepoAncestors:
         monkeypatch.setenv("ETHOS_REPO_ROOT", str(override))
         assert list(EthosTree(elsewhere).repo_roots()) == [override.resolve()]
 
+    def test_an_override_without_an_ethos_store_refuses_the_walk(
+        self, unpinned_root: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Ethos refuses the override, so a leftover pin there must not be read."""
+        override = unpinned_root / "override"
+        (override / ".punt-labs").mkdir(parents=True)
+        monkeypatch.setenv("ETHOS_REPO_ROOT", str(override))
+        assert list(EthosTree(override).repo_roots()) == []
+
+    def test_a_nested_git_that_git_skips_is_still_the_root(
+        self, unpinned_root: Path
+    ) -> None:
+        """Git reports the enclosing checkout for a skipped ``.git``; ethos does not."""
+        outer = unpinned_root / "outer"
+        outer.mkdir()
+        subprocess.run(["git", "init", "-q", str(outer)], check=True)
+        child = outer / "child"
+        plant_repository(child)
+        (child / ".git" / "HEAD").write_text("garbage\n")
+        assert list(EthosTree(child).repo_roots()) == [child.resolve()]
+
+    def test_a_core_worktree_that_does_not_contain_the_directory_is_ignored(
+        self, unpinned_root: Path
+    ) -> None:
+        inner = unpinned_root / "inner"
+        other = unpinned_root / "other"
+        inner.mkdir()
+        other.mkdir()
+        subprocess.run(["git", "init", "-q", str(inner)], check=True)
+        subprocess.run(
+            ["git", "-C", str(inner), "config", "core.worktree", str(other)],
+            check=True,
+        )
+        assert list(EthosTree(inner).repo_roots()) == [inner.resolve()]
+
+    def test_a_top_level_ending_in_a_space_is_kept_exactly(
+        self, unpinned_root: Path
+    ) -> None:
+        top = unpinned_root / "top "
+        inner = top / "inner"
+        inner.mkdir(parents=True)
+        subprocess.run(["git", "init", "-q", str(inner)], check=True)
+        subprocess.run(
+            ["git", "-C", str(inner), "config", "core.worktree", "../.."], check=True
+        )
+        assert list(EthosTree(inner).repo_roots()) == [top.resolve()]
+
     def test_an_override_that_is_not_a_directory_refuses_the_walk(
         self, unpinned_root: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:

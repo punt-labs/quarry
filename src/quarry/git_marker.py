@@ -94,6 +94,14 @@ class GitMarker:
             return self._usable_git_dir(self._path)
         return stat.S_ISREG(mode) and self._gitfile_is_usable()
 
+    def git_directory(self) -> Path:
+        """Return the git directory this entry is, or the one its gitfile names.
+
+        Raises ``OSError`` or ``ValueError`` for a gitfile that cannot be read
+        or does not name a directory, like :meth:`is_accepted_by_git`.
+        """
+        return self._gitfile_target() if self._path.is_file() else self._path
+
     def _stat_mode(self) -> int | None:
         """Return the mode of the entry git would open, or ``None`` if git skips it.
 

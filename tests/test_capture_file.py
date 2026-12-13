@@ -358,6 +358,24 @@ def test_an_empty_git_file_is_refused_even_with_no_checkout_above(
     assert not _captures(project).exists()
 
 
+def test_an_empty_git_file_does_not_hide_the_checkout_above_it(
+    tmp_path: Path,
+) -> None:
+    """The empty marker is refused, not skipped in favour of the checkout above."""
+    _repository(tmp_path)
+    project = tmp_path / "project"
+    project.mkdir()
+    (project / ".git").write_bytes(b"")
+
+    result = CaptureFile(_request(project)).write()
+
+    assert (result.outcome, result.cause) == (
+        CaptureOutcome.FAILED,
+        CaptureIgnoreCheckError.CAUSE,
+    )
+    assert not _captures(project).exists()
+
+
 def test_a_git_fifo_does_not_hide_an_enclosing_checkout_git_cannot_open(
     tmp_path: Path,
 ) -> None:

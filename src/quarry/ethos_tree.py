@@ -9,9 +9,9 @@ from typing import TYPE_CHECKING, Final, Self, final
 
 from quarry.git_marker import GitMarker
 from quarry.git_walk import GitWalk
+from quarry.git_worktree import WorktreeTop
 from quarry.home_paths import QuarryHome
 from quarry.path_guard import FOLLOW_SYMLINKS, PathGuard, SealedTree
-from quarry.shadow._git import GitRunner
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -102,32 +102,25 @@ class EthosTree:
     def _override_roots() -> tuple[Path, ...] | None:
         """Return the ``ETHOS_REPO_ROOT`` answer, or ``None`` when it is unset.
 
-        Ethos trusts the override over git and, when it is not a directory,
-        refuses rather than adopting the enclosing checkout: an empty tuple.
+        Ethos trusts the override over git, but only for a directory holding an
+        ethos store. Otherwise it refuses rather than adopting the enclosing
+        checkout, so no pin is read: an empty tuple.
         """
         value = os.environ.get("ETHOS_REPO_ROOT", "").strip()
         if not value:
             return None
-        return (Path(value).resolve(),) if Path(value).is_dir() else ()
+        root = Path(value)
+        return (root.resolve(),) if (root / _ETHOS_DIR).is_dir() else ()
 
     def _walked_roots(self) -> Iterator[Path]:
         """Yield the first directory git accepts, ending the walk at any ``.git``."""
         for ancestor in GitWalk(self._start).directories():
-            is_root, ends_walk = self._examine(GitMarker(ancestor))
+            marker = GitMarker(ancestor)
+            is_root, ends_walk = self._examine(marker)
             if is_root:
-                yield self._worktree_top(ancestor)
+                yield WorktreeTop(marker).resolve()
             if ends_walk:
                 return
-
-    @staticmethod
-    def _worktree_top(directory: Path) -> Path:
-        """Return the top level git reports for *directory*, else *directory*.
-
-        ``core.worktree`` may place the work tree above the directory holding
-        ``.git``; ethos takes git's answer, so quarry does too.
-        """
-        code, top = GitRunner(directory).run(["git", "rev-parse", "--show-toplevel"])
-        return Path(top).resolve() if code == 0 and top else directory
 
     @staticmethod
     def _examine(marker: GitMarker) -> tuple[bool, bool]:
