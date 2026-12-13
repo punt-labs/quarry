@@ -16,6 +16,7 @@ from unittest.mock import patch
 from quarry._hook_trace import HookPayload, HookTrace, ReadAdmission
 from quarry.hooks_agent import HookAgent
 from quarry.send_outcome import SendOutcome
+from tests.inert_git import plant_repository
 
 if TYPE_CHECKING:
     import pytest
@@ -134,6 +135,7 @@ def _write_config(cwd: Path, body: str) -> None:
 
 def _vendor_identity(root: Path, handle: str) -> None:
     """Register *handle* in the repo's vendored ethos tree under *root*."""
+    plant_repository(root)
     identities = root / ".punt-labs" / "ethos" / "identities"
     identities.mkdir(parents=True, exist_ok=True)
     (identities / f"{handle}.yaml").write_text(f"handle: {handle}\nkind: agent\n")

@@ -24,6 +24,7 @@ from quarry.results import SearchFilter, SearchResult
 from quarry.retrieval import HybridRetriever, RetrievalConfig
 from quarry.retrieval.fusion import RrfFusion
 from quarry.send_outcome import SendOutcome
+from tests.inert_git import plant_repository
 
 
 def _hybrid(
@@ -642,6 +643,7 @@ class TestTemporalDecay:
 
 def _make_ethos_config(project_dir: Path, agent: str) -> None:
     """Create the ethos repo pin (.punt-labs/ethos.yaml) with the given handle."""
+    plant_repository(project_dir)
     punt_labs = project_dir / ".punt-labs"
     punt_labs.mkdir(parents=True, exist_ok=True)
     (punt_labs / "ethos.yaml").write_text(f"agent: {agent}\nresolution: repo-only\n")

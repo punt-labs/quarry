@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import shutil
 import tempfile
 from collections.abc import Callable, Generator
 from pathlib import Path
@@ -14,73 +13,63 @@ from quarry.config import Settings
 from quarry.db import Database
 from quarry.db.storage import get_db
 from quarry.db_pointer import SELECTION
+from quarry.git_marker import GitMarker
 from quarry.ingestion.backends import clear_caches
-from quarry.scratch_paths import ScratchGuard
 from quarry.types import LanceDB
 from tests.fakes import FakeEmbeddingBackend, FakeResolver
 from tests.hermetic_env import ENV, ProductionTreeGuard
+from tests.inert_git import scratch_repository
 
 FIXTURES_DIR = Path(__file__).parent / "fixtures"
 
-_REPO_ROOT = Path(__file__).resolve().parent.parent
-
 
 def _pytest_tmp_base() -> Path:
-    """Return a temp base for ``tmp_path`` that the watcher/indexer never refuses.
+    """Return a temp base for ``tmp_path`` that no repository encloses.
 
-    Tests build simulated project roots via ``tmp_path``.  The workspace exports
-    ``TMPDIR=$PWD/.tmp``, so pytest would place those roots under the repo's own
-    ``.tmp`` scratch — which the guard now refuses (DES-045).  ``<repo>/.pytest-
-    work`` sidesteps that in CI.  A dev worktree can itself live under a parent
-    repo's ``.tmp`` (this one is ``<quarry>/.tmp/watch-wt``); the guard then also
-    refuses ``<repo>/.pytest-work``, so fall back to a home-cache base that no
-    repo's scratch encloses.  Either way the base is a directory the guard
-    permits, so a test's project root stays indexable.
+    Tests build simulated project roots via ``tmp_path``.  Two things must not
+    sit above them.  The workspace exports ``TMPDIR=$PWD/.tmp``, whose repo
+    scratch the guard refuses (DES-045).  And a base inside this repository
+    lets every walk up from a project root reach the repository's own enabled
+    marker, while a stamped ``.git`` at the base changes what git and the
+    watcher answer for every test below it.  A home-cache base has no checkout
+    above it, which is the layout the tests are written for.
     """
-    candidate = _REPO_ROOT / ".pytest-work"
-    if ScratchGuard().refuses_root(candidate):
-        return Path.home() / ".cache" / "quarry-pytest"
-    return candidate
+    return Path.home() / ".cache" / "quarry-pytest"
 
 
 @pytest.fixture()
 def unpinned_root() -> Generator[Path]:
     """Yield a repository root with no ethos sidecar in ANY ancestor directory.
 
-    ``tmp_path`` lives under this repo's ``.pytest-work``, so an ancestor walk
-    from it reaches the repo's own ``.punt-labs/ethos.yaml`` and vendored
-    identities — a test asserting "no ethos here" would read the leader's pin.
-    The redirected session HOME has no ``.punt-labs`` above it, so trees that
-    must resolve as unpinned are built beneath it and removed afterwards. The
-    root carries a ``.git`` marker: :class:`~quarry.ethos_tree.EthosTree`
-    bounds its vendored-tree search at the enclosing repository, and the
-    operator's real home (an ancestor of the redirected one) holds the global
-    tree the search must not reach.
+    The root carries a ``.git`` marker, so
+    :class:`~quarry.ethos_tree.EthosTree` and the ethos pin lookup end their
+    ancestor walk at it. Without that boundary a walk from the root would
+    climb past the session HOME toward the operator's real home, which holds
+    the global ethos tree a test asserting "no ethos here" must not reach.
+    The root lives directly under the redirected session HOME and is removed
+    afterwards; unlike ``tmp_path`` it is a repository root by construction.
     """
-    root = Path(tempfile.mkdtemp(prefix="unpinned-", dir=Path.home()))
-    (root / ".git").mkdir()
-    yield root
-    shutil.rmtree(root, ignore_errors=True)
+    with scratch_repository(Path.home()) as root:
+        yield root
 
 
 def pytest_configure(config: pytest.Config) -> None:
     """Point pytest's temp base at a guard-permitted directory (DES-045).
 
     Overriding ``tempfile.tempdir`` (not ``--basetemp``) preserves pytest's
-    ``pytest-of-<user>/pytest-<n>`` rotation and its concurrency safety.
-
-    The base is also stamped as a repository boundary (an empty ``.git``):
-    :class:`~quarry.ethos_tree.EthosTree` bounds its vendored-tree search at
-    the enclosing git root, and without the stamp an ancestor walk from any
-    ``tmp_path`` project reaches THIS repository's committed
-    ``.punt-labs/ethos/identities`` — the enable tests then refresh the real
-    vendored ext files as a side effect of running.
+    ``pytest-of-<user>/pytest-<n>`` rotation and its concurrency safety. The
+    base pytest will actually use (``--basetemp`` when given) must sit in no
+    repository: ethos reads its pin and vendored tree only at a git root.
     """
-    del config
-    base = _pytest_tmp_base()
-    base.mkdir(parents=True, exist_ok=True)
-    (base / ".git").mkdir(exist_ok=True)
-    tempfile.tempdir = str(base)
+    explicit = config.option.basetemp
+    base = Path(explicit).resolve() if explicit else _pytest_tmp_base()
+    if not explicit:
+        base.mkdir(parents=True, exist_ok=True)
+    if marker := GitMarker.nearest(base, include_parents=True):
+        msg = f"the pytest temp base {base} sits inside a repository at {marker.path}"
+        raise pytest.UsageError(msg)
+    if not explicit:
+        tempfile.tempdir = str(base)
 
 
 # Environment variables that .envrc / shell may set and that pydantic-settings

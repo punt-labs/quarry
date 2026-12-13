@@ -64,8 +64,22 @@ class EthosMemoryBootstrap:
         self._identities = (
             identities if identities is not None else QuarryHome.ethos_identities()
         )
-        self._vendored = vendored
+        self._vendored = None if self._is_same_tree(vendored) else vendored
         return self
+
+    def _is_same_tree(self, vendored: Path | None) -> bool:
+        """Return whether *vendored* is the global identities directory itself.
+
+        That is the case when the operator's home is the checkout. The
+        directory is then the operator's own and is refreshed once, under the
+        global policy that follows symlinks; a second, sealed pass over it would
+        refuse a dotfile-manager link the first had just refreshed and report
+        that identity failed.
+        """
+        try:
+            return vendored is not None and vendored.samefile(self._identities)
+        except OSError:
+            return False
 
     @classmethod
     def for_repo(cls, directory: Path) -> Self:

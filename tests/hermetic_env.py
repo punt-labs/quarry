@@ -144,6 +144,9 @@ class HermeticEnv:
         home = Path(tempfile.mkdtemp(prefix=f"{os.getpid()}-", dir=cache))
 
         os.environ["HOME"] = str(home)
+        # Git (and ethos, and so quarry's ethos walk) never looks at or above a
+        # ceiling directory, so no walk from a test can reach the real home.
+        os.environ["GIT_CEILING_DIRECTORIES"] = str(home.resolve())
         quarry_dir = home / ".punt-labs" / "quarry"
         os.environ["QUARRY_ROOT"] = str(quarry_dir / "data")
         os.environ.update(_THREAD_PINS)
