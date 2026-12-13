@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import logging
-import time
 from typing import TYPE_CHECKING, cast
 
 import pytest
@@ -403,6 +402,53 @@ class TestMergedScalarSpelling:
         assert entry.written("author") == "0x10"
 
 
+def _distinct_nodes(root: yaml.Node | None) -> int:
+    """Return how many nodes the composed graph holds; an alias is one node."""
+    seen: set[int] = set()
+    pending = [root]
+    while pending:
+        node = pending.pop()
+        if node is None or id(node) in seen:
+            continue
+        seen.add(id(node))
+        if isinstance(node, yaml.MappingNode):
+            pending.extend(part for pair in node.value for part in pair)
+        elif isinstance(node, yaml.SequenceNode):
+            pending.extend(node.value)
+    return len(seen)
+
+
+def _limit_walks_to_the_nodes(monkeypatch: pytest.MonkeyPatch, text: str) -> None:
+    """Fail the walk of *text* once it reads more than twice its distinct nodes.
+
+    The work is counted, not timed: a node read again for every alias to it
+    walks millions of times, however fast or loaded the machine is.
+    """
+    nodes = _distinct_nodes(yaml.compose(text, Loader=yaml.SafeLoader))
+    limit = 2 * nodes
+    steps = 0
+    walk = NodeGraph._walk
+    written = NodeGraph._written
+
+    def charge() -> None:
+        nonlocal steps
+        steps += 1
+        assert steps <= limit, f"more than {limit} steps for {nodes} nodes"
+
+    def counted_walk(
+        graph: NodeGraph, node: yaml.Node, merged: set[str] | None = None
+    ) -> int:
+        charge()
+        return walk(graph, node, merged)
+
+    def counted_written(graph: NodeGraph, node: yaml.Node) -> frozenset[str]:
+        charge()
+        return written(graph, node)
+
+    monkeypatch.setattr(NodeGraph, "_walk", counted_walk)
+    monkeypatch.setattr(NodeGraph, "_written", counted_written)
+
+
 def _bomb(depth: int) -> str:
     """Return a results file whose merges expand to 2**depth nodes."""
     node = "&L0 {x: 1}"
@@ -423,13 +469,12 @@ class TestAliasBudget:
     """Ethos refuses excessive aliasing; so must a file that expands as one."""
 
     @pytest.mark.parametrize("text", [_bomb(16), _bomb(22), _wide(9)])
-    def test_an_expanding_document_is_refused_quickly(
-        self, tmp_path: Path, text: str
+    def test_an_expanding_document_is_refused_within_one_walk_per_node(
+        self, tmp_path: Path, text: str, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        started = time.perf_counter()
+        _limit_walks_to_the_nodes(monkeypatch, text)
         with pytest.raises(ValueError, match="excessive aliasing"):
             _file(tmp_path, text).mapping()
-        assert time.perf_counter() - started < 2.0
 
     def test_modest_aliasing_is_read(self, tmp_path: Path) -> None:
         text = "a: &a {x: 1}\nb: {<<: *a}\nc: {<<: *a}\n"
@@ -533,16 +578,15 @@ class TestAnAnchorMayNotContainItself:
 class TestAliasWorkIsBounded:
     """The budget trips as the work grows, and no node is read twice."""
 
-    def test_many_merges_of_one_long_sequence_are_refused_quickly(
-        self, tmp_path: Path
+    def test_many_merges_of_one_long_sequence_are_refused_within_one_walk_per_node(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         items = ",".join(["{a: 1}"] * 20000)
         merges = "\n".join(["- {<<: *s}"] * 1500)
         text = f"s: &s [{items}]\nresults:\n{merges}\n"
-        started = time.perf_counter()
+        _limit_walks_to_the_nodes(monkeypatch, text)
         with pytest.raises(ValueError, match="excessive aliasing"):
             _file(tmp_path, text).mapping()
-        assert time.perf_counter() - started < 1.0
 
     def test_many_shared_anchors_under_the_ratio_still_load(
         self, tmp_path: Path
@@ -626,12 +670,13 @@ class TestPlainDecimalsResolveAsGoDoes:
 class TestMergeSequencesAreWalkedInLinearTime:
     """Each operand of a ``<<`` sequence is read once, however many there are."""
 
-    def test_a_64000_operand_merge_is_walked_in_under_two_seconds(self) -> None:
+    def test_a_64000_operand_merge_is_walked_once_per_node(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         operands = ", ".join(f"{{k{i}: {i}}}" for i in range(64000))
-        root = yaml.compose(f"x: {{<<: [{operands}]}}\n", Loader=yaml.SafeLoader)
-        started = time.perf_counter()
-        NodeGraph(root, strict=True)
-        assert time.perf_counter() - started < 2.0
+        text = f"x: {{<<: [{operands}]}}\n"
+        _limit_walks_to_the_nodes(monkeypatch, text)
+        NodeGraph(yaml.compose(text, Loader=yaml.SafeLoader), strict=True)
 
     def test_keys_set_in_a_nested_operand_still_shadow_a_later_one(
         self, tmp_path: Path

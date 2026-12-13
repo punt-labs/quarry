@@ -62,8 +62,9 @@ class MissionDirectory:
         contract decision is still a round: its reflection is held in another
         checkout, not missing. A local reflection the decision does not admit
         is dropped, so the decision alone is filed for that round; its round
-        is kept even with nothing else in it, so the memory filed from the
-        refused reflection is replaced by what the authority says.
+        is kept even with nothing else in it. A stored review is replaced only
+        when the contract holds a decision for that round; with none, the
+        stored review stays, and ``--force`` is the way to replace it.
         """
         # Ethos refuses an alias in the contract and in reflections, not in
         # results (round_decisions.go:132; store.go:3748).
