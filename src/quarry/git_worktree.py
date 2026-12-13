@@ -15,20 +15,23 @@ if TYPE_CHECKING:
 class WorktreeTop:
     """The top level of the checkout one ``.git`` entry stands for.
 
-    ``core.worktree`` can place the work tree above the directory holding
-    ``.git``, and ethos takes git's answer. Git's answer is only trusted when it
-    is about this entry and about a tree that contains it; otherwise the
-    directory holding the entry is the root.
+    ``core.worktree`` can move the work tree away from the directory holding
+    ``.git``, and ethos takes git's answer from the session directory. Git's
+    answer is only trusted when it is about this entry and about a tree that
+    contains the session directory; otherwise the directory holding the entry
+    is the root.
     """
 
-    __slots__ = ("_marker",)
+    __slots__ = ("_marker", "_start")
 
     _marker: GitMarker
+    _start: Path
 
-    def __new__(cls, marker: GitMarker) -> Self:
-        """Bind the ``.git`` entry whose checkout is wanted."""
+    def __new__(cls, marker: GitMarker, start: Path) -> Self:
+        """Bind the ``.git`` entry whose checkout is wanted and the session start."""
         self = super().__new__(cls)
         self._marker = marker
+        self._start = start
         return self
 
     def resolve(self) -> Path:
@@ -38,15 +41,16 @@ class WorktreeTop:
         if reported is None:
             return directory
         git_dir, top = reported
-        is_ours = self._opens_the_entry(git_dir) and directory.is_relative_to(top)
+        is_ours = self._opens_the_entry(git_dir) and self._start.is_relative_to(top)
         return top if is_ours else directory
 
     def _reported(self) -> tuple[Path, Path] | None:
         """Return git's ``(git dir, top level)``, or ``None`` when it will not say.
 
-        Output is read unstripped: a checkout path may end in a space.
+        Output is read unstripped and split on newlines only: a checkout path may
+        end in a space or hold a Unicode line separator.
         """
-        code, out = GitRunner(self._marker.directory).run(
+        code, out = GitRunner(self._start).run(
             [
                 "git",
                 "rev-parse",
@@ -56,7 +60,7 @@ class WorktreeTop:
             ],
             strip=False,
         )
-        lines = out.splitlines()
+        lines = out.removesuffix("\n").split("\n")
         if code != 0 or len(lines) != 2:
             return None
         git_dir, top = lines

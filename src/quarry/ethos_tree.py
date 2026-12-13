@@ -110,7 +110,12 @@ class EthosTree:
         if not value:
             return None
         root = Path(value)
-        return (root.resolve(),) if (root / _ETHOS_DIR).is_dir() else ()
+        try:
+            has_store = (root / _ETHOS_DIR).is_dir()
+        except OSError:
+            # A store that cannot be examined is one ethos cannot use either
+            has_store = False
+        return (root.resolve(),) if has_store else ()
 
     def _walked_roots(self) -> Iterator[Path]:
         """Yield the first directory git accepts, ending the walk at any ``.git``."""
@@ -118,7 +123,7 @@ class EthosTree:
             marker = GitMarker(ancestor)
             is_root, ends_walk = self._examine(marker)
             if is_root:
-                yield WorktreeTop(marker).resolve()
+                yield WorktreeTop(marker, self._start).resolve()
             if ends_walk:
                 return
 

@@ -109,6 +109,45 @@ class TestRepoAncestors:
         )
         assert list(EthosTree(inner).repo_roots()) == [inner.resolve()]
 
+    def test_a_session_inside_core_worktree_resolves_to_that_work_tree(
+        self, unpinned_root: Path
+    ) -> None:
+        """Ethos asks git from the session directory; the root is the work tree."""
+        repo = unpinned_root / "repo"
+        work = repo / "work"
+        work.mkdir(parents=True)
+        subprocess.run(["git", "init", "-q", str(repo)], check=True)
+        subprocess.run(
+            ["git", "-C", str(repo), "config", "core.worktree", str(work)],
+            check=True,
+        )
+        assert list(EthosTree(work).repo_roots()) == [work.resolve()]
+
+    def test_a_top_level_with_a_unicode_line_separator_is_kept_exactly(
+        self, unpinned_root: Path
+    ) -> None:
+        top = unpinned_root / f"top{chr(0x2028)}name"
+        inner = top / "inner"
+        inner.mkdir(parents=True)
+        subprocess.run(["git", "init", "-q", str(inner)], check=True)
+        subprocess.run(
+            ["git", "-C", str(inner), "config", "core.worktree", "../.."], check=True
+        )
+        assert list(EthosTree(inner).repo_roots()) == [top.resolve()]
+
+    def test_an_override_whose_store_cannot_be_searched_refuses_the_walk(
+        self, unpinned_root: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        override = unpinned_root / "override"
+        sealed = override / ".punt-labs"
+        sealed.mkdir(parents=True)
+        sealed.chmod(0o000)
+        monkeypatch.setenv("ETHOS_REPO_ROOT", str(override))
+        try:
+            assert list(EthosTree(override).repo_roots()) == []
+        finally:
+            sealed.chmod(0o700)
+
     def test_a_top_level_ending_in_a_space_is_kept_exactly(
         self, unpinned_root: Path
     ) -> None:
