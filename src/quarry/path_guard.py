@@ -37,6 +37,10 @@ class SealedTreeError(OSError):
     """A path leaves its sealed tree — by ``..``, another prefix, or a symlink."""
 
 
+class SealedTreeEncodingError(SealedTreeError):
+    """A file under the sealed tree is not UTF-8; the error quotes none of it."""
+
+
 class PathGuard(Protocol):
     """Read or rewrite a repo-controlled file, deciding whether to follow a symlink."""
 
@@ -136,6 +140,10 @@ class SealedTree:
         """
         try:
             return self._sealed(path).read_text()
+        except UnicodeDecodeError:
+            # Its message quotes a byte and an offset of the file; none is kept.
+            msg = "the file is not valid UTF-8; refused"
+            raise SealedTreeEncodingError(msg) from None
         except ValueError as exc:
             raise SealedTreeError(f"{exc}; refused") from exc
 

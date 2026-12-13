@@ -85,6 +85,46 @@ class AsgiTransport:
 
 
 @final
+class SettlingTransport:
+    """A transport that returns from a remember only once its task has finished.
+
+    The daemon answers a remember with 202 and indexes it later, so a caller
+    that files and then reads back (a second sync, a lookup) would race the
+    ingest queue. Awaiting each accepted task here makes a sequence of syncs
+    deterministic without the code under test knowing about it.
+    """
+
+    _inner: AsgiTransport
+
+    def __new__(cls, inner: AsgiTransport) -> Self:
+        self = super().__new__(cls)
+        self._inner = inner
+        return self
+
+    def request(
+        self,
+        method: str,
+        path: str,
+        *,
+        params: Mapping[str, str] | None = None,
+        json_body: Mapping[str, object] | None = None,
+        timeout: float | None = None,
+    ) -> Response:
+        """Forward the request; after an accepted remember, wait for its task."""
+        response = self._inner.request(
+            method, path, params=params, json_body=json_body, timeout=timeout
+        )
+        if path.split("?")[0] == "/v1/remember" and response.status == 202:
+            body = response.json_body
+            if isinstance(body, dict) and isinstance(task := body.get("task_id"), str):
+                outcome = QuarryClient(self._inner).await_task(task)
+                if not outcome.is_completed:
+                    msg = f"remember task {task} did not complete: {outcome}"
+                    raise AssertionError(msg)
+        return response
+
+
+@final
 class InProcessDaemon:
     """The real daemon app wired for hermetic tests: real handlers, tmp DB, no ONNX."""
 
@@ -122,16 +162,18 @@ class InProcessDaemon:
         return self._ctx
 
     @contextmanager
-    def client(self) -> Generator[QuarryClient]:
+    def client(self, *, settle: bool = False) -> Generator[QuarryClient]:
         """Yield a ``QuarryClient`` driving this app over ``httpx.ASGITransport``.
 
         A blocking portal owns the event loop for the async client's lifetime and
         closes it on exit, so no loop or connection leaks past the ``with`` block.
+        With *settle*, each remember returns only after its task finished.
         """
         transport = httpx.ASGITransport(app=self._app, raise_app_exceptions=False)
         http_client = httpx.AsyncClient(transport=transport, base_url="http://daemon")
         with anyio.from_thread.start_blocking_portal() as portal:
             try:
-                yield QuarryClient(AsgiTransport(http_client, portal))
+                inner = AsgiTransport(http_client, portal)
+                yield QuarryClient(SettlingTransport(inner) if settle else inner)
             finally:
                 portal.call(http_client.aclose)

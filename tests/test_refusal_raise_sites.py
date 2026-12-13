@@ -52,6 +52,193 @@ _ALLOWED: dict[str, int] = {
     "daemon/ingest_refusal.py": 1,  # the factory: its callers pass fixed reasons
     "daemon/thread_call.py": 1,  # the caller's stop reason: a fixed phrase of the run
     "extractors/sheet_tables.py": 0,
+    # Mission files: a file name, a schema field name, a round number and the
+    # kind of a YAML node.  Never a value, a key as written or a source line;
+    # tests/test_mission_file.py and test_mission_store.py pin that.
+    # Their constructions are listed one by one in _MISSION_SITES below.
+}
+# Each is (enclosing function, the message's source text).  A line repeated here
+# is two constructions with the same text.  A new construction, or a changed
+# message, fails test_the_mission_file_constructions_are_exactly_these until it
+# is added and justified.
+_MISSION_SITES: dict[str, list[tuple[str, str]]] = {
+    "mission_decisions.py": [
+        (
+            "RoundDecisions.__new__",
+            "f'contract.yaml: {_KEY} has a round decided twice'",
+        ),
+        (
+            "RoundDecisions._check_history",
+            "f'contract.yaml: {_KEY} has no decision for a crossed round'",
+        ),
+        (
+            "RoundDecisions._check_round",
+            "f'contract.yaml: {_KEY} has a round below 1'",
+        ),
+        (
+            "RoundDecisions._check_round",
+            "f'contract.yaml: {_KEY} has a round below 1'",
+        ),
+        (
+            "RoundDecisions._check_round",
+            "f'contract.yaml: {_KEY} has a round past current_round'",
+        ),
+        (
+            "RoundDecisions._entries",
+            "f\"contract.yaml: {_KEY} 'entries' is not a list\"",
+        ),
+        ("RoundDecisions._entries", "f'contract.yaml: {_KEY} is not a mapping'"),
+        ("RoundDecisions._entries", "f'contract.yaml: {_KEY} is not a mapping'"),
+        (
+            "RoundDecisions._entry",
+            "f'contract.yaml: {_KEY} entry {index} is not a mapping'",
+        ),
+        (
+            "RoundDecisions._keyed_text",
+            "f'contract.yaml: {_KEY} entry {index} has no {field}'",
+        ),
+        (
+            "RoundDecisions._optional_text",
+            (
+                "f'contract.yaml: {_KEY} entry {index} {field} is not a string "
+                "(got {RoundEntry.describe(value)})'"
+            ),
+        ),
+        (
+            "RoundDecisions._refuse_extra_keys",
+            "f'contract.yaml: {_KEY} entry {index} has an unexpected key'",
+        ),
+        (
+            "RoundDecisions._require_block_merge",
+            "f'contract.yaml: {_KEY} takes more than its keys from a merge'",
+        ),
+        (
+            "RoundDecisions._require_version",
+            (
+                "f'contract.yaml: {_KEY} version must be {_VERSION} "
+                "(got {RoundEntry.describe(version)})'"
+            ),
+        ),
+        (
+            "RoundDecisions._text",
+            "f'contract.yaml: {_KEY} entry {index} has no {field}'",
+        ),
+        (
+            "RoundDecisions.checked_current_round",
+            (
+                "f'contract.yaml: current_round is above the limit of "
+                "{cls.MAX_ROUNDS} rounds'"
+            ),
+        ),
+    ],
+    "mission_file.py": [
+        (
+            "MissionFile._parse",
+            "f'{name}: a collection node could not be constructed'",
+        ),
+        (
+            "MissionFile._parse",
+            "f'{name}: a collection node could not be constructed'",
+        ),
+        (
+            "MissionFile._parse",
+            "f'{name}: a collection node could not be constructed'",
+        ),
+        ("MissionFile._parse", "f'{name}: a mission file nests too deeply'"),
+        ("MissionFile._parse", "f'{name}: a mission file nests too deeply'"),
+        ("MissionFile._parse", "f'{name}: the file is not valid UTF-8'"),
+        ("MissionFile._parse", "f'{name}: {exc}'"),
+        (
+            "MissionFile._shape_error",
+            "f'{self._path.name} is neither a mapping nor a sequence'",
+        ),
+        (
+            "MissionFile._shape_error",
+            "f'{self._path.name}: {key!r} is not a list'",
+        ),
+        ("MissionFile.mapping", "f'{self._path.name} is not a mapping'"),
+        (
+            "TimestampText.as_datetime_text",
+            "f'{field} is a timestamp that cannot be read'",
+        ),
+        ("_GraphLoader.get_single_data", "str(exc)"),
+        (
+            "_RefusalError.from_syntax",
+            "f\"{name}: {type(exc).__name__}: {_QUOTED.sub('...', problem)}\"",
+        ),
+        (
+            "_RefusalError.unconstructible",
+            "f'a {kind} node has an unsupported tag'",
+        ),
+        (
+            "_RefusalError.unconstructible",
+            "f'{article} !!{short} {kind} node cannot be built'",
+        ),
+        (
+            "_RefusalError.wrong_kind",
+            "f'expected a {expected} node, but found a {found} node'",
+        ),
+    ],
+    "mission_records.py": [
+        (
+            "MissionContract._created_at",
+            "f'contract.yaml: created_at is not a string (got {kind})'",
+        ),
+        (
+            "MissionContract._current_round",
+            (
+                "f'contract.yaml: current_round must be an integer "
+                "(got {RoundEntry.describe(value)})'"
+            ),
+        ),
+        (
+            "MissionContract._required",
+            "f'contract.yaml: {key} is missing or blank'",
+        ),
+    ],
+    "mission_round_parts.py": [
+        (
+            "RoundEntry._bool_word",
+            "f'{source}: {key} is not a bool (got {RoundEntry.describe(value)})'",
+        ),
+        ("RoundEntry._from_one", "f'{source}: round is below 1'"),
+        (
+            "RoundEntry._item_text",
+            "f'{source}: {key} has an item that is not a string (got {kind})'",
+        ),
+        (
+            "RoundEntry._items",
+            "f'{source}: {key} is not a list (got {RoundEntry.describe(value)})'",
+        ),
+        (
+            "RoundEntry._real",
+            "f'{source}: {key} is not a number (got {RoundEntry.describe(value)})'",
+        ),
+        (
+            "RoundEntry._scalar_text",
+            "f'{source}: {key} is not a string (got {RoundEntry.describe(value)})'",
+        ),
+        ("RoundEntry.confidence", "f'{source}: {key} is outside 0 to 1'"),
+        ("RoundEntry.required", "f'{source}: {key} is blank'"),
+        (
+            "RoundEntry.round_number",
+            "f'{source}: round must be an integer (got {RoundEntry.describe(value)})'",
+        ),
+    ],
+    "mission_rules.py": [
+        (
+            "EthosRules.created_at",
+            "f'{where}: created_at is not an RFC 3339 timestamp'",
+        ),
+        (
+            "EthosRules.recommendation",
+            "f'{where}: recommendation is not one of the five ethos accepts'",
+        ),
+        (
+            "EthosRules.verdict",
+            "f'{where}: verdict is not one of pass, fail, escalate'",
+        ),
+    ],
 }
 
 
@@ -252,6 +439,11 @@ def _rewrites_args(node: ast.AST) -> bool:
 
 def _scan(tree: ast.Module, classes: set[str]) -> int:
     """Count the constructions in *tree* whose message is not a safe constant."""
+    return len(_sites(tree, classes))
+
+
+def _sites(tree: ast.Module, classes: set[str]) -> list[tuple[str, str]]:
+    """Return ``(enclosing function, message source)`` per unsafe construction."""
     parents = {
         child: node for node in ast.walk(tree) for child in ast.iter_child_nodes(node)
     }
@@ -272,16 +464,33 @@ def _scan(tree: ast.Module, classes: set[str]) -> int:
             and isinstance(node.targets[0], ast.Name)
         ]
 
-    count = sum(_rewrites_args(n) for n in ast.walk(tree))
+    found = [("", "args rewrite") for n in ast.walk(tree) if _rewrites_args(n)]
     for call in (n for n in ast.walk(tree) if isinstance(n, ast.Call)):
         owner = nearest(call, (ast.ClassDef,))
         inside = isinstance(owner, ast.ClassDef) and owner.name in classes
         func = nearest(call, (ast.FunctionDef, ast.AsyncFunctionDef))
+        where = ".".join(
+            n.name
+            for n in (owner, func)
+            if isinstance(n, ast.FunctionDef | ast.ClassDef)
+        )
         for message in _to_check(call, classes, inside=inside):
-            for value in _resolved(message, assignments(func or tree), call.lineno):
-                if not (_is_constant(value) or _is_pinned_helper(value)):
-                    count += 1
-    return count
+            values = _resolved(message, assignments(func or tree), call.lineno)
+            found.extend(
+                (where, ast.unparse(v))
+                for v in values
+                if not (_is_constant(v) or _is_pinned_helper(v))
+            )
+    return found
+
+
+def _mission_sites() -> dict[str, list[tuple[str, str]]]:
+    """Return every unsafe construction of the mission-file modules, sorted."""
+    trees = {p: ast.parse(p.read_text()) for p in _SRC.rglob("*.py")}
+    classes = _refusal_classes(trees)
+    return {
+        name: sorted(_sites(trees[_SRC / name], classes)) for name in _MISSION_SITES
+    }
 
 
 def _dynamic_sites() -> Counter[str]:
@@ -294,7 +503,13 @@ def _dynamic_sites() -> Counter[str]:
 
 
 def test_the_interpolating_constructions_are_exactly_the_reviewed_ones() -> None:
-    assert dict(_dynamic_sites()) == {k: v for k, v in _ALLOWED.items() if v}
+    reviewed = {k: v for k, v in _ALLOWED.items() if v}
+    reviewed |= {k: len(v) for k, v in _MISSION_SITES.items()}
+    assert dict(_dynamic_sites()) == reviewed
+
+
+def test_the_mission_file_constructions_are_exactly_these() -> None:
+    assert _mission_sites() == {k: sorted(v) for k, v in _MISSION_SITES.items()}
 
 
 def test_registration_refusals_interpolate_nothing() -> None:
