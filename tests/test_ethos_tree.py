@@ -7,6 +7,7 @@ repo, whose own vendored ``.punt-labs/ethos/`` an ancestor walk would find.
 from __future__ import annotations
 
 import os
+import subprocess
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -61,6 +62,38 @@ class TestRepoAncestors:
         deep.mkdir(parents=True)
         plant_repository(child)
         assert list(EthosTree(deep).repo_roots()) == [child.resolve()]
+
+    def test_the_override_names_the_root_without_a_git_entry(
+        self, unpinned_root: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Ethos reads the pin at ``ETHOS_REPO_ROOT`` whatever git says of the cwd."""
+        override = unpinned_root / "override"
+        (override / ".punt-labs" / "ethos").mkdir(parents=True)
+        elsewhere = unpinned_root / "elsewhere"
+        elsewhere.mkdir()
+        monkeypatch.setenv("ETHOS_REPO_ROOT", str(override))
+        assert list(EthosTree(elsewhere).repo_roots()) == [override.resolve()]
+
+    def test_an_override_that_is_not_a_directory_refuses_the_walk(
+        self, unpinned_root: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        child = unpinned_root / "child"
+        plant_repository(child)
+        monkeypatch.setenv("ETHOS_REPO_ROOT", str(unpinned_root / "missing"))
+        assert list(EthosTree(child).repo_roots()) == []
+
+    def test_the_root_is_the_top_level_git_reports_for_core_worktree(
+        self, unpinned_root: Path
+    ) -> None:
+        """``core.worktree`` can place the work tree above the ``.git`` directory."""
+        top = unpinned_root / "top"
+        inner = top / "inner"
+        inner.mkdir(parents=True)
+        subprocess.run(["git", "init", "-q", str(inner)], check=True)
+        subprocess.run(
+            ["git", "-C", str(inner), "config", "core.worktree", "../.."], check=True
+        )
+        assert list(EthosTree(inner).repo_roots()) == [top.resolve()]
 
     @pytest.mark.parametrize("kind", INERT_KINDS)
     def test_an_inert_git_entry_refuses_the_walk(

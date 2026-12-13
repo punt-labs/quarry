@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import re
 from pathlib import Path
 from typing import TYPE_CHECKING, Final, Self, final
@@ -10,6 +11,7 @@ from quarry.git_marker import GitMarker
 from quarry.git_walk import GitWalk
 from quarry.home_paths import QuarryHome
 from quarry.path_guard import FOLLOW_SYMLINKS, PathGuard, SealedTree
+from quarry.shadow._git import GitRunner
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -86,16 +88,46 @@ class EthosTree:
         existing ``.git`` below the root, in ``internal/resolve/resolve.go``),
         and answers from neither the enclosing repository nor the global store;
         adopting the enclosing checkout's pin would file a capture under an
-        identity the session never declared. The capture ignore check
+        identity the session never declared. ``ETHOS_REPO_ROOT`` names the root
+        outright when set, as it does for ethos, and the root is the top level
+        git reports, which ``core.worktree`` can place above the ``.git``
+        directory. The capture ignore check
         (``CheckoutIgnore``) is separate and passes over an empty ``.git`` as
         git does.
         """
+        override = self._override_roots()
+        return iter(override) if override is not None else self._walked_roots()
+
+    @staticmethod
+    def _override_roots() -> tuple[Path, ...] | None:
+        """Return the ``ETHOS_REPO_ROOT`` answer, or ``None`` when it is unset.
+
+        Ethos trusts the override over git and, when it is not a directory,
+        refuses rather than adopting the enclosing checkout: an empty tuple.
+        """
+        value = os.environ.get("ETHOS_REPO_ROOT", "").strip()
+        if not value:
+            return None
+        return (Path(value).resolve(),) if Path(value).is_dir() else ()
+
+    def _walked_roots(self) -> Iterator[Path]:
+        """Yield the first directory git accepts, ending the walk at any ``.git``."""
         for ancestor in GitWalk(self._start).directories():
             is_root, ends_walk = self._examine(GitMarker(ancestor))
             if is_root:
-                yield ancestor
+                yield self._worktree_top(ancestor)
             if ends_walk:
                 return
+
+    @staticmethod
+    def _worktree_top(directory: Path) -> Path:
+        """Return the top level git reports for *directory*, else *directory*.
+
+        ``core.worktree`` may place the work tree above the directory holding
+        ``.git``; ethos takes git's answer, so quarry does too.
+        """
+        code, top = GitRunner(directory).run(["git", "rev-parse", "--show-toplevel"])
+        return Path(top).resolve() if code == 0 and top else directory
 
     @staticmethod
     def _examine(marker: GitMarker) -> tuple[bool, bool]:

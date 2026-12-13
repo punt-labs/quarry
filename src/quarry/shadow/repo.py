@@ -244,8 +244,14 @@ class ShadowRepo:
             ]
         )
         own_git = self._captures_dir / ".git"
-        is_own = code == 0 and self._same_paths(
-            out.splitlines(), (own_git, own_git, self._captures_dir)
+        # samefile follows links, so a link to the parent's git directory would
+        # pass the comparison while git still answers for the parent's metadata.
+        is_own = (
+            code == 0
+            and not own_git.is_symlink()
+            and self._same_paths(
+                out.splitlines(), (own_git, own_git, self._captures_dir)
+            )
         )
         if not is_own:
             logger.warning(

@@ -136,6 +136,18 @@ class TestUnusableGitEntryInCaptures:
 
         assert (refused, _parent_origin(public)) == (True, _PARENT_ORIGIN)
 
+    def test_a_live_link_to_the_parents_git_directory_is_not_an_own_repository(
+        self, tmp_path: Path
+    ) -> None:
+        """A followable ``.git`` link makes git report captures as its work tree."""
+        public = _parent_with_origin(tmp_path)
+        repo = _repo(public)
+        (repo.captures_dir / ".git").symlink_to(public / ".git")
+
+        refused = not repo.bootstrap()
+
+        assert (refused, _parent_origin(public)) == (True, _PARENT_ORIGIN)
+
     def test_a_directory_that_vanishes_during_the_check_is_a_refusal(
         self, tmp_path: Path
     ) -> None:

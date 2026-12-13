@@ -2540,3 +2540,5 @@
 {"ts":"2026-12-12T21:15:18Z","commit":"e8a643f","source":null,"files_scored":555,"files_improved":1,"files_regressed":0,"verdict":"pass","deltas":{"src/quarry/git_environment.py":{"max_complexity":[4.0,3.0],"avg_complexity":[4.0,3.0],"module_size":[15.0,25.0]}},"removed":[]}
 {"ts":"2026-12-12T21:24:26Z","commit":"106d11d","source":null,"files_scored":555,"files_improved":0,"files_regressed":0,"verdict":"pass","deltas":{},"removed":[]}
 {"ts":"2026-12-12T21:25:06Z","commit":"106d11d","source":null,"files_scored":555,"files_improved":0,"files_regressed":0,"verdict":"pass","deltas":{},"removed":[]}
+{"ts":"2026-12-13T19:43:17Z","commit":"513d47a","source":null,"files_scored":555,"files_improved":0,"files_regressed":0,"verdict":"pass","deltas":{},"removed":[]}
+{"ts":"2026-12-13T19:49:46Z","commit":"513d47a","source":null,"files_scored":555,"files_improved":0,"files_regressed":0,"verdict":"pass","deltas":{"src/quarry/ethos_tree.py":{"avg_params":[0.47,0.44],"avg_complexity":[2.2,2.28],"module_size":[94.0,109.0]},"src/quarry/shadow/repo.py":{"avg_complexity":[2.6,2.64],"module_size":[235.0,239.0]}},"removed":[]}
