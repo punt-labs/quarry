@@ -23,7 +23,7 @@ httpcore2==2.13.1 ; sys_platform != 'emscripten'
 httpx==0.28.1
 httpx2==2.13.1
 httpx2-jsfetch==1.0 ; sys_platform == 'emscripten'
-huggingface-hub==2.2.0
+huggingface-hub==2.5.0
 idna==3.20
 jsonschema==4.26.0
 jsonschema-specifications==2025.9.1
