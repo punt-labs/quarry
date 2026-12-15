@@ -65,7 +65,6 @@ dependencies = [
     "python-pptx>=1.0.0",
     "beautifulsoup4>=4.12.0",
     "markdownify>=0.14.0",
-    "pathspec>=0.12.0",
     "ultimate-sitemap-parser>=1.8.0",
     "pyyaml>=6.0.0",
     "cryptography>=46.0.0",
