@@ -356,9 +356,9 @@ seconds; a remote review cycle costs minutes to hours. The `local_review`
 sequence — the round structure, the dismissal standard, and when a review
 counts as blocked — is
 [punt-kit/standards/pr-review.md](https://github.com/punt-labs/punt-kit/blob/ca3365f8ead1701ec87545e7473c75d00356b81e/standards/pr-review.md)'s.
-For quarry: `code-reviewer`, `silent-failure-hunter`, and `qodo review` run on
+For quarry: `code-reviewer`, `silent-failure-hunter`, and Qodo's `start-pre-pr-review` (Qodo MCP) run on
 the unit's first full diff and on every fix diff of 20 lines or more; a fix
-diff under 20 lines gets `qodo review` alone. `djb` joins any diff that touches
+diff under 20 lines gets Qodo's `start-pre-pr-review` alone. `djb` joins any diff that touches
 credentials, secrets, or caller text that reaches a file, a log line, or a
 header — in quarry that is TLS, the URL and path guards, and write-time
 scrubbing — whatever the diff's size. A cross-cutting or concurrency/TLS/boundary
@@ -372,7 +372,7 @@ From the second round on, the review is scoped to what the diff changed:
 regressions it introduces and Highs inside it. Without that boundary a
 failure-focused reviewer walks outward into code the diff never touched and
 the rounds do not converge. The three reviewers are not substitutes — in the
-vox pilot each found defects the other two missed. `qodo review` is the
+vox pilot each found defects the other two missed. Qodo's local review is the
 engine that later reviews the PR, so what it finds locally does not come back
 as a PR round.
 

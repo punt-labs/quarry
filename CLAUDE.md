@@ -152,7 +152,7 @@ Level 1 — Backlog loop   one iteration = one work batch     (Linear)
   filesystem, never by commit activity; concurrency-class work gets a djb
   adversarial pass before acceptance. `EnterMission`/`ExitMission`.
 
-PR review follows punt-kit/standards/pr-review.md: local review (qodo review + silent-failure-hunter + code-reviewer) before the PR, then Qodo and Bugbot once at open, at most two rounds, Copilot only on request.
+PR review follows punt-kit/standards/pr-review.md: local review (Qodo's `start-pre-pr-review` on the Qodo MCP server, never the `qodo` CLI, + silent-failure-hunter + code-reviewer) before the PR, then Qodo and Bugbot once at open, at most two rounds, Copilot only on request.
 
 Two directives that govern all three and are the most-corrected failures here:
 **defects flow inward, scope flows outward** — a reviewer-flagged defect in an
