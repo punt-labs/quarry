@@ -26,7 +26,7 @@ dependencies = [
     # 0.34.0 was the first release carrying create_index(column, config=...);
     # the tested floor is now the same minor as the ceiling.
     "lancedb>=0.40,<0.41",
-    "tokenizers>=0.20.0",
+    "tokenizers>=0.20.0,<1",
     "huggingface-hub>=0.26.0",
     # 2.10.0 is the first pydantic whose default_factory receives the fields
     # validated so far (config.py derives its paths from quarry_root with it);

@@ -42,6 +42,11 @@ across `transform`, `index`, and `connector`).
 
 ### Fixed
 
+- infra: Installing `punt-quarry` with pip or `uv tool install` no longer
+  resolves `tokenizers` 1.0, which removed `Tokenizer.enable_padding` and
+  crashed quarryd at startup. The dependency is capped at
+  `tokenizers>=0.20.0,<1`. `install.sh` was unaffected: its constraints file
+  already pins `tokenizers==0.23.3`.
 - install: `quarry install`, `quarry doctor` and `quarry uninstall` now remove
   the per-project `mcpServers.quarry` entries that older installers wrote into
   `~/.claude.json`, so Claude Code no longer lists quarry twice. A custom
