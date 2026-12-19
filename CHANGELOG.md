@@ -14,6 +14,12 @@ across `transform`, `index`, and `connector`).
 
 ## [Unreleased]
 
+### Fixed
+
+- infra: A fresh install no longer resolves `tokenizers` 1.0, which removed
+  `Tokenizer.enable_padding` and crashed quarryd at startup. The dependency is
+  capped at `tokenizers>=0.20.0,<1`.
+
 ### Changed
 
 - **Breaking (PL-1764):** tool: Bare `quarry enable` and `quarry disable` now
