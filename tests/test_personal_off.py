@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import errno
 import os
 import subprocess
@@ -206,6 +207,34 @@ def test_lost_checkout_marker_during_failed_registration(tmp_path: Path) -> None
     assert not Activation.permits_watch(tmp_path)
     assert PersonalOff.active(tmp_path)
     enable_project(tmp_path, client)
+    assert Activation.permits_watch(tmp_path)
+
+
+def test_cancelled_enable_restores_off_and_preserves_cancellation(
+    tmp_path: Path,
+) -> None:
+    client = FakeRegistryClient()
+    EnabledMarker(tmp_path).write()
+    PersonalOff(tmp_path).hold()
+    cancelled = asyncio.CancelledError("registration cancelled")
+
+    def cancel(*_args: object) -> None:
+        assert Scope.LOCAL.file(tmp_path, "disabled").remove()
+        raise cancelled
+
+    with (
+        patch.object(FakeRegistryClient, "register", cancel),
+        pytest.raises(asyncio.CancelledError) as raised,
+    ):
+        enable_project(tmp_path, client)
+    assert raised.value is cancelled
+    assert "Quarry off" in cancelled.__notes__[0]
+    assert not Activation.permits_watch(tmp_path)
+    # An unrelated exception active in the caller is not a registration failure.
+    try:
+        raise LookupError
+    except LookupError:
+        enable_project(tmp_path, client)
     assert Activation.permits_watch(tmp_path)
 
 

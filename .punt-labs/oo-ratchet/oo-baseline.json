@@ -6252,10 +6252,10 @@
   },
   "src/quarry/scoped_enablement.py": {
     "encapsulation_ratio": 1.0,
-    "avg_params": 1.33,
+    "avg_params": 1.31,
     "max_complexity": 7.0,
-    "avg_complexity": 4.25,
-    "module_size": 194.0,
+    "avg_complexity": 4.08,
+    "module_size": 199.0,
     "init_violations": 0.0,
     "public_attr_violations": 0.0,
     "future_annotations": 1.0

@@ -119,9 +119,7 @@ class ScopedEnablement:
             yield
             return
         disabled = Scope.LOCAL.file(self._root, "disabled")
-        if not disabled.path.exists(follow_symlinks=False) and not PersonalOff.active(
-            self._root
-        ):
+        if not self._has_override(disabled.path):
             # A later disable during registration must not be removed at commit.
             yield
             return
@@ -129,14 +127,23 @@ class ScopedEnablement:
             PersonalPaths(self._root).verify(disabled.path)
         override = PersonalOff(self._root)
         override.prepare_enable(disabled)
+        failure: BaseException | None = None
         try:
             yield
         except BaseException as exc:
-            # The checkout may have changed during the registry round trip.
-            # Preserve the original refusal or cancellation and restore off.
-            exc.add_note(override.retain(disabled))
+            failure = exc
             raise
-        override.finish_enable(disabled)
+        finally:
+            if failure is None:
+                override.finish_enable(disabled)
+            else:
+                # The checkout may have changed during the registry round trip.
+                # Preserve the original refusal or cancellation and restore off.
+                failure.add_note(override.retain(disabled))
+
+    def _has_override(self, disabled: Path) -> bool:
+        """Include a redirected local marker so path verification can refuse it."""
+        return disabled.exists(follow_symlinks=False) or PersonalOff.active(self._root)
 
     def disable(self, *, opt_out: bool) -> tuple[DisablementResult, PermissionChange]:
         """Withdraw the selected scope's edits, retaining dormant vendored data."""
