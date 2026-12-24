@@ -95,13 +95,16 @@ class ScheduledWatch:
         return watch
 
     def repair(self, source: FsEventSource) -> bool:
-        """Preserve healthy trees while replacing missing or dead handles."""
+        """Report any newly live tree; siblings can still need further retries."""
+        restored = False
         for index, tree in enumerate(self._roots.trees):
             handle = self._handles[index]
             if not source.is_alive(handle):
                 source.unschedule(handle)
-                self._handles[index] = source.schedule(tree, self._on_event)
-        return self.alive(source)
+                replacement = source.schedule(tree, self._on_event)
+                self._handles[index] = replacement
+                restored = source.is_alive(replacement) or restored
+        return restored
 
     def unschedule(self, source: FsEventSource) -> None:
         """Release the registration's observer handles."""

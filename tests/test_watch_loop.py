@@ -495,6 +495,55 @@ async def test_recovery_continues_during_stalled_safety_scan(tmp_path: Path) -> 
 
 
 @pytest.mark.asyncio
+async def test_partial_watch_repair_scans_only_on_new_recovery(tmp_path: Path) -> None:
+    queue = _RecordingQueue()
+    ctx, root = _build(tmp_path, queue=queue)
+    disabled = root / ".punt-labs/local/quarry/disabled"
+    disabled.parent.mkdir(parents=True)
+    disabled.touch()
+    first, second = root / "first", root / "second"
+    for tree in (first, second):
+        enabled = tree / ".punt-labs/quarry/enabled"
+        enabled.parent.mkdir(parents=True)
+        enabled.touch()
+    source = _FakeSource()
+    loop = WatchLoop(ctx, source=source)
+    await loop.start()
+    try:
+        queue.submitted.clear()
+        for handle in source._watches:
+            source.kill(handle)
+        _write(first, "missed.md")
+        schedule = source.schedule
+
+        def partial_outage(
+            _source: _FakeSource, tree: Path, on_event: Callable[[FsEvent], None]
+        ) -> object | None:
+            return None if tree == second else schedule(tree, on_event)
+
+        key = RouteKey("testdb", "col")
+        recovery = WatchRecovery(_reconciler(loop)._deps)
+        with patch.object(_FakeSource, "schedule", partial_outage):
+            await recovery.check()
+            assert loop.watch_state("col") == "degraded"
+            assert key in recovery._retries
+            scans = queue.jobs(CollectionSyncJob)
+            assert len(scans) == 1
+            assert isinstance(scans[0], CollectionSyncJob)
+            assert scans[0].automatic and scans[0].resolved_root == root
+            recovery._retries[key] = RetryDelay()
+            await recovery.check()
+            assert len(queue.jobs(CollectionSyncJob)) == 1
+        recovery._retries[key] = RetryDelay()
+        await recovery.check()
+        assert loop.watch_state("col") == "watched"
+        assert key not in recovery._retries
+        assert len(queue.jobs(CollectionSyncJob)) == 2
+    finally:
+        await loop.stop()
+
+
+@pytest.mark.asyncio
 async def test_recovery_backoff_caps_delay_and_resets(tmp_path: Path) -> None:
     queue = _RecordingQueue()
     ctx, _ = _build(tmp_path, queue=queue)

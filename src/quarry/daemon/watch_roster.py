@@ -170,7 +170,7 @@ class WatchRoster:
         return list(self._watches)
 
     def repair(self, key: RouteKey) -> bool:
-        """Resubscribe only failed trees after the caller revalidates the plan."""
+        """Report whether at least one failed tree regained a live subscription."""
         return self._watches[key].repair(self._source)
 
     def unwatch_all(self) -> None:

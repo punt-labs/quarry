@@ -129,5 +129,5 @@ class WatchRecovery:
         elif plan != previous:
             self._deps.begin(key, plan)
         elif roster.repair(key):
-            logger.info("watch: subscription restored; scanning for missed events")
+            logger.info("watch: tree restored; scanning for missed events")
             self._deps.submitter.submit_scan(key, plan.directory)
