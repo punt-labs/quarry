@@ -11,6 +11,7 @@ class Reason(StrEnum):
     PROJECT_OPT_OUT = "project opt-out"
     PERSONAL_OVERRIDE = "personal override"
     PERSONAL_FALLBACK = "personal override after checkout save failure"
+    PERSONAL_UNAVAILABLE = "personal override unavailable; check HOME and permissions"
     PROJECT_ENABLED = "project enabled"
     PERSONAL_ENABLED = "personal enabled"
     NO_MARKER = "no enabled marker"

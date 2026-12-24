@@ -121,7 +121,7 @@
     "avg_params": 0.0,
     "max_complexity": 1.0,
     "avg_complexity": 1.0,
-    "module_size": 12.0,
+    "module_size": 13.0,
     "init_violations": 0.0,
     "public_attr_violations": 0.0,
     "future_annotations": 1.0
@@ -2766,10 +2766,10 @@
   },
   "src/quarry/daemon/watch_recovery.py": {
     "encapsulation_ratio": 1.0,
-    "avg_params": 1.11,
+    "avg_params": 1.0,
     "max_complexity": 7.0,
-    "avg_complexity": 3.67,
-    "module_size": 113.0,
+    "avg_complexity": 3.5,
+    "module_size": 122.0,
     "init_violations": 0.0,
     "public_attr_violations": 0.0,
     "future_annotations": 1.0
@@ -3716,10 +3716,10 @@
   },
   "src/quarry/enablement_state.py": {
     "encapsulation_ratio": 1.0,
-    "avg_params": 0.45,
+    "avg_params": 0.48,
     "max_complexity": 7.0,
-    "avg_complexity": 2.4,
-    "module_size": 127.0,
+    "avg_complexity": 2.38,
+    "module_size": 134.0,
     "init_violations": 0.0,
     "public_attr_violations": 0.0,
     "future_annotations": 1.0
@@ -5650,10 +5650,10 @@
   },
   "src/quarry/personal_off.py": {
     "encapsulation_ratio": 1.0,
-    "avg_params": 0.62,
+    "avg_params": 0.68,
     "max_complexity": 3.0,
-    "avg_complexity": 2.23,
-    "module_size": 137.0,
+    "avg_complexity": 2.11,
+    "module_size": 182.0,
     "init_violations": 0.0,
     "public_attr_violations": 0.0,
     "future_annotations": 1.0
@@ -6228,14 +6228,11 @@
     "future_annotations": 1.0
   },
   "src/quarry/safe_paths.py": {
-    "method_ratio": 1.0,
     "encapsulation_ratio": 1.0,
-    "avg_params": 1.25,
+    "avg_params": 1.15,
     "max_complexity": 6.0,
-    "avg_complexity": 2.67,
-    "module_size": 150.0,
-    "classes_per_module": 1.0,
-    "class_to_func_ratio": 1.0,
+    "avg_complexity": 2.69,
+    "module_size": 161.0,
     "init_violations": 0.0,
     "public_attr_violations": 0.0,
     "future_annotations": 1.0

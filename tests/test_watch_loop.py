@@ -36,6 +36,7 @@ from quarry.daemon.watch_reconcile import WatchReconciler
 from quarry.daemon.watch_recovery import RetryDelay, WatchRecovery
 from quarry.daemon.watch_roots import WatchRoots
 from quarry.daemon.watch_roster import WatchRoster
+from quarry.home_paths import HomeUnresolvedError, QuarryHome
 from quarry.sync_registry import SyncRegistry
 from tests.inert_git import plant_repository
 
@@ -592,6 +593,44 @@ async def test_partial_roster_never_tears_down_other_databases(tmp_path: Path) -
         ):
             await _reconciler(loop).run_once()
         assert loop._roster.watch_handle_alive(key)
+    finally:
+        await loop.stop()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("at_boot", [False, True])
+async def test_home_recovery_rechecks_checkout_without_safety_scan(
+    tmp_path: Path, *, at_boot: bool
+) -> None:
+    queue = _RecordingQueue()
+    ctx, root = _build(tmp_path, queue=queue)
+    marker = root / ".punt-labs/quarry/enabled"
+    marker.parent.mkdir(parents=True)
+    marker.touch()
+    source = _FakeSource()
+    loop = WatchLoop(ctx, source=source)
+    try:
+        if not at_boot:
+            await loop.start()
+            assert loop.watch_state("col") == "watched"
+            queue.submitted.clear()
+        with patch.object(
+            QuarryHome, "home", side_effect=HomeUnresolvedError("no home")
+        ):
+            if at_boot:
+                await loop.start()
+            async with asyncio.timeout(3):
+                while loop.watch_state("col") != "scan-only":
+                    await asyncio.sleep(0.02)
+            assert source.watch_count == 0
+            assert not queue.jobs(CollectionSyncJob)
+            await loop.request_scan(ctx.tasks.begin("sync"))
+            assert len(queue.jobs(CollectionSyncJob)) == 1
+        async with asyncio.timeout(6):
+            while loop.watch_state("col") != "watched":
+                await asyncio.sleep(0.02)
+        assert source.watch_count == 1
+        assert len(queue.jobs(CollectionSyncJob)) == 2
     finally:
         await loop.stop()
 

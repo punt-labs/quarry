@@ -105,7 +105,7 @@ class Activation:
     @property
     def root(self) -> Path:
         """Return the project directory to which the marker belongs."""
-        if self.reason is Reason.PERSONAL_FALLBACK:
+        if self.reason in (Reason.PERSONAL_FALLBACK, Reason.PERSONAL_UNAVAILABLE):
             return self.path
         scope = Scope.LOCAL if self.reason.is_personal else Scope.PROJECT
         return self.path.parents[len(scope.tree)]
@@ -129,14 +129,23 @@ class Activation:
     @classmethod
     def at(cls, root: Path) -> Activation:
         """Apply opt-out and personal disable before either enable marker."""
+        decision = cls._checkout(root)
+        if decision.decided and not decision.enabled:
+            return decision
+        reason = PersonalOff.reason(root, required=decision.enabled)
+        return (
+            decision if reason is None else cls(enabled=False, reason=reason, path=root)
+        )
+
+    @classmethod
+    def _checkout(cls, root: Path) -> Activation:
+        """Resolve the local files before consulting the private override store."""
         for scope, name, enabled, reason in (
             (Scope.PROJECT, "opt-out", False, Reason.PROJECT_OPT_OUT),
             (Scope.LOCAL, "disabled", False, Reason.PERSONAL_OVERRIDE),
             (Scope.PROJECT, "enabled", True, Reason.PROJECT_ENABLED),
             (Scope.LOCAL, "enabled", True, Reason.PERSONAL_ENABLED),
         ):
-            if reason is Reason.PERSONAL_OVERRIDE and PersonalOff.active(root):
-                return cls(enabled=False, reason=Reason.PERSONAL_FALLBACK, path=root)
             marker = scope.file(root, name)
             if marker.is_regular_file():
                 return cls(enabled, reason, marker.path)

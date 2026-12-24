@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import errno
 import os
+import subprocess
+import sys
 from typing import TYPE_CHECKING
 from unittest.mock import patch
 
@@ -18,6 +20,92 @@ from tests.fake_registry_client import FakeRegistryClient
 
 if TYPE_CHECKING:
     from pathlib import Path
+
+
+def test_restart_without_home_does_not_bypass_personal_disable(tmp_path: Path) -> None:
+    EnabledMarker(tmp_path).write()
+    PersonalOff(tmp_path).hold()
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            """
+import os, sys
+from pathlib import Path
+from quarry.enablement_state import Activation
+root = Path(sys.argv[1])
+home = os.environ.pop('TEST_REAL_HOME')
+print(Activation.governing(root / 'subdir').describe())
+print(Activation.permits_watch(root))
+os.environ['HOME'] = home
+print(Activation.permits_watch(root))
+""",
+            str(tmp_path),
+        ],
+        env=dict(os.environ, HOME="", TEST_REAL_HOME=str(QuarryHome.home())),
+        text=True,
+        capture_output=True,
+        check=True,
+    )
+    state, during, after = result.stdout.splitlines()
+    assert during == after == "False"
+    assert "unavailable" in state and "Quarry off" in state
+    assert result.stderr.count("personal override") == 1
+    assert "HOME" in result.stderr
+    assert str(tmp_path) not in result.stderr
+
+
+@pytest.mark.parametrize("scope", list(Scope))
+def test_no_home_pauses_only_checkout_automation(
+    tmp_path: Path, scope: Scope, caplog: pytest.LogCaptureFixture
+) -> None:
+    checkout = tmp_path / "checkout"
+    docs = tmp_path / "standalone"
+    docs.mkdir()
+    EnabledMarker(checkout, scope).write()
+    assert Activation.permits_watch(checkout)
+    with patch.object(QuarryHome, "home", side_effect=HomeUnresolvedError("private")):
+        assert not Activation.permits_watch(checkout)
+        assert not Activation.governing(checkout).enabled
+        assert not list(Activation.enabled_roots((checkout,)))
+        assert Activation.permits_watch(docs)
+    assert Activation.permits_watch(checkout)
+    assert "private" not in caplog.text
+    assert "HOME" in caplog.text
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root ignores directory modes")
+def test_unreadable_override_directory_is_not_absence(tmp_path: Path) -> None:
+    EnabledMarker(tmp_path).write()
+    PersonalOff(tmp_path).hold()
+    saved = QuarryHome.root() / "disabled"
+    saved.chmod(0)
+    try:
+        assert not Activation.permits_watch(tmp_path)
+        assert "unavailable" in Activation.at(tmp_path).describe()
+    finally:
+        saved.chmod(0o755)
+    assert not Activation.permits_watch(tmp_path)
+    PersonalOff(tmp_path).clear()
+    assert Activation.permits_watch(tmp_path)
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root ignores directory modes")
+def test_unreadable_home_refuses_enable_before_registration(tmp_path: Path) -> None:
+    client = FakeRegistryClient()
+    EnabledMarker(tmp_path).write()
+    PersonalOff(tmp_path).hold()
+    saved = QuarryHome.root() / "disabled"
+    saved.chmod(0)
+    try:
+        with pytest.raises(OSError, match="remains off"):
+            enable_project(tmp_path, client)
+        assert not client.registered
+    finally:
+        saved.chmod(0o755)
+    assert not Activation.permits_watch(tmp_path)
+    enable_project(tmp_path, client)
+    assert Activation.permits_watch(tmp_path)
 
 
 def test_retry_reports_safe_reason_and_remedy(

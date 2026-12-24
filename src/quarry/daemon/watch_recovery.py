@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Self, final
 
 from quarry.daemon.watch_paths import WatchPaths
+from quarry.personal_off import PersonalOff
 from quarry.redacted_failure import RedactedFailure
 
 if TYPE_CHECKING:
@@ -36,9 +37,10 @@ class RetryDelay:
 class WatchRecovery:
     """Supervise independent watch checks and safety scans under one lifetime."""
 
-    __slots__ = ("_deps", "_retries", "_startup")
+    __slots__ = ("_deps", "_failed_checks", "_retries", "_startup")
 
     _deps: ReconcilerDeps
+    _failed_checks: int
     _retries: dict[RouteKey, RetryDelay]
     _startup: RetryDelay | None
 
@@ -46,13 +48,16 @@ class WatchRecovery:
         """Bind recovery to one daemon run."""
         self = super().__new__(cls)
         self._deps = deps
+        self._failed_checks = PersonalOff.failed_checks()
         self._retries = {}
         self._startup = None
         return self
 
     async def start(self) -> None:
         """Retry incomplete discovery without repeating successful scans."""
-        if await WatchPaths.start(self._deps.roster, self._deps.begin, logger):
+        self._failed_checks = PersonalOff.failed_checks()
+        complete = await WatchPaths.start(self._deps.roster, self._deps.begin, logger)
+        if complete and self._failed_checks == PersonalOff.failed_checks():
             self._startup = None
         else:
             retry = self._startup or RetryDelay(delay=0.5)
@@ -87,7 +92,7 @@ class WatchRecovery:
 
     async def check(self) -> bool:
         """Check each subscription independently; never retry a removed key."""
-        if self._startup and asyncio.get_running_loop().time() >= self._startup.due:
+        if self._discovery_due():
             await self.start()
         roster = self._deps.roster
         keys = roster.keys()
@@ -96,6 +101,12 @@ class WatchRecovery:
         for key in keys:
             await self._check_key(key)
         return True
+
+    def _discovery_due(self) -> bool:
+        """Rediscover registrations paused by an outage, including mid-run losses."""
+        if self._startup is not None:
+            return asyncio.get_running_loop().time() >= self._startup.due
+        return self._failed_checks != PersonalOff.failed_checks()
 
     async def _check_key(self, key: RouteKey) -> None:
         clock = asyncio.get_running_loop().time
