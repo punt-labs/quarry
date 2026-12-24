@@ -100,8 +100,10 @@ def test_off_survives_registration_refusal_after_fallback_clear(
     assert Activation.permits_watch(tmp_path)
 
 
+@pytest.mark.parametrize("failure", ["denied", "unchanged", "replaced"])
 def test_local_commit_failure_reports_registration_and_preserves_off(
     tmp_path: Path,
+    failure: str,
 ) -> None:
     client = FakeRegistryClient()
     EnabledMarker(tmp_path, Scope.PROJECT).write()
@@ -111,6 +113,12 @@ def test_local_commit_failure_reports_registration_and_preserves_off(
 
     def refuse_checkout(file: SafeRepoPath) -> bool:
         if file.path == disabled.path:
+            if failure == "unchanged":
+                return False
+            if failure == "replaced":
+                file.path.unlink()
+                file.path.symlink_to(tmp_path / "other")
+                return remove(file)
             raise PermissionError(errno.EACCES, "denied")
         return remove(file)
 
@@ -119,9 +127,13 @@ def test_local_commit_failure_reports_registration_and_preserves_off(
         pytest.raises(OSError) as err,
     ):
         enable_project(tmp_path, client)
-    assert "remains off" in str(err.value) and "quarry enable" in str(err.value)
-    assert disabled.is_regular_file()
+    assert "off" in str(err.value) and "quarry enable" in str(err.value)
     assert not Activation.permits_watch(tmp_path)
+    if failure == "replaced":
+        assert disabled.path.is_symlink()
+        disabled.path.unlink()
+    else:
+        assert disabled.is_regular_file()
     enable_project(tmp_path, client)
     assert len(client.registered) == 1
     assert Activation.permits_watch(tmp_path)

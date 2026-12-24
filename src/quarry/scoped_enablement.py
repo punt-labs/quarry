@@ -127,16 +127,10 @@ class ScopedEnablement:
             return
         if shared:
             PersonalPaths(self._root).verify(disabled.path)
-        PersonalOff(self._root).prepare_enable(disabled)
+        override = PersonalOff(self._root)
+        override.prepare_enable(disabled)
         yield
-        try:
-            disabled.remove()
-        except (OSError, ValueError) as exc:
-            msg = (
-                "Registration succeeded but Quarry remains off. Restore write access "
-                "to the local disabled marker and run `quarry enable` again."
-            )
-            raise OSError(msg) from exc
+        override.finish_enable(disabled)
 
     def disable(self, *, opt_out: bool) -> tuple[DisablementResult, PermissionChange]:
         """Withdraw the selected scope's edits, retaining dormant vendored data."""

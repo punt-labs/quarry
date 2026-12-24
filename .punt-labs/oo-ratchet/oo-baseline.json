@@ -5650,10 +5650,10 @@
   },
   "src/quarry/personal_off.py": {
     "encapsulation_ratio": 1.0,
-    "avg_params": 0.5,
+    "avg_params": 0.58,
     "max_complexity": 3.0,
-    "avg_complexity": 2.4,
-    "module_size": 119.0,
+    "avg_complexity": 2.33,
+    "module_size": 133.0,
     "init_violations": 0.0,
     "public_attr_violations": 0.0,
     "future_annotations": 1.0
@@ -6257,8 +6257,8 @@
     "encapsulation_ratio": 1.0,
     "avg_params": 1.33,
     "max_complexity": 7.0,
-    "avg_complexity": 4.25,
-    "module_size": 196.0,
+    "avg_complexity": 4.17,
+    "module_size": 190.0,
     "init_violations": 0.0,
     "public_attr_violations": 0.0,
     "future_annotations": 1.0

@@ -141,13 +141,33 @@ class PersonalOff:
                 )
                 raise OSError(msg) from exc
 
+    def finish_enable(self, disabled: SafeRepoPath) -> None:
+        """Commit a registered checkout or retain off if the marker changed."""
+        try:
+            self._remove_expected(disabled)
+        except (OSError, ValueError) as exc:
+            # A missing or replaced marker no longer protects a shared checkout.
+            # Reinstate the private denial without modifying the replacement.
+            state = "Quarry remains off." if disabled.is_regular_file() else self.hold()
+            msg = (
+                f"Registration succeeded. {state} Check the local disabled marker "
+                "and its permissions, then run `quarry enable` again."
+            )
+            raise OSError(msg) from exc
+
     def clear(self) -> None:
         """Retire the private denial and cancel pending saves."""
         with self._lock:
-            if self._file.is_regular_file() and not self._file.remove():
-                msg = "The personal override changed during removal."
-                raise OSError(msg)
+            if self._file.is_regular_file():
+                self._remove_expected(self._file)
             self._cancel()
+
+    @staticmethod
+    def _remove_expected(marker: SafeRepoPath) -> None:
+        """Require positive confirmation when lifting either personal denial."""
+        if not marker.remove():
+            msg = "The personal override changed during removal."
+            raise OSError(msg)
 
     def _cancel(self) -> None:
         pending = self._pending.pop(self._root, None)
