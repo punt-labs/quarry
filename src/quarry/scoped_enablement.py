@@ -16,7 +16,7 @@ from quarry.personal_off import PersonalOff
 from quarry.personal_paths import PersonalPaths
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterator
+    from collections.abc import Callable, Generator
     from pathlib import Path
 
 
@@ -113,7 +113,7 @@ class ScopedEnablement:
         return outcome, grants
 
     @contextmanager
-    def _local_override(self, *, shared: bool) -> Iterator[None]:
+    def _local_override(self, *, shared: bool) -> Generator[None]:
         """Lift only an existing personal denial, after registration succeeds."""
         if self._scope is Scope.PROJECT:
             yield
