@@ -116,16 +116,10 @@ class ScopedEnablement:
         if opt_out and not project:
             msg = "--opt-out requires --scope project"
             raise ValueError(msg)
-        shared = self._shared_enabled()
         host = self._root / self._scope.host
         marker = self._scope.file(self._root, "enabled")
         teardown = marker.is_regular_file() or host.is_file()
-        if not project:
-            targets = self._local_disable_targets(
-                host, teardown=teardown, shared=shared
-            )
-            if targets:
-                PersonalPaths(self._root).verify(*targets)
+        override = self._prepare_disable(host, teardown=teardown)
         outcome = DisablementResult(import_pruned=False, enabled_marker_removed=False)
         if teardown or opt_out:
             with FileLock.shared(host):
@@ -136,12 +130,24 @@ class ScopedEnablement:
                     self._scope.file(self._root, "opt-out").create_exclusive(
                         "", mode=0o644
                     )
-        if not project:
-            self._set_local_disabled(shared=shared)
+        # A shared marker can disappear temporarily on a branch switch. Only
+        # an explicit personal enable may clear the existing local override.
+        if override:
+            Scope.LOCAL.file(self._root, "disabled").create_exclusive("", mode=0o644)
         return outcome, ProjectPermissions(self._root, self._scope).revoke()
 
     def _shared_enabled(self) -> bool:
         return Scope.PROJECT.file(self._root, "enabled").is_regular_file()
+
+    def _prepare_disable(self, host: Path, *, teardown: bool) -> bool:
+        """Validate personal edits and decide whether to write a new override."""
+        if self._scope is Scope.PROJECT:
+            return False
+        shared = self._shared_enabled()
+        targets = self._local_disable_targets(host, teardown=teardown, shared=shared)
+        if targets:
+            PersonalPaths(self._root).verify(*targets)
+        return shared
 
     def _local_disable_targets(
         self, host: Path, *, teardown: bool, shared: bool
@@ -159,14 +165,6 @@ class ScopedEnablement:
         if shared:
             return (*targets, Scope.LOCAL.file(self._root, "disabled").path)
         return targets
-
-    def _set_local_disabled(self, *, shared: bool) -> None:
-        disabled = Scope.LOCAL.file(self._root, "disabled")
-        if shared:
-            disabled.create_exclusive("", mode=0o644)
-        elif disabled.path.exists(follow_symlinks=False):
-            PersonalPaths(self._root).verify(disabled.path)
-            disabled.remove()
 
     def _targets(self) -> tuple[Path, ...]:
         host = self._root / self._scope.host

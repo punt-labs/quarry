@@ -55,6 +55,20 @@ def test_local_enable_without_baseline(tmp_path: Path) -> None:
     assert _git(tmp_path, "status", "--porcelain") == original
 
 
+def test_repeated_local_disable_survives_shared_marker_changes(tmp_path: Path) -> None:
+    client = FakeRegistryClient()
+    _git(tmp_path, "init", "-q")
+    enable_project(tmp_path, client, scope=Scope.PROJECT)
+    disable_project(tmp_path, client)
+    marker = tmp_path / ".punt-labs/quarry/enabled"
+    marker.unlink()
+    disable_project(tmp_path, client)
+    marker.touch()
+    assert not Activation.permits_watch(tmp_path)
+    enable_project(tmp_path, client)
+    assert Activation.permits_watch(tmp_path)
+
+
 def test_shared_override_opt_out_and_refresh(tmp_path: Path) -> None:
     fake_registry_client = FakeRegistryClient()
     _git(tmp_path, "init", "-q")

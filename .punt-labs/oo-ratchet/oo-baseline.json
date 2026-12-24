@@ -6254,14 +6254,11 @@
     "future_annotations": 1.0
   },
   "src/quarry/scoped_enablement.py": {
-    "method_ratio": 1.0,
     "encapsulation_ratio": 1.0,
-    "avg_params": 1.3,
-    "max_complexity": 10.0,
-    "avg_complexity": 4.3,
-    "module_size": 163.0,
-    "classes_per_module": 1.0,
-    "class_to_func_ratio": 1.0,
+    "avg_params": 1.4,
+    "max_complexity": 9.0,
+    "avg_complexity": 4.1,
+    "module_size": 158.0,
     "init_violations": 0.0,
     "public_attr_violations": 0.0,
     "future_annotations": 1.0
