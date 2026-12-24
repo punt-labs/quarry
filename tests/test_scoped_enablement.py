@@ -65,6 +65,7 @@ def test_local_disable_rejects_redirected_override(tmp_path: Path) -> None:
         disable_project(tmp_path, client)
     assert marker.is_symlink()
     assert Scope.LOCAL.file(tmp_path, "enabled").is_regular_file()
+    assert not Activation.permits_watch(tmp_path)
 
 
 def test_repeated_local_disable_survives_shared_marker_changes(tmp_path: Path) -> None:

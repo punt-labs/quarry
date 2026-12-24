@@ -54,6 +54,12 @@ class WatchRoots:
         """Drop queued deltas once all of this registration's watches go dormant."""
         return any(map(Activation.permits_watch, self.trees))
 
+    def authorized(self) -> bool:
+        """Check every planned tree again after asynchronous discovery."""
+        if self.trees == (self.directory,):
+            return Activation.permits_watch(self.directory)
+        return all(Activation.governing(tree).enabled for tree in self.trees)
+
     def scan_request(self) -> ScanSweep.Request:
         """Keep document names relative to the registration, not a watched tree."""
         return ScanSweep.Request(self.directory, self.automatic)

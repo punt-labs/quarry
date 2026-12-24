@@ -31,6 +31,7 @@ from quarry.daemon.registration_lifecycle import RegistrationLifecycle
 from quarry.daemon.route_key import RouteKey
 from quarry.daemon.tasks import TaskRegistry
 from quarry.daemon.watch_loop import WatchLoop
+from quarry.daemon.watch_paths import WatchPaths
 from quarry.daemon.watch_reconcile import WatchReconciler
 from quarry.daemon.watch_recovery import RetryDelay, WatchRecovery
 from quarry.daemon.watch_roots import WatchRoots
@@ -539,6 +540,10 @@ async def test_partial_watch_repair_scans_only_on_new_recovery(tmp_path: Path) -
         assert loop.watch_state("col") == "watched"
         assert key not in recovery._retries
         assert len(queue.jobs(CollectionSyncJob)) == 2
+        (second / ".punt-labs/quarry/enabled").unlink()
+        await recovery.check()
+        assert loop.watch_state("col") == "watched"
+        assert [path for path, _ in source._watches.values()] == [first]
     finally:
         await loop.stop()
 
@@ -625,6 +630,59 @@ async def test_recovery_refuses_redirected_registration(tmp_path: Path) -> None:
         await WatchRecovery(_reconciler(loop)._deps).check()
         await _reconciler(loop).run_once()
         assert source.watch_count == 0
+        assert len(queue.jobs(CollectionSyncJob)) == 1
+    finally:
+        await loop.stop()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("backing_off", [False, True])
+async def test_local_disable_retires_live_and_pending_watches(
+    tmp_path: Path, *, backing_off: bool
+) -> None:
+    queue = _RecordingQueue()
+    ctx, root = _build(tmp_path, queue=queue)
+    source = _FakeSource(null_handle=backing_off)
+    loop = WatchLoop(ctx, source=source)
+    await loop.start()
+    try:
+        recovery = WatchRecovery(_reconciler(loop)._deps)
+        await recovery.check()
+        assert bool(recovery._retries) == backing_off
+        disabled = root / ".punt-labs/local/quarry/disabled"
+        disabled.parent.mkdir(parents=True)
+        disabled.touch()
+        with patch.object(WatchRoster, "registrations", side_effect=OSError):
+            await recovery.check()
+        assert not recovery._retries
+        assert source.watch_count == 0
+        assert loop.watch_state("col") == "scan-only"
+        assert len(queue.jobs(CollectionSyncJob)) == 1
+    finally:
+        await loop.stop()
+
+
+@pytest.mark.asyncio
+async def test_disable_during_discovery_vetoes_late_repair(tmp_path: Path) -> None:
+    queue = _RecordingQueue()
+    ctx, root = _build(tmp_path, queue=queue)
+    source = _FakeSource(null_handle=True)
+    loop = WatchLoop(ctx, source=source)
+    await loop.start()
+    try:
+        disabled = root / ".punt-labs/local/quarry/disabled"
+        disabled.parent.mkdir(parents=True)
+        source.null_handle = False
+        stale = WatchRoots(root, (root,), automatic=True)
+
+        async def late_plan(*_args: object) -> WatchRoots:
+            disabled.touch()
+            return stale
+
+        with patch.object(WatchPaths, "plan_current", side_effect=late_plan):
+            await WatchRecovery(_reconciler(loop)._deps).check()
+        assert source.watch_count == 0
+        assert loop.watch_state("col") == "scan-only"
         assert len(queue.jobs(CollectionSyncJob)) == 1
     finally:
         await loop.stop()

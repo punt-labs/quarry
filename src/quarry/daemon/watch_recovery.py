@@ -100,11 +100,10 @@ class WatchRecovery:
     async def _check_key(self, key: RouteKey) -> None:
         clock = asyncio.get_running_loop().time
         retry = self._retries.get(key)
-        if retry is not None and retry.due > clock():
-            return
         try:
-            if self._deps.roster.watch_handle_alive(key) is False:
-                await self._repair(key)
+            if not await self._due(key, retry):
+                return
+            await self._repair(key)
             if self._deps.roster.watch_handle_alive(key) is not False:
                 self._retries.pop(key, None)
                 return
@@ -113,6 +112,20 @@ class WatchRecovery:
         retry = (retry or RetryDelay()).failed(clock())
         self._retries[key] = retry
         logger.warning("watch: degraded subscription; retry in %ss", retry.delay)
+
+    async def _due(self, key: RouteKey, retry: RetryDelay | None) -> bool:
+        """Honor a disable even while a failed watch is backing off."""
+        roster = self._deps.roster
+        roots = roster.roots(key)
+        if roots is None:
+            self._retries.pop(key, None)
+            return False
+        if not await asyncio.to_thread(roots.authorized):
+            return roster.roots(key) is roots
+        if roster.watch_handle_alive(key) is not False:
+            self._retries.pop(key, None)
+            return False
+        return retry is None or retry.due <= asyncio.get_running_loop().time()
 
     async def _repair(self, key: RouteKey) -> None:
         roster = self._deps.roster
@@ -124,7 +137,7 @@ class WatchRecovery:
         plan = await WatchPaths.plan_current(roster, key, previous.directory, logger)
         if roster.roots(key) is not previous:
             return
-        if plan is None:
+        if plan is None or not plan.authorized():
             self._deps.teardown(key)
         elif plan != previous:
             self._deps.begin(key, plan)

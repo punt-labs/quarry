@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Self, final
 
 from quarry.activation_reason import Reason
 from quarry.git_marker import GitMarker
+from quarry.personal_off import PersonalOff
 from quarry.safe_paths import SafeRepoPath
 
 if TYPE_CHECKING:
@@ -104,6 +105,8 @@ class Activation:
     @property
     def root(self) -> Path:
         """Return the project directory to which the marker belongs."""
+        if self.reason is Reason.PERSONAL_FALLBACK:
+            return self.path
         scope = Scope.LOCAL if self.reason.is_personal else Scope.PROJECT
         return self.path.parents[len(scope.tree)]
 
@@ -132,6 +135,8 @@ class Activation:
             (Scope.PROJECT, "enabled", True, Reason.PROJECT_ENABLED),
             (Scope.LOCAL, "enabled", True, Reason.PERSONAL_ENABLED),
         ):
+            if reason is Reason.PERSONAL_OVERRIDE and PersonalOff.active(root):
+                return cls(enabled=False, reason=Reason.PERSONAL_FALLBACK, path=root)
             marker = scope.file(root, name)
             if marker.is_regular_file():
                 return cls(enabled, reason, marker.path)

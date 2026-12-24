@@ -13,17 +13,20 @@ from quarry.marker_search import MarkerSearch
 from quarry.scoped_enablement import ScopedEnablement
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
     from pathlib import Path
 
     from quarry.api import RegistrationInfo
+    from quarry.claude_permissions import PermissionChange
     from quarry.enable_contract import RegistryClient
+    from quarry.enablement_result import DisablementResult
 
 logger = logging.getLogger(__name__)
 
 
 def disable_project(
     directory: Path,
-    client: RegistryClient,
+    client: RegistryClient | Callable[[], RegistryClient],
     *,
     keep_data: bool = True,
     scope: Scope = Scope.LOCAL,
@@ -31,8 +34,8 @@ def disable_project(
 ) -> DisableResult:
     """Disable quarry knowledge capture for a project directory.
 
-    Resolves the covering registration, withdraws the selected scope's
-    marker, import, and grants, and leaves the vendored guide and config
+    Withdraws the selected scope's marker, import, and grants before connecting
+    unless a purge requires prior authorization. Leaves the guide and config
     in place. When another scope still enables Quarry, or a local disable
     overrides a shared marker, the registration is kept. Otherwise the
     daemon deregisters the directory, retaining data unless purging was
@@ -48,9 +51,19 @@ def disable_project(
     forbidden marker-present-without-a-collection state if disabling raises.
     """
     directory = QuarryHome.expanded(directory).resolve()
-    return _DisableOrchestrator(directory, client, keep_data=keep_data).run(
-        scope, opt_out=opt_out
-    )
+    edits = None
+    if keep_data:
+        edits = ScopedEnablement(directory, scope).disable(opt_out=opt_out)
+    try:
+        registry = client() if callable(client) else client
+        action = _DisableOrchestrator(directory, registry, keep_data=keep_data)
+    except Exception as exc:
+        if edits is None:
+            raise
+        state = Activation.governing(directory).describe()
+        msg = f"{state}. Registry lookup failed: {exc}. Run disable again to clean up."
+        raise RuntimeError(msg) from exc
+    return action.run(scope, opt_out=opt_out, edits=edits)
 
 
 @final
@@ -97,27 +110,30 @@ class _DisableOrchestrator:
         self._keep_data = keep_data
         return self
 
-    def run(self, scope: Scope, *, opt_out: bool) -> DisableResult:
+    def run(
+        self,
+        scope: Scope,
+        *,
+        opt_out: bool,
+        edits: tuple[DisablementResult, PermissionChange] | None,
+    ) -> DisableResult:
         """Drive the ordered steps and assemble the result."""
         shared_guide = (
             scope is Scope.LOCAL
             and Scope.PROJECT.file(self._directory, "enabled").is_regular_file()
         )
         self._validate_purge(shared=shared_guide)
-        claudemd, permissions = ScopedEnablement(self._directory, scope).disable(
-            opt_out=opt_out
-        )
+        claudemd, permissions = edits or ScopedEnablement(
+            self._directory, scope
+        ).disable(opt_out=opt_out)
         activation = Activation.at(self._directory)
         markers = (
             MarkerSearch(self._directory, self._parent).markers()
             if self._parent
             else ()
         )
-        removed = 0
         registration_kept = activation.enabled or shared_guide
-        if not registration_kept:
-            removed = self._deregister_covering()
-            self._purge_captures()
+        removed = self._cleanup(keep=registration_kept)
         collection = self._covering.collection if self._covering is not None else ""
         config = ConfigVerdict.of(self._directory)
         return DisableResult(
@@ -137,6 +153,14 @@ class _DisableOrchestrator:
             scope=scope,
             registration_kept=registration_kept,
         )
+
+    def _cleanup(self, *, keep: bool) -> int:
+        """Clean up only a registration owned by this checkout and now dormant."""
+        if keep or self._covering is None:
+            return 0
+        removed = self._deregister_covering()
+        self._purge_captures()
+        return removed
 
     def _validate_purge(self, *, shared: bool) -> None:
         if shared and not self._keep_data and self._covering is not None:

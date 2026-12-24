@@ -11,6 +11,7 @@ from quarry.enablement import Enablement
 from quarry.enablement_result import DisablementResult, EnablementResult
 from quarry.enablement_state import Activation, Scope
 from quarry.file_lock import FileLock
+from quarry.personal_off import PersonalOff
 from quarry.personal_paths import PersonalPaths
 
 if TYPE_CHECKING:
@@ -41,6 +42,8 @@ class ScopedEnablement:
             msg = "--clear-opt-out requires --scope project"
             raise ValueError(msg)
         self._validate_opt_out(clear_opt_out=clear_opt_out)
+        if not project:
+            PersonalOff(self._root).validate_clear()
         if not project and self._shared_enabled() and refresh:
             msg = (
                 "Refresh the shared guide with quarry enable --scope project --refresh"
@@ -78,6 +81,7 @@ class ScopedEnablement:
                 paths.verify(disabled.path)
             register()
             disabled.remove()
+            PersonalOff(self._root).clear()
             return EnablementResult(
                 guide_deposited=False,
                 enabled_marker_written=False,
@@ -106,16 +110,30 @@ class ScopedEnablement:
                 opt_out.remove()
             if not project:
                 disabled.remove()
+                PersonalOff(self._root).clear()
         if excluded:
             outcome = replace(outcome, gitignore_ensured=True)
         return outcome, grants
 
     def disable(self, *, opt_out: bool) -> tuple[DisablementResult, PermissionChange]:
         """Withdraw the selected scope's edits, retaining dormant vendored data."""
-        project = self._scope is Scope.PROJECT
-        if opt_out and not project:
+        if opt_out and self._scope is not Scope.PROJECT:
             msg = "--opt-out requires --scope project"
             raise ValueError(msg)
+        try:
+            return self._withdraw(opt_out=opt_out)
+        except (OSError, ValueError) as exc:
+            if self._scope is Scope.PROJECT:
+                raise
+            state = PersonalOff(self._root).hold()
+            msg = (
+                f"{state} Checkout cleanup failed: {exc}. Run disable again to finish."
+            )
+            if isinstance(exc, ValueError):
+                raise ValueError(msg) from exc
+            raise OSError(msg) from exc
+
+    def _withdraw(self, *, opt_out: bool) -> tuple[DisablementResult, PermissionChange]:
         host = self._root / self._scope.host
         marker = self._scope.file(self._root, "enabled")
         teardown = marker.is_regular_file() or host.is_file()

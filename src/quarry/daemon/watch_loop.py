@@ -298,6 +298,9 @@ class WatchLoop:
         """Schedule *collection*'s tree and submit its initial scan + finalize."""
         if self._roster is None or self._submitter is None:
             return
+        if not resolved.authorized():
+            self._teardown(key)
+            return
         # A re-registration makes the collection live again — cancel any stale
         # orphan-purge immediately so drain never wipes the fresh chunks.
         if self._reconciler is not None:

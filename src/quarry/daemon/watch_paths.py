@@ -113,6 +113,9 @@ class WatchPaths:
         resolved = await asyncio.to_thread(
             WatchPaths.resolve, root, key.collection, logger
         )
+        # A local refusal needs no registry confirmation, even during an outage.
+        if resolved is None:
+            return None
         return (
             resolved
             if (key.collection, root) in roster.registrations(key.database)
