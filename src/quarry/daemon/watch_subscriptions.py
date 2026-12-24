@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from contextlib import suppress
+from threading import Thread
 from typing import TYPE_CHECKING, Self, final
 
 from watchdog.observers.api import ObservedWatch
@@ -80,4 +81,10 @@ class WatchSubscriptions:
     def is_alive(self, handle: object | None) -> bool:
         """Check the exact emitter that accepted this callback."""
         emitter = self._handles.get(handle)
-        return emitter is not None and emitter.is_alive()
+        if emitter is None or not emitter.is_alive():
+            return False
+        # Watchdog 6's Linux emitter waits on a separate InotifyBuffer thread.
+        # On unmount that reader can exit without waking the emitter. Other
+        # platforms have no _inotify attribute and need only the emitter check.
+        reader = getattr(emitter, "_inotify", emitter)
+        return isinstance(reader, Thread) and reader.is_alive()

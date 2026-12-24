@@ -40,6 +40,7 @@ from quarry.daemon.inotify_prune_chain import (
     PrunedInotifyEmitter,
     PrunedInotifyObserver,
 )
+from quarry.daemon.watch_subscriptions import WatchSubscriptions
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -149,6 +150,31 @@ def test_pruned_inotify_emitter_builds_a_pruned_inotify_buffer(
         assert isinstance(emitter._inotify, PrunedInotifyBuffer)
     finally:
         emitter.on_thread_stop()
+
+
+def test_dead_inotify_reader_invalidates_live_emitter(
+    tmp_path: Path, fake_kernel: _FakeKernel
+) -> None:
+    del fake_kernel
+    observer = PrunedInotifyObserver.create()
+    observer.start()
+    subscriptions = WatchSubscriptions(observer)
+    try:
+        # An unmount can end the buffer without delivering a delete-self event.
+        # The emitter remains blocked on its queue and still looks alive.
+        with patch.object(PrunedInotifyBuffer, "run", return_value=None):
+            handle = subscriptions.schedule(tmp_path, lambda _: None)
+            (emitter,) = observer.emitters
+            reader = cast("PrunedInotifyEmitter", emitter)._inotify
+            assert reader is not None
+            reader.join(timeout=1)
+            assert not reader.is_alive()
+            assert not subscriptions.is_alive(handle)
+        subscriptions.unschedule(handle)
+        assert subscriptions.is_alive(subscriptions.schedule(tmp_path, lambda _: None))
+    finally:
+        observer.stop()
+        observer.join(timeout=2)
 
 
 def test_pruned_inotify_observer_create_uses_the_pruned_emitter_class() -> None:
