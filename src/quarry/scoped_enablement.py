@@ -129,7 +129,13 @@ class ScopedEnablement:
             PersonalPaths(self._root).verify(disabled.path)
         override = PersonalOff(self._root)
         override.prepare_enable(disabled)
-        yield
+        try:
+            yield
+        except BaseException as exc:
+            # The checkout may have changed during the registry round trip.
+            # Preserve the original refusal or cancellation and restore off.
+            exc.add_note(override.retain(disabled))
+            raise
         override.finish_enable(disabled)
 
     def disable(self, *, opt_out: bool) -> tuple[DisablementResult, PermissionChange]:

@@ -100,6 +100,27 @@ def test_off_survives_registration_refusal_after_fallback_clear(
     assert Activation.permits_watch(tmp_path)
 
 
+def test_lost_checkout_marker_during_failed_registration(tmp_path: Path) -> None:
+    client = FakeRegistryClient()
+    EnabledMarker(tmp_path, Scope.PROJECT).write()
+    PersonalOff(tmp_path).hold()
+    disabled = Scope.LOCAL.file(tmp_path, "disabled")
+
+    def refuse(*_args: object) -> None:
+        assert disabled.remove()
+        raise ValueError("registration refused")
+
+    with (
+        patch.object(FakeRegistryClient, "register", refuse),
+        pytest.raises(ValueError, match="registration refused"),
+    ):
+        enable_project(tmp_path, client)
+    assert not Activation.permits_watch(tmp_path)
+    assert PersonalOff.active(tmp_path)
+    enable_project(tmp_path, client)
+    assert Activation.permits_watch(tmp_path)
+
+
 @pytest.mark.parametrize("failure", ["denied", "unchanged", "replaced"])
 def test_local_commit_failure_reports_registration_and_preserves_off(
     tmp_path: Path,

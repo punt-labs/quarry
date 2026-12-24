@@ -141,14 +141,20 @@ class PersonalOff:
                 )
                 raise OSError(msg) from exc
 
+    def retain(self, disabled: SafeRepoPath) -> str:
+        """Restore off after failed registration or an unconfirmed marker removal."""
+        if disabled.is_regular_file():
+            return "Quarry remains off."
+        # A missing or replaced marker no longer protects a shared checkout.
+        # Reinstate the private denial without modifying the replacement.
+        return self.hold()
+
     def finish_enable(self, disabled: SafeRepoPath) -> None:
         """Commit a registered checkout or retain off if the marker changed."""
         try:
             self._remove_expected(disabled)
         except (OSError, ValueError) as exc:
-            # A missing or replaced marker no longer protects a shared checkout.
-            # Reinstate the private denial without modifying the replacement.
-            state = "Quarry remains off." if disabled.is_regular_file() else self.hold()
+            state = self.retain(disabled)
             msg = (
                 f"Registration succeeded. {state} Check the local disabled marker "
                 "and its permissions, then run `quarry enable` again."
