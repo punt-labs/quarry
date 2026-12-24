@@ -76,8 +76,8 @@ class WatchRoster:
         self._watches = {}
         return self
 
-    def roster_names(self) -> list[str]:
-        """Return the active database plus every registered sibling under the root.
+    def roster_names(self) -> tuple[list[str], bool]:
+        """Return the database names and whether sibling discovery was complete.
 
         A sibling counts as a roster member only if it holds a ``registry.db`` —
         an operator-created database, never an arbitrary path.  The active
@@ -91,7 +91,8 @@ class WatchRoster:
             # An unreadable/racing root must never crash daemon boot — the active
             # database is always watchable; siblings reconcile on the next scan.
             logger.warning("watch: cannot enumerate roster under %s: %s", root, exc)
-        return sorted(names)
+            return [self._active_db], False
+        return sorted(names), True
 
     def ensure_database(self, name: str) -> None:
         """Open a persistent connection for *name* if the roster has none yet."""
@@ -167,6 +168,10 @@ class WatchRoster:
     def keys(self) -> list[RouteKey]:
         """Return every currently-watched route key."""
         return list(self._watches)
+
+    def repair(self, key: RouteKey) -> bool:
+        """Report whether at least one failed tree regained a live subscription."""
+        return self._watches[key].repair(self._source)
 
     def unwatch_all(self) -> None:
         """Unschedule every watched tree (the source itself is stopped elsewhere)."""

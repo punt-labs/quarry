@@ -102,6 +102,68 @@ def test_is_alive_true_for_a_live_scheduled_handle(tmp_path: Path) -> None:
         source.stop()
 
 
+def test_failed_subscription_never_receives_recovered_events(tmp_path: Path) -> None:
+    source = WatchdogSource(use_polling=True, poll_interval_s=0.05)
+    root = tmp_path
+    stale, current = _Recorder(), _Recorder()
+    try:
+        with patch(
+            "watchdog.observers.polling.PollingEmitter.start", side_effect=OSError
+        ):
+            assert source.schedule(root, stale) is None
+        assert source.schedule(root, current) is not None
+        path = root / "after.md"
+        path.write_text("after")
+        assert current.wait_for(lambda event: event.path == path)
+    finally:
+        source.stop()
+    assert not stale.events
+
+
+def test_thread_exhaustion_leaves_source_recoverable(tmp_path: Path) -> None:
+    with patch(
+        "watchdog.observers.polling.PollingObserver.start", side_effect=RuntimeError
+    ):
+        source = WatchdogSource(use_polling=True, poll_interval_s=0.05)
+        assert source.schedule(tmp_path, _Recorder()) is None
+    try:
+        assert source.is_alive(source.schedule(tmp_path, _Recorder()))
+    finally:
+        source.stop()
+
+
+def test_observer_thread_can_be_replaced(tmp_path: Path) -> None:
+    source = WatchdogSource(use_polling=True, poll_interval_s=0.05)
+    try:
+        original = source.schedule(tmp_path, _Recorder())
+        source._observer.stop()
+        source._observer.join(timeout=2)
+        assert not source.is_alive(original)
+        source.unschedule(original)
+        fresh = source.schedule(tmp_path, _Recorder())
+        assert source.is_alive(fresh)
+    finally:
+        source.stop()
+
+
+def test_dead_shared_emitter_can_be_replaced(tmp_path: Path) -> None:
+    source = WatchdogSource(use_polling=True, poll_interval_s=0.05)
+    try:
+        first = source.schedule(tmp_path, _Recorder())
+        second = source.schedule(tmp_path, _Recorder())
+        (emitter,) = source._observer.emitters
+        emitter.stop()
+        emitter.join(timeout=2)
+        source.unschedule(first)
+        fresh = source.schedule(tmp_path, _Recorder())
+        assert source.is_alive(fresh)
+        assert not source.is_alive(second)
+        source.unschedule(second)
+        assert source.is_alive(fresh)
+    finally:
+        source.stop()
+
+
 def test_is_alive_false_after_unschedule(tmp_path: Path) -> None:
     """Unscheduling retires the emitter -- is_alive must not still say True."""
     source = WatchdogSource(use_polling=True, poll_interval_s=0.1)

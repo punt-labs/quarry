@@ -14,6 +14,8 @@ import contextlib
 import dataclasses
 import json
 import logging
+import subprocess
+import sys
 from collections.abc import Generator
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -25,6 +27,10 @@ from quarry.__main__ import app
 from quarry.client import TargetResolver
 from quarry.db_pointer import SELECTION
 from quarry.enabled_marker import EnabledMarker
+from quarry.enablement_state import Activation, Scope
+from quarry.mcp_enablement import EnablementTool
+from quarry.personal_off import PersonalOff
+from quarry.safe_paths import SafeRepoPath
 from tests.fake_registry_client import FakeRegistryClient
 
 if TYPE_CHECKING:
@@ -103,6 +109,105 @@ class TestT22EnableCLICollectionOverride:
 
         assert result.exit_code == 0, result.output
         assert "custom" in result.output
+
+
+def test_failed_checkout_save_keeps_personal_disable_until_enable(
+    tmp_path: Path,
+) -> None:
+    EnabledMarker(tmp_path, Scope.PROJECT).write()
+    with _patch_for_cli(tmp_path):
+        with patch.object(
+            SafeRepoPath, "create_exclusive", side_effect=OSError("full")
+        ):
+            result = runner.invoke(app, ["disable", str(tmp_path)])
+        assert result.exit_code == 1
+        assert not Activation.permits_watch(tmp_path)
+        assert "Quarry off" in result.output and "full" in result.output
+        assert not Scope.LOCAL.file(tmp_path, "disabled").is_regular_file()
+        subprocess.run(
+            [
+                sys.executable,
+                "-c",
+                (
+                    "from pathlib import Path\n"
+                    "import sys\n"
+                    "from quarry.enablement_state import Activation\n"
+                    "assert not Activation.permits_watch(Path(sys.argv[1]))"
+                ),
+                str(tmp_path),
+            ],
+            check=True,
+        )
+        assert runner.invoke(app, ["enable", str(tmp_path)]).exit_code == 0
+        assert Activation.permits_watch(tmp_path)
+
+
+def test_failed_saves_hold_off_until_explicit_enable(tmp_path: Path) -> None:
+    EnabledMarker(tmp_path, Scope.PROJECT).write()
+    with _patch_for_cli(tmp_path):
+        with (
+            patch.object(SafeRepoPath, "create_exclusive", side_effect=OSError("full")),
+            patch.object(SafeRepoPath, "write_atomic", side_effect=OSError("full")),
+            patch("quarry.personal_off.threading.Timer") as timer,
+        ):
+            result = runner.invoke(app, ["disable", str(tmp_path)])
+            assert not Activation.permits_watch(tmp_path)
+            assert "restart" in result.output.lower()
+            _, callback, args = timer.call_args.args
+        assert runner.invoke(app, ["enable", str(tmp_path)]).exit_code == 0
+        timer.return_value.cancel.assert_called_once()
+        callback(*args)
+        assert Activation.permits_watch(tmp_path)
+
+
+def test_failed_personal_save_retries_only_the_denial(tmp_path: Path) -> None:
+    EnabledMarker(tmp_path, Scope.PROJECT).write()
+    with _patch_for_cli(tmp_path) as client:
+        with (
+            patch.object(SafeRepoPath, "create_exclusive", side_effect=OSError("full")),
+            patch.object(SafeRepoPath, "write_atomic", side_effect=OSError("full")),
+            patch("quarry.personal_off.threading.Timer") as timer,
+        ):
+            result = runner.invoke(app, ["disable", str(tmp_path)])
+            assert result.exit_code == 1
+            for delay in (1, 2, 4, 8, 16, 32, 60, 60, 60):
+                actual, callback, args = timer.call_args.args
+                assert actual == delay
+                assert not Activation.permits_watch(tmp_path)
+                callback(*args)
+            _, callback, args = timer.call_args.args
+        assert callback(*args)
+        assert PersonalOff.active(tmp_path)
+        assert not client.deregistered and not client.deleted
+        assert runner.invoke(app, ["enable", str(tmp_path)]).exit_code == 0
+        assert Activation.permits_watch(tmp_path)
+
+
+def test_offline_disable_precedes_client_connection(tmp_path: Path) -> None:
+    with _patch_for_cli(tmp_path):
+        assert runner.invoke(app, ["enable", str(tmp_path)]).exit_code == 0
+    with patch.object(
+        TargetResolver, "connect", side_effect=OSError("offline")
+    ) as connect:
+        result = runner.invoke(app, ["disable", str(tmp_path)])
+    assert not Activation.permits_watch(tmp_path)
+    assert result.exit_code == 1
+    assert "Quarry off" in result.output and "offline" in result.output
+    connect.assert_called_once()
+
+
+def test_offline_mcp_disable_overrides_project(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    EnabledMarker(tmp_path, Scope.PROJECT).write()
+    with patch.object(
+        TargetResolver, "connect", side_effect=OSError("offline")
+    ) as connect:
+        result = EnablementTool(connect).enablement(action="disable")
+    assert not Activation.permits_watch(tmp_path)
+    assert "Quarry off" in result and "offline" in result
+    connect.assert_called_once()
 
 
 class TestT23DisableCLIHappyPath:

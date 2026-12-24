@@ -233,6 +233,9 @@ with a periodic sweep that catches anything the live watch misses. You rarely
 need `quarry sync`. `quarry list registrations` shows each directory's watch
 state (`watched`, `degraded`, or `scan-only`); a `scan-only` directory still
 stays current through the sweep while automatic indexing is enabled.
+When a watch fails, Quarry keeps the registration and retries with increasing
+delays of up to one minute. A recovered watch scans for missed changes.
+Your personal disable still applies when the shared project marker changes.
 
 Run `quarry enable` to turn on automatic indexing and capture for this checkout.
 The default `--scope local` writes an ignored marker and guide under

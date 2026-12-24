@@ -149,7 +149,7 @@ class ProjectCli:
             raise ValueError(msg)
         result = disable_project(
             self._disable_directory(directory, purge=purge),
-            self._p.client(),
+            self._p.client,
             keep_data=not purge,
             scope=scope,
             opt_out=opt_out,

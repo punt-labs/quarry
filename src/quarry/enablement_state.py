@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Self, final
 
 from quarry.activation_reason import Reason
 from quarry.git_marker import GitMarker
+from quarry.personal_off import PersonalOff
 from quarry.safe_paths import SafeRepoPath
 
 if TYPE_CHECKING:
@@ -104,6 +105,8 @@ class Activation:
     @property
     def root(self) -> Path:
         """Return the project directory to which the marker belongs."""
+        if self.reason in (Reason.PERSONAL_FALLBACK, Reason.PERSONAL_UNAVAILABLE):
+            return self.path
         scope = Scope.LOCAL if self.reason.is_personal else Scope.PROJECT
         return self.path.parents[len(scope.tree)]
 
@@ -126,6 +129,17 @@ class Activation:
     @classmethod
     def at(cls, root: Path) -> Activation:
         """Apply opt-out and personal disable before either enable marker."""
+        decision = cls._checkout(root)
+        if decision.decided and not decision.enabled:
+            return decision
+        reason = PersonalOff.reason(root, required=decision.enabled)
+        return (
+            decision if reason is None else cls(enabled=False, reason=reason, path=root)
+        )
+
+    @classmethod
+    def _checkout(cls, root: Path) -> Activation:
+        """Resolve the local files before consulting the private override store."""
         for scope, name, enabled, reason in (
             (Scope.PROJECT, "opt-out", False, Reason.PROJECT_OPT_OUT),
             (Scope.LOCAL, "disabled", False, Reason.PERSONAL_OVERRIDE),

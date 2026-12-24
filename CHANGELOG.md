@@ -42,6 +42,9 @@ across `transform`, `index`, and `connector`).
 
 ### Fixed
 
+- index: Quarry keeps a personal disable when shared markers change.
+  Failed directory subscriptions recover automatically with exponential
+  delays capped at one minute. Recovery checks for missed files.
 - infra: Installing `punt-quarry` with pip or `uv tool install` no longer
   resolves `tokenizers` 1.0, which removed `Tokenizer.enable_padding` and
   crashed quarryd at startup. The dependency is capped at

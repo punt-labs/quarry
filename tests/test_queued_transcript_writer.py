@@ -167,18 +167,28 @@ def test_a_closed_loop_aborts_the_run_at_once(tmp_path: Path) -> None:
     assert raised.value.outcome is WriteOutcome.ABORTED
 
 
+@pytest.mark.parametrize("eager", [False, True])
 def test_a_stopped_loop_aborts_the_run_instead_of_blocking_the_thread(
-    tmp_path: Path,
+    tmp_path: Path, *, eager: bool
 ) -> None:
-    loop = asyncio.new_event_loop()  # never run: nothing will ever answer
-    writer = writer_for(ctx_with_queue(tmp_path), loop, policy=_QUICK)
+    with asyncio.Runner() as runner:
+        loop = runner.get_loop()  # stopped throughout writer.write
+        if eager:
+            # Force the submission to start before cancellation reaches it, even
+            # on interpreters that normally deliver cancellation first.
+            loop.set_task_factory(asyncio.eager_task_factory)
+        ctx = ctx_with_queue(tmp_path)
+        writer = writer_for(ctx, loop, policy=_QUICK)
 
-    with pytest.raises(BackfillWriteError, match="not responding") as raised:
-        writer.write("c", _session(tmp_path), _SNAPSHOT)
-    assert raised.value.outcome is WriteOutcome.ABORTED
+        with pytest.raises(BackfillWriteError, match="not responding") as raised:
+            writer.write("c", _session(tmp_path), _SNAPSHOT)
+        assert raised.value.outcome is WriteOutcome.ABORTED
 
-    loop.run_until_complete(asyncio.sleep(0))  # let the cancelled call unwind
-    loop.close()
+        # On 3.14.0 the cancelled call can still create a resident worker as
+        # it unwinds. Drain that worker before closing the loop it waits on.
+        runner.run(asyncio.sleep(0))
+        runner.run(ctx.ingest_queue.aclose(drain_timeout=2.0))
+        assert not asyncio.all_tasks(loop)
 
 
 async def test_a_drain_aborted_backfill_job_fails_with_a_rerun_hint_and_is_not_spooled(

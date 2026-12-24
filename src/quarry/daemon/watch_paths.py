@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, final
 from quarry.daemon.route_key import RouteKey
 from quarry.daemon.scan_sweep import ScanSweep
 from quarry.daemon.watch_roots import WatchRoots
+from quarry.redacted_failure import RedactedFailure
 from quarry.scratch_paths import ScratchGuard
 
 if TYPE_CHECKING:
@@ -41,6 +42,11 @@ class WatchPaths:
                 "watch: skipping unresolvable root %s (%s): %s", root, collection, exc
             )
             return None
+        # SyncRegistry stores canonical paths. A different target now means a
+        # symlink appeared since registration. Only explicit sync follows it.
+        if automatic and resolved != root:
+            logger.warning("watch: refusing redirected registration")
+            return None
         if ScratchGuard().refuses_root(resolved):
             logger.info("watch: skipping temp/scratch root")
             return None
@@ -48,26 +54,22 @@ class WatchPaths:
 
     @staticmethod
     async def plan_roster(
-        roster: WatchRoster, logger: logging.Logger, *, startup: bool = False
+        roster: WatchRoster, logger: logging.Logger
     ) -> dict[RouteKey, WatchRoots | None] | None:
         """Discard plans if registration membership changes during discovery."""
-        names = roster.roster_names()
+        names, complete = roster.roster_names()
+        if not complete:
+            return None
         snapshot: dict[str, list[tuple[str, Path]]] = {}
         for name in names:
-            try:
-                roster.ensure_database(name)
-                snapshot[name] = roster.registrations(name)
-            except (OSError, ValueError) as exc:
-                if not startup:
-                    raise
-                logger.warning("watch: cannot start database %s: %s", name, exc)
+            roster.ensure_database(name)
+            snapshot[name] = roster.registrations(name)
         plans = await asyncio.to_thread(WatchPaths._plan_snapshot, snapshot, logger)
-        if startup:
-            return plans
-        current = roster.roster_names()
+        current, complete = roster.roster_names()
         return (
             plans
-            if names == current
+            if complete
+            and names == current
             and snapshot == {name: roster.registrations(name) for name in current}
             else None
         )
@@ -77,13 +79,29 @@ class WatchPaths:
         roster: WatchRoster,
         begin: Callable[[RouteKey, WatchRoots], None],
         logger: logging.Logger,
-    ) -> None:
-        """Install the initial plans after filesystem discovery."""
-        for key, roots in (
-            await WatchPaths.plan_roster(roster, logger, startup=True) or {}
-        ).items():
-            if roots is not None:
-                begin(key, roots)
+    ) -> bool:
+        """Install missing plans, allowing healthy databases to start independently."""
+        names, complete = roster.roster_names()
+        for name in names:
+            try:
+                roster.ensure_database(name)
+                registrations = roster.registrations(name)
+                plans = await asyncio.to_thread(
+                    WatchPaths._plan_snapshot, {name: registrations}, logger
+                )
+                if roster.registrations(name) != registrations:
+                    complete = False
+                    continue
+                for key, roots in plans.items():
+                    if roots is not None and roster.roots(key) != roots:
+                        begin(key, roots)
+            except Exception as exc:
+                complete = False
+                logger.warning(
+                    "watch: database startup failed; retrying",
+                    exc_info=RedactedFailure.of(exc),
+                )
+        return complete
 
     @staticmethod
     async def plan_current(
@@ -95,6 +113,9 @@ class WatchPaths:
         resolved = await asyncio.to_thread(
             WatchPaths.resolve, root, key.collection, logger
         )
+        # A local refusal needs no registry confirmation, even during an outage.
+        if resolved is None:
+            return None
         return (
             resolved
             if (key.collection, root) in roster.registrations(key.database)

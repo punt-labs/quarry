@@ -135,29 +135,24 @@ class WatchLoop:
             ),
         )
         self._submitter.bind(self._dispatcher)
-        self._reconciler = WatchReconciler(
-            ReconcilerDeps(
-                self._ctx,
-                self._roster,
-                self._submitter,
-                begin=self._begin_collection,
-                teardown=self._teardown,
-            )
+        deps = ReconcilerDeps(
+            self._ctx,
+            self._roster,
+            self._submitter,
+            begin=self._begin_collection,
+            teardown=self._teardown,
         )
+        self._reconciler = WatchReconciler(deps)
         self._started = True
-        await WatchPaths.start(self._roster, self._begin_collection, logger)
-        if settings.watch_safety_scan_s > 0:
-            self._safety_task = self._loop.create_task(
-                self._reconciler.run_safety_loop()
-            )
-            # A crash of the loop is named when it happens, not only at shutdown.
-            self._safety_task.add_done_callback(WatchStop.safety_ended)
-        else:
+        self._safety_task = await self._reconciler.start()
+        # A crash of the loop is named when it happens, not only at shutdown.
+        self._safety_task.add_done_callback(WatchStop.safety_ended)
+        if settings.watch_safety_scan_s == 0:
             logger.warning(
                 "watch: watch_safety_scan_s=0 disables the periodic reconcile "
-                "backstop; a missed/shed live-watch event, a kernel inotify "
-                "queue overflow, or a watch degraded to scan-only will go "
-                "undetected until the next daemon restart"
+                "backstop; a missed/shed live-watch event or a kernel inotify "
+                "queue overflow may go undetected. Failed subscriptions "
+                "still retry automatically."
             )
 
     async def stop(self) -> None:
@@ -302,6 +297,9 @@ class WatchLoop:
     def _begin_collection(self, key: RouteKey, resolved: WatchRoots) -> None:
         """Schedule *collection*'s tree and submit its initial scan + finalize."""
         if self._roster is None or self._submitter is None:
+            return
+        if not resolved.authorized():
+            self._teardown(key)
             return
         # A re-registration makes the collection live again — cancel any stale
         # orphan-purge immediately so drain never wipes the fresh chunks.

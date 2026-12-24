@@ -95,7 +95,7 @@ class EnablementTool:
         if refresh or clear_opt_out:
             return "Error: refresh and clear_opt_out are only available when enabling."
         disabled = disable_project(
-            cwd, self._connect(), scope=Scope(scope), opt_out=opt_out
+            cwd, self._connect, scope=Scope(scope), opt_out=opt_out
         )
         return "\n".join(DisableReport(disabled, keep_data=True).lines())
 

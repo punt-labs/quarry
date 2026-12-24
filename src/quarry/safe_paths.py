@@ -79,6 +79,20 @@ class SafeRepoPath:
         except (OSError, ValueError):
             return False
 
+    def marker_present(self) -> bool:
+        """Distinguish an absent marker from an inaccessible or unsafe store."""
+        try:
+            with self._parent_fd(create=False) as parent_fd:
+                marker = os.lstat(self._relative[-1], dir_fd=parent_fd)
+        except FileNotFoundError:
+            # An absent subdirectory is normal; a missing home is an outage.
+            self._root.stat()
+            return False
+        if not stat.S_ISREG(marker.st_mode):
+            msg = "Override marker is not a regular file"
+            raise ValueError(msg)
+        return True
+
     def read_text(self) -> str:
         """Return the leaf's text, following no symlink at any component.
 
