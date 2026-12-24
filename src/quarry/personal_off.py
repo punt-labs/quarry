@@ -8,7 +8,9 @@ import os
 import threading
 from typing import TYPE_CHECKING, ClassVar, Self, final
 
+from quarry.failure_reason import FailureReason
 from quarry.home_paths import HomeUnresolvedError, QuarryHome
+from quarry.redacted_failure import RedactedFailure
 from quarry.safe_paths import SafeRepoPath
 
 if TYPE_CHECKING:
@@ -26,10 +28,11 @@ class PersonalOff:
     memory and retry only the private save while this process is alive.
     """
 
-    __slots__ = ("_root", "_target", "_timer")
+    __slots__ = ("_failure", "_root", "_target", "_timer")
 
     _lock: ClassVar[threading.RLock] = threading.RLock()
     _pending: ClassVar[dict[Path, PersonalOff]] = {}
+    _failure: str
     _root: Path
     _target: SafeRepoPath | None
     _timer: threading.Timer | None
@@ -37,6 +40,7 @@ class PersonalOff:
     def __new__(cls, root: Path) -> Self:
         """Record the canonical checkout even when the home is unavailable."""
         self = super().__new__(cls)
+        self._failure = ""
         self._root = root
         self._target = None
         self._timer = None
@@ -68,8 +72,9 @@ class PersonalOff:
             if self._save(1):
                 return "Quarry off. Saved a personal override in your Quarry home."
             return (
-                "Quarry off in this process only. Retrying while running; other "
-                "processes or a restart may use the earlier choice until saved."
+                f"Quarry off in this process only. {self._failure} Retrying while "
+                "running; other processes or a restart may use the earlier choice "
+                "until saved."
             )
 
     def _save(self, delay: int) -> bool:
@@ -78,8 +83,14 @@ class PersonalOff:
                 return False
             try:
                 self._file.write_atomic("", mode=0o600)
-            except (OSError, ValueError, HomeUnresolvedError):
-                logger.warning("Quarry off: retrying personal save in %ss", delay)
+            except (OSError, ValueError, HomeUnresolvedError) as exc:
+                self._failure = self._diagnostic(exc)
+                logger.warning(
+                    "Quarry off: %s Retrying personal save in %ss",
+                    self._failure,
+                    delay,
+                    exc_info=RedactedFailure.of(exc),
+                )
                 self._timer = threading.Timer(delay, self._save, (min(60, delay * 2),))
                 self._timer.daemon = True
                 self._timer.start()
@@ -88,6 +99,17 @@ class PersonalOff:
             logger.info("Quarry off: saved personal override")
             return True
 
+    @staticmethod
+    def _diagnostic(exc: Exception) -> str:
+        reason = FailureReason.os_name(exc)
+        remedy = {
+            "ENOSPC": "Free space in your Quarry home.",
+            "EDQUOT": "Free space or increase your disk quota.",
+            "HomeUnresolvedError": "Set HOME to your absolute home directory.",
+            "ValueError": "Check your Quarry home for unsafe paths or symlinks.",
+        }.get(reason, "Check write access to your Quarry home.")
+        return f"Personal save failed ({reason}). {remedy}"
+
     def validate_clear(self) -> None:
         """Refuse an enable before registration if a saved denial cannot be removed."""
         if self._file.is_regular_file() and not os.access(
@@ -95,15 +117,36 @@ class PersonalOff:
         ):
             msg = (
                 "Quarry remains off. Restore write access to the disabled directory "
-                "in your Quarry home and enable again."
+                "in your Quarry home and run `quarry enable` again."
             )
             raise PermissionError(msg)
 
-    def clear(self) -> None:
-        """Cancel stale retries only when an explicit local enable commits."""
+    def prepare_enable(self, disabled: SafeRepoPath) -> None:
+        """Keep off in the checkout until registration and activation both succeed.
+
+        The caller has verified the checkout path. Persist the local denial before
+        unlinking the private one, so even a crash in between leaves Quarry off.
+        """
         with self._lock:
-            if self._file.is_regular_file():
-                self._file.remove()
+            if not self.active(self._root):
+                return
+            try:
+                disabled.create_exclusive("", mode=0o644)
+                self.clear()
+            except (OSError, ValueError, HomeUnresolvedError) as exc:
+                msg = (
+                    f"Quarry remains off ({FailureReason.os_name(exc)}). Check write "
+                    "access to the checkout and your Quarry home, then run "
+                    "`quarry enable` again."
+                )
+                raise OSError(msg) from exc
+
+    def clear(self) -> None:
+        """Retire the private denial and cancel pending saves."""
+        with self._lock:
+            if self._file.is_regular_file() and not self._file.remove():
+                msg = "The personal override changed during removal."
+                raise OSError(msg)
             self._cancel()
 
     def _cancel(self) -> None:

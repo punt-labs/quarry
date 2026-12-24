@@ -5650,10 +5650,10 @@
   },
   "src/quarry/personal_off.py": {
     "encapsulation_ratio": 1.0,
-    "avg_params": 0.38,
+    "avg_params": 0.5,
     "max_complexity": 3.0,
-    "avg_complexity": 2.38,
-    "module_size": 83.0,
+    "avg_complexity": 2.4,
+    "module_size": 119.0,
     "init_violations": 0.0,
     "public_attr_violations": 0.0,
     "future_annotations": 1.0
@@ -6255,10 +6255,10 @@
   },
   "src/quarry/scoped_enablement.py": {
     "encapsulation_ratio": 1.0,
-    "avg_params": 1.36,
-    "max_complexity": 9.0,
-    "avg_complexity": 4.27,
-    "module_size": 176.0,
+    "avg_params": 1.33,
+    "max_complexity": 7.0,
+    "avg_complexity": 4.25,
+    "module_size": 196.0,
     "init_violations": 0.0,
     "public_attr_violations": 0.0,
     "future_annotations": 1.0

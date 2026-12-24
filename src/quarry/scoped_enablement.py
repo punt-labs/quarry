@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from contextlib import contextmanager
 from dataclasses import replace
 from typing import TYPE_CHECKING, Self, final
 
@@ -15,7 +16,7 @@ from quarry.personal_off import PersonalOff
 from quarry.personal_paths import PersonalPaths
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Iterator
     from pathlib import Path
 
 
@@ -73,22 +74,18 @@ class ScopedEnablement:
         self.validate_enable(refresh=refresh, clear_opt_out=clear_opt_out)
         project = self._scope is Scope.PROJECT
         opt_out = Scope.PROJECT.file(self._root, "opt-out")
-        disabled = Scope.LOCAL.file(self._root, "disabled")
-        paths = PersonalPaths(self._root)
-        shared = self._shared_enabled()
-        if not project and shared:
-            if disabled.path.exists(follow_symlinks=False):
-                paths.verify(disabled.path)
-            register()
-            disabled.remove()
-            PersonalOff(self._root).clear()
+        if not project and self._shared_enabled():
+            with self._local_override(shared=True):
+                register()
             return EnablementResult(
                 guide_deposited=False,
                 enabled_marker_written=False,
                 import_registered=False,
                 gitignore_ensured=False,
             ), PermissionChange()
-        excluded = False if project else paths.verify(*self._targets())
+        excluded = (
+            False if project else PersonalPaths(self._root).verify(*self._targets())
+        )
         permissions = ProjectPermissions(self._root, self._scope)
         grants = PermissionChange()
 
@@ -97,7 +94,10 @@ class ScopedEnablement:
             grants = permissions.grant()
             register()
 
-        with FileLock.shared(self._root / self._scope.host):
+        with (
+            FileLock.shared(self._root / self._scope.host),
+            self._local_override(shared=False),
+        ):
             outcome = Enablement(
                 CheckoutActivationFiles(
                     self._root,
@@ -108,12 +108,35 @@ class ScopedEnablement:
             ).enable()
             if project and clear_opt_out:
                 opt_out.remove()
-            if not project:
-                disabled.remove()
-                PersonalOff(self._root).clear()
         if excluded:
             outcome = replace(outcome, gitignore_ensured=True)
         return outcome, grants
+
+    @contextmanager
+    def _local_override(self, *, shared: bool) -> Iterator[None]:
+        """Lift only an existing personal denial, after registration succeeds."""
+        if self._scope is Scope.PROJECT:
+            yield
+            return
+        disabled = Scope.LOCAL.file(self._root, "disabled")
+        if not disabled.path.exists(follow_symlinks=False) and not PersonalOff.active(
+            self._root
+        ):
+            # A later disable during registration must not be removed at commit.
+            yield
+            return
+        if shared:
+            PersonalPaths(self._root).verify(disabled.path)
+        PersonalOff(self._root).prepare_enable(disabled)
+        yield
+        try:
+            disabled.remove()
+        except (OSError, ValueError) as exc:
+            msg = (
+                "Registration succeeded but Quarry remains off. Restore write access "
+                "to the local disabled marker and run `quarry enable` again."
+            )
+            raise OSError(msg) from exc
 
     def disable(self, *, opt_out: bool) -> tuple[DisablementResult, PermissionChange]:
         """Withdraw the selected scope's edits, retaining dormant vendored data."""
