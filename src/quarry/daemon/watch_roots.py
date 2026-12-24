@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Self, final
 
+from quarry.activation_reason import Reason
 from quarry.daemon.scan_sweep import ScanSweep
 from quarry.enablement_state import Activation
 from quarry.sync_discovery import FileDiscovery
@@ -28,8 +29,12 @@ class WatchRoots:
     @classmethod
     def plan(cls, root: Path, *, automatic: bool) -> WatchRoots | None:
         """Admit enabled islands even when their registered parent is disabled."""
-        if Activation.permits_watch(root):
+        state = Activation.governing(root)
+        if not state.dormant_checkout:
             return cls(root, (root,), automatic)
+        if automatic and state.reason is Reason.PERSONAL_UNAVAILABLE:
+            # Rechecking home access should not recursively walk the checkout.
+            return None
         children = cls._enabled_descendants(root)
         if children:
             return cls(root, children, automatic)
