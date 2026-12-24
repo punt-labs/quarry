@@ -55,6 +55,18 @@ def test_local_enable_without_baseline(tmp_path: Path) -> None:
     assert _git(tmp_path, "status", "--porcelain") == original
 
 
+def test_local_disable_rejects_redirected_override(tmp_path: Path) -> None:
+    client = FakeRegistryClient()
+    _git(tmp_path, "init", "-q")
+    enable_project(tmp_path, client)
+    marker = tmp_path / ".punt-labs/local/quarry/disabled"
+    marker.symlink_to(tmp_path / "other")
+    with pytest.raises(ValueError, match="symlink"):
+        disable_project(tmp_path, client)
+    assert marker.is_symlink()
+    assert Scope.LOCAL.file(tmp_path, "enabled").is_regular_file()
+
+
 def test_repeated_local_disable_survives_shared_marker_changes(tmp_path: Path) -> None:
     client = FakeRegistryClient()
     _git(tmp_path, "init", "-q")

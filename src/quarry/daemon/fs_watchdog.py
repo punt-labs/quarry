@@ -43,6 +43,7 @@ from __future__ import annotations
 
 import logging
 import platform
+from functools import partial
 from typing import TYPE_CHECKING, Self, final
 
 from watchdog.observers import Observer
@@ -106,8 +107,9 @@ class WatchdogSource:
     watcher is unavailable).
     """
 
-    __slots__ = ("_observer", "_subscriptions")
+    __slots__ = ("_factory", "_observer", "_subscriptions")
 
+    _factory: Callable[[], BaseObserver]
     _observer: BaseObserver
     _subscriptions: WatchSubscriptions
 
@@ -120,18 +122,29 @@ class WatchdogSource:
             use_polling: Use polling instead of the platform's native observer.
             poll_interval_s: Seconds between scans when polling is selected.
 
-        Raises:
-            OSError: The observer cannot allocate its thread or filesystem resources.
-            RuntimeError: The observer thread cannot be started.
+        Thread exhaustion leaves a degraded source until scheduling succeeds.
         """
         self = super().__new__(cls)
-        observer = cls._build_observer(
-            use_polling=use_polling, poll_interval_s=poll_interval_s
+        self._factory = partial(
+            cls._build_observer,
+            use_polling=use_polling,
+            poll_interval_s=poll_interval_s,
         )
-        observer.start()
-        self._observer = observer
-        self._subscriptions = WatchSubscriptions(observer)
+        self._observer = self._factory()
+        self._subscriptions = WatchSubscriptions(self._observer)
+        try:
+            self._observer.start()
+        except (RuntimeError, OSError) as exc:
+            logger.warning("watch: observer start failed (%s)", type(exc).__name__)
         return self
+
+    def _ensure_observer(self) -> None:
+        """Replace a dead dispatcher and discard its invalid handles together."""
+        if not self._observer.is_alive():
+            self.stop()
+            self._observer = self._factory()
+            self._subscriptions = WatchSubscriptions(self._observer)
+            self._observer.start()
 
     @staticmethod
     def _build_observer(*, use_polling: bool, poll_interval_s: float) -> BaseObserver:
@@ -165,7 +178,7 @@ class WatchdogSource:
         (:attr:`~quarry.sync_discovery.FileDiscovery.root_available`) — the
         same guard the bulk scan applies, so a stale scratch registration is
         never watched by any observer. Otherwise returns the watchdog
-        ``ObservedWatch`` handle, or ``None`` when the OS refuses the watch
+        subscription handle, or ``None`` when the OS refuses the watch
         (e.g. inotify instance/watch exhaustion) — the caller treats a
         ``None`` handle as "this tree is unwatched, rely on scans".
 
@@ -191,14 +204,16 @@ class WatchdogSource:
             logger.info("watch: refusing scratch/unresolvable root %s", root)
             return None
         try:
+            self._ensure_observer()
             return self._subscriptions.schedule(root, on_event)
-        except OSError as exc:
+        except (OSError, RuntimeError) as exc:
             logger.warning("watch: cannot watch %s (%s); relying on scans", root, exc)
             return None
 
     def unschedule(self, handle: object | None) -> None:
         """Stop watching the tree associated with *handle* (a no-op if ``None``)."""
-        self._subscriptions.unschedule(handle)
+        if self._observer.is_alive():
+            self._subscriptions.unschedule(handle)
 
     def is_alive(self, handle: object | None) -> bool:
         """Whether *handle*'s background emitter thread is still running.
@@ -211,30 +226,27 @@ class WatchdogSource:
         ``test_pins_the_watchdog_internals_this_module_subclasses`` exists
         to catch, not prevent) leaves the thread dead while the handle
         still looks "present" to every other check. Each scheduled tree
-        gets its own ``EventEmitter`` thread; ``BaseObserver.emitters``
+        shares an ``EventEmitter`` thread with other owners of that tree;
+        ``BaseObserver.emitters``
         (public) plus ``EventEmitter.watch`` (public) find the one for
-        *handle* without reaching into ``BaseObserver``'s private
+        *handle* at schedule time without reaching into ``BaseObserver``'s private
         ``_emitter_for_watch`` map.
 
-        Thread-confinement invariant this iteration depends on:
+        Thread-confinement invariant the schedule-time iteration depends on:
         ``BaseObserver.emitters`` returns the live ``self._emitters`` set
         with NO lock -- ``schedule()``/``unschedule()`` are the only
         mutators and both take ``BaseObserver._lock`` around their
-        mutation, but this read does not. That is safe only because every
-        current caller (``WatchLoop.watch_state`` -> ``WatchRoster.
-        watch_handle_alive`` -> here, and the roster's own ``watch``/
-        ``unwatch``) runs on the asyncio event-loop thread, the SAME
-        thread that calls ``schedule``/``unschedule`` -- so this read and
-        those mutations can never interleave. Wrapping ``watch_state`` in
-        ``run_in_threadpool`` (as its siblings in
-        ``daemon/routes/registrations.py`` are) would break this and
-        create a real set-changed-during-iteration race; do not do that
-        without adding locking here first.
+        mutation. The roster schedules and unschedules on the event loop
+        until shutdown, when the recovery task is retired before teardown.
+        Keep observation and mutation on that same thread; moving scheduling
+        to the threadpool would require locking to avoid concurrent iteration.
         """
-        return self._subscriptions.is_alive(handle)
+        return self._observer.is_alive() and self._subscriptions.is_alive(handle)
 
     def stop(self) -> None:
         """Stop the observer and join its thread under a bounded timeout."""
+        if self._observer.ident is None:
+            return
         self._observer.stop()
         self._observer.join(timeout=_JOIN_TIMEOUT_S)
         if self._observer.is_alive():

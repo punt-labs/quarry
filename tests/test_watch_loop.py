@@ -32,6 +32,7 @@ from quarry.daemon.route_key import RouteKey
 from quarry.daemon.tasks import TaskRegistry
 from quarry.daemon.watch_loop import WatchLoop
 from quarry.daemon.watch_reconcile import WatchReconciler
+from quarry.daemon.watch_recovery import RetryDelay, WatchRecovery
 from quarry.daemon.watch_roots import WatchRoots
 from quarry.daemon.watch_roster import WatchRoster
 from quarry.sync_registry import SyncRegistry
@@ -461,6 +462,179 @@ def test_watch_state_degraded_for_a_none_handle(tmp_path: Path) -> None:
         await loop.stop()
 
     asyncio.run(_run())
+
+
+@pytest.mark.asyncio
+async def test_recovery_continues_during_stalled_safety_scan(tmp_path: Path) -> None:
+    ctx, _ = _build(tmp_path, queue=_RecordingQueue(), safety_scan_s=0.05)
+    source = _FakeSource()
+    loop = WatchLoop(ctx, source=source)
+    started = asyncio.Event()
+    retired = asyncio.Event()
+
+    async def stalled(_self: WatchReconciler) -> bool:
+        started.set()
+        try:
+            await asyncio.Event().wait()
+        finally:
+            retired.set()
+        return True
+
+    with patch.object(WatchReconciler, "run_once", stalled):
+        await loop.start()
+        try:
+            async with asyncio.timeout(3):
+                await started.wait()
+                (handle,) = source._watches
+                source.kill(handle)
+                while loop.watch_state("col") != "watched":
+                    await asyncio.sleep(0.02)
+        finally:
+            await loop.stop()
+        assert retired.is_set()
+
+
+@pytest.mark.asyncio
+async def test_recovery_backoff_caps_delay_and_resets(tmp_path: Path) -> None:
+    queue = _RecordingQueue()
+    ctx, _ = _build(tmp_path, queue=queue)
+    source = _FakeSource(null_handle=True)
+    loop = WatchLoop(ctx, source=source)
+    await loop.start()
+    try:
+        recovery = WatchRecovery(_reconciler(loop)._deps)
+        key = RouteKey("testdb", "col")
+        for delay in [2, 4, 8, 16, 32, *([60] * 12)]:
+            await recovery.check()
+            retry = recovery._retries[key]
+            assert retry.delay == delay
+            source.null_handle = False
+            await recovery.check()
+            assert loop.watch_state("col") == "degraded"
+            source.null_handle = True
+            recovery._retries[key] = RetryDelay(delay=retry.delay)
+        source.null_handle = False
+        await recovery.check()
+        assert loop.watch_state("col") == "watched"
+        assert key not in recovery._retries
+        assert len(queue.jobs(CollectionSyncJob)) == 2
+    finally:
+        await loop.stop()
+
+
+@pytest.mark.asyncio
+async def test_partial_roster_never_tears_down_other_databases(tmp_path: Path) -> None:
+    ctx, root = _build(tmp_path, queue=_RecordingQueue())
+    source = _FakeSource()
+    loop = WatchLoop(ctx, source=source)
+    await loop.start()
+    try:
+        key = RouteKey("sibling", "col")
+        assert loop._roster is not None
+        roots = WatchRoots(root, (root,), automatic=True)
+        loop._roster.watch(key, roots, lambda _: None)
+        with patch(
+            "quarry.database_roster.DatabaseRoster.members", side_effect=OSError
+        ):
+            await _reconciler(loop).run_once()
+        assert loop._roster.watch_handle_alive(key)
+    finally:
+        await loop.stop()
+
+
+@pytest.mark.asyncio
+async def test_retry_start_after_registry_outage(tmp_path: Path) -> None:
+    queue = _RecordingQueue()
+    ctx, _ = _build(tmp_path, queue=queue)
+    loop = WatchLoop(ctx, source=_FakeSource())
+    try:
+        with patch.object(
+            WatchRoster, "registrations", side_effect=sqlite3.OperationalError
+        ):
+            await loop.start()
+        async with asyncio.timeout(4):
+            while loop.watch_state("col") != "watched":
+                await asyncio.sleep(0.02)
+        assert len(queue.jobs(CollectionSyncJob)) == 1
+    finally:
+        await loop.stop()
+
+
+@pytest.mark.asyncio
+async def test_recovery_refuses_redirected_registration(tmp_path: Path) -> None:
+    queue = _RecordingQueue()
+    ctx, root = _build(tmp_path, queue=queue)
+    source = _FakeSource(null_handle=True)
+    loop = WatchLoop(ctx, source=source)
+    await loop.start()
+    try:
+        outside = tmp_path / "other"
+        outside.mkdir()
+        root.rename(tmp_path / "original")
+        root.symlink_to(outside, target_is_directory=True)
+        source.null_handle = False
+        await WatchRecovery(_reconciler(loop)._deps).check()
+        await _reconciler(loop).run_once()
+        assert source.watch_count == 0
+        assert len(queue.jobs(CollectionSyncJob)) == 1
+    finally:
+        await loop.stop()
+
+
+@pytest.mark.asyncio
+async def test_recovery_honors_opt_out_and_restart(tmp_path: Path) -> None:
+    queue = _RecordingQueue()
+    ctx, root = _build(tmp_path, queue=queue)
+    source = _FakeSource(null_handle=True)
+    loop = WatchLoop(ctx, source=source)
+    await loop.start()
+    try:
+        disabled = root / ".punt-labs/local/quarry/disabled"
+        disabled.parent.mkdir(parents=True)
+        disabled.touch()
+        source.null_handle = False
+        async with asyncio.timeout(3):
+            while loop.watch_state("col") != "scan-only":
+                await asyncio.sleep(0.02)
+        assert source.watch_count == 0
+        assert len(queue.jobs(CollectionSyncJob)) == 1
+    finally:
+        await loop.stop()
+    restarted = WatchLoop(ctx, source=_FakeSource())
+    await restarted.start()
+    try:
+        assert restarted.watch_state("col") == "scan-only"
+        disabled.unlink()
+        await _reconciler(restarted).run_once()
+        assert restarted.watch_state("col") == "watched"
+    finally:
+        await restarted.stop()
+
+
+@pytest.mark.asyncio
+async def test_watch_recovers_without_safety_scans(tmp_path: Path) -> None:
+    queue = _RecordingQueue()
+    ctx, root = _build(tmp_path, queue=queue)
+    source = _FakeSource(null_handle=True)
+    loop = WatchLoop(ctx, source=source)
+    await loop.start()
+    try:
+        assert loop.watch_state("col") == "degraded"
+        source.null_handle = False
+        async with asyncio.timeout(4):
+            while loop.watch_state("col") != "watched":
+                await asyncio.sleep(0.02)
+            (handle,) = source._watches
+            source.kill(handle)
+            while loop.watch_state("col") != "watched":
+                await asyncio.sleep(0.02)
+        assert source.watch_count == 1
+        assert len(queue.jobs(CollectionSyncJob)) == 3
+        source.emit(root, _fs(_write(root, "recovered.md")))
+        await asyncio.sleep(0.15)
+        assert len(queue.jobs(FileIndexJob)) == 1
+    finally:
+        await loop.stop()
 
 
 def test_watch_state_scan_only_for_an_unregistered_collection(tmp_path: Path) -> None:
@@ -1752,6 +1926,9 @@ def test_a_cancel_while_the_safety_task_retires_is_not_swallowed(
                 except asyncio.CancelledError:
                     continue  # takes its time to retire
 
+        assert loop._safety_task is not None
+        loop._safety_task.cancel()
+        await asyncio.wait({loop._safety_task})
         loop._safety_task = asyncio.ensure_future(slow_to_retire())
         stopping = asyncio.create_task(loop.stop())
         await asyncio.sleep(0.1)
@@ -1767,30 +1944,37 @@ def test_a_cancel_while_the_safety_task_retires_is_not_swallowed(
     asyncio.run(_run())
 
 
-def test_a_crash_of_the_safety_loop_is_logged_when_it_happens_and_noted_at_stop(
+def test_a_failed_safety_pass_is_logged_and_retried(
     tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
     async def _run() -> None:
         ctx, _root = _build(tmp_path, queue=_RecordingQueue(), safety_scan_s=0.05)
         loop = WatchLoop(ctx, source=_FakeSource())
 
-        async def boom(_self: WatchReconciler) -> None:
+        recovered = asyncio.Event()
+        attempts = 0
+
+        async def boom(_self: WatchReconciler) -> bool:
+            nonlocal attempts
+            attempts += 1
+            if attempts > 1:
+                recovered.set()
+                return True
             msg = "reconcile secret detail"
             raise RuntimeError(msg)
 
         with (
             patch.object(WatchReconciler, "run_once", boom),
-            caplog.at_level(logging.ERROR, logger="quarry.daemon.watch_stop"),
+            caplog.at_level(logging.ERROR),
         ):
             await loop.start()
-            await asyncio.sleep(0.3)  # the loop has crashed by now
-
-            assert "safety reconcile loop crashed" in caplog.text  # at once
+            try:
+                await asyncio.wait_for(recovered.wait(), timeout=3)
+            finally:
+                await loop.stop()
+            assert "safety reconcile failed" in caplog.text
             assert "RuntimeError" in caplog.text
             assert "reconcile secret detail" not in caplog.text
-            await loop.stop()
-
-        assert "had already crashed before stop" in caplog.text
 
     asyncio.run(_run())
 

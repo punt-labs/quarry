@@ -21,6 +21,7 @@ from starlette.concurrency import run_in_threadpool
 from quarry.daemon.finalize_job import CollectionPurgeJob
 from quarry.daemon.route_key import RouteKey
 from quarry.daemon.watch_paths import WatchPaths
+from quarry.daemon.watch_recovery import WatchRecovery
 from quarry.sync_registry import SyncRegistry
 
 if TYPE_CHECKING:
@@ -83,17 +84,13 @@ class WatchReconciler:
         """
         self._pending_purges.discard(key)
 
-    async def run_safety_loop(self) -> None:
-        """Reconcile every ``watch_safety_scan_s`` until cancelled."""
-        interval = self._deps.ctx.settings.watch_safety_scan_s
-        try:
-            while True:
-                await asyncio.sleep(interval)
-                await self.run_once()
-        except asyncio.CancelledError:
-            return
+    async def start(self) -> asyncio.Task[None]:
+        """Install initial watches and return the recovery task for shutdown."""
+        recovery = WatchRecovery(self._deps)
+        await recovery.start()
+        return asyncio.create_task(recovery.run(self.run_once))
 
-    async def run_once(self) -> None:
+    async def run_once(self) -> bool:
         """Rescan registrations, tear down removed watches, and purge orphaned data.
 
         Removals require a COMPLETE enumeration: a partial ``current`` (a registry
@@ -104,11 +101,12 @@ class WatchReconciler:
         """
         watched, current, registered, complete = await self._sync_enumerated()
         if not complete:
-            return
+            return False
         for gone in watched - current:
             self._deps.teardown(gone)
         self._drain_pending(live=registered)
         await self._sweep_orphans()
+        return True
 
     async def _sweep_orphans(self) -> None:
         """Purge chunks of any collection neither registered nor retained.

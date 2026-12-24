@@ -63,16 +63,18 @@ class WatchRoots:
 class ScheduledWatch:
     """The observer handles backing one registration's watch roots."""
 
-    __slots__ = ("_handles", "_roots")
+    __slots__ = ("_handles", "_on_event", "_roots")
 
     _roots: WatchRoots
-    _handles: tuple[object | None, ...]
+    _handles: list[object | None]
+    _on_event: Callable[[FsEvent], None]
 
-    def __new__(cls, roots: WatchRoots, handles: tuple[object | None, ...]) -> Self:
+    def __new__(cls, roots: WatchRoots, on_event: Callable[[FsEvent], None]) -> Self:
         """Own the handles for one registration."""
         self = super().__new__(cls)
         self._roots = roots
-        self._handles = handles
+        self._handles = []
+        self._on_event = on_event
         return self
 
     @property
@@ -88,9 +90,18 @@ class ScheduledWatch:
         on_event: Callable[[FsEvent], None],
     ) -> ScheduledWatch:
         """Schedule each disjoint tree and retain its observer handle."""
-        return cls(
-            roots, tuple(source.schedule(tree, on_event) for tree in roots.trees)
-        )
+        watch = cls(roots, on_event)
+        watch._handles = [source.schedule(tree, on_event) for tree in roots.trees]
+        return watch
+
+    def repair(self, source: FsEventSource) -> bool:
+        """Preserve healthy trees while replacing missing or dead handles."""
+        for index, tree in enumerate(self._roots.trees):
+            handle = self._handles[index]
+            if not source.is_alive(handle):
+                source.unschedule(handle)
+                self._handles[index] = source.schedule(tree, self._on_event)
+        return self.alive(source)
 
     def unschedule(self, source: FsEventSource) -> None:
         """Release the registration's observer handles."""

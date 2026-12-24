@@ -1,0 +1,133 @@
+"""Repair failed subscriptions independently of periodic content scans."""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Self, final
+
+from quarry.daemon.watch_paths import WatchPaths
+from quarry.redacted_failure import RedactedFailure
+
+if TYPE_CHECKING:
+    from collections.abc import Awaitable, Callable
+
+    from quarry.daemon.route_key import RouteKey
+    from quarry.daemon.watch_reconcile import ReconcilerDeps
+
+logger = logging.getLogger("quarry.daemon.watch_loop")
+
+
+@dataclass(frozen=True, slots=True)
+class RetryDelay:
+    """Double the interval between attempts without limiting their number."""
+
+    due: float = 0.0
+    delay: float = 1.0
+
+    def failed(self, now: float) -> RetryDelay:
+        """Schedule the next attempt from the end of this one."""
+        delay = min(60.0, self.delay * 2)
+        return RetryDelay(now + delay, delay)
+
+
+@final
+class WatchRecovery:
+    """Supervise independent watch checks and safety scans under one lifetime."""
+
+    __slots__ = ("_deps", "_retries", "_startup")
+
+    _deps: ReconcilerDeps
+    _retries: dict[RouteKey, RetryDelay]
+    _startup: RetryDelay | None
+
+    def __new__(cls, deps: ReconcilerDeps) -> Self:
+        """Bind recovery to one daemon run."""
+        self = super().__new__(cls)
+        self._deps = deps
+        self._retries = {}
+        self._startup = None
+        return self
+
+    async def start(self) -> None:
+        """Retry incomplete discovery without repeating successful scans."""
+        if await WatchPaths.start(self._deps.roster, self._deps.begin, logger):
+            self._startup = None
+        else:
+            retry = self._startup or RetryDelay(delay=0.5)
+            self._startup = retry.failed(asyncio.get_running_loop().time())
+
+    async def run(self, scan: Callable[[], Awaitable[bool]]) -> None:
+        """Check handles every second, even when periodic scans are disabled."""
+        interval = self._deps.ctx.settings.watch_safety_scan_s
+        async with asyncio.TaskGroup() as tasks:
+            tasks.create_task(self._periodic("health check", 1.0, self.check))
+            if interval > 0:
+                tasks.create_task(self._periodic("safety reconcile", interval, scan))
+
+    @staticmethod
+    async def _periodic(
+        name: str, interval: float, action: Callable[[], Awaitable[bool]]
+    ) -> None:
+        clock = asyncio.get_running_loop().time
+        retry = RetryDelay(clock() + interval, 0.5)
+        while True:
+            await asyncio.sleep(max(0.0, retry.due - clock()))
+            try:
+                complete = await action()
+            except Exception as exc:
+                complete = False
+                logger.error("watch: %s failed", name, exc_info=RedactedFailure.of(exc))
+            if complete:
+                retry = RetryDelay(clock() + interval, 0.5)
+            else:
+                retry = retry.failed(clock())
+                logger.warning("watch: retrying %s in %ss", name, retry.delay)
+
+    async def check(self) -> bool:
+        """Check each subscription independently; never retry a removed key."""
+        if self._startup and asyncio.get_running_loop().time() >= self._startup.due:
+            await self.start()
+        roster = self._deps.roster
+        keys = roster.keys()
+        for removed in self._retries.keys() - set(keys):
+            del self._retries[removed]
+        for key in keys:
+            await self._check_key(key)
+        return True
+
+    async def _check_key(self, key: RouteKey) -> None:
+        clock = asyncio.get_running_loop().time
+        retry = self._retries.get(key)
+        if retry is not None and retry.due > clock():
+            return
+        try:
+            if self._deps.roster.watch_handle_alive(key) is False:
+                await self._repair(key)
+            if self._deps.roster.watch_handle_alive(key) is not False:
+                self._retries.pop(key, None)
+                return
+        except Exception as exc:
+            logger.error("watch: repair failed", exc_info=RedactedFailure.of(exc))
+        retry = (retry or RetryDelay()).failed(clock())
+        self._retries[key] = retry
+        logger.warning("watch: degraded subscription; retry in %ss", retry.delay)
+
+    async def _repair(self, key: RouteKey) -> None:
+        roster = self._deps.roster
+        previous = roster.roots(key)
+        if previous is None:
+            return
+        # Re-read activation, scratch policy and registration membership. A
+        # deregister or replacement during discovery supersedes this attempt.
+        plan = await WatchPaths.plan_current(roster, key, previous.directory, logger)
+        if roster.roots(key) is not previous:
+            return
+        if plan is None:
+            self._deps.teardown(key)
+        elif plan != previous:
+            self._deps.begin(key, plan)
+        elif roster.repair(key):
+            logger.info("watch: subscription restored; scanning for missed events")
+            self._deps.submitter.submit_scan(key, plan.directory)

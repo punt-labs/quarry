@@ -162,8 +162,9 @@ class ScopedEnablement:
                 settings,
                 settings.with_name(f".{settings.name}.punt-import.lock"),
             )
-        if shared:
-            return (*targets, Scope.LOCAL.file(self._root, "disabled").path)
+        disabled = Scope.LOCAL.file(self._root, "disabled").path
+        if shared or disabled.exists(follow_symlinks=False):
+            return (*targets, disabled)
         return targets
 
     def _targets(self) -> tuple[Path, ...]:
