@@ -194,7 +194,7 @@ Schema        & \modpath{db/schema.py}         & Chunks-table schema and
                 idempotent migration (agent-memory columns, FTS index). \\
 Storage       & \modpath{db/storage.py}        & LanceDB connection
                 management (discovery and size reporting removed --- DES-049). \\
-Connection    & \modpath{db/lance_connection.py}     & Self-recycling LanceDB
+Connection    & \modpath{db/lance\_connection.py}    & Self-recycling LanceDB
                 connection that bounds file-descriptor growth. \\
 Chunk table   & \modpath{db/chunk\_table.py}   & Chunks-table lifecycle:
                 open, migrate, create-on-demand. \\
@@ -1434,11 +1434,6 @@ each other harness was confirmed (not guessed) to read skills from:
     \texttt{\textasciitilde{}/.config/opencode/skills/<name>/},
     one of the paths opencode's own skill loader globs
     (\texttt{\{skill,skills\}/**/SKILL.md}) as its ``global skills'' root.
-  \item \textbf{codex} --- \texttt{\textasciitilde{}/.codex/skills/<name>/} (or
-    \texttt{\$CODEX\_HOME}), the location codex's own preinstalled
-    \texttt{skill-installer} skill deposits third-party skills into,
-    explicitly alongside the sibling \texttt{.system/} directory that holds
-    codex's own preinstalled skills --- never inside it.
 \end{itemize}
 
 Each deposit is idempotent and version-stamped: a \texttt{.quarry-skill.json}
@@ -1454,7 +1449,7 @@ safety class this repo's review history flags first).
 \texttt{quarry skills install [--agent <id>|--all]} and \texttt{quarry skills
 status} (\modpath{cli\_skills.py}) expose this: \texttt{--all} (the default)
 targets every harness \texttt{SkillsInstaller.detected\_harnesses()} finds on
-the machine (a harness's own top-level config directory, e.g. \texttt{\textasciitilde{}/.codex},
+the machine (a harness's own top-level config directory, e.g. \texttt{\textasciitilde{}/.pi},
 existing); \texttt{--agent} targets one harness explicitly, detected or not.
 
 \texttt{quarry disable} retracts the deposits again through a private

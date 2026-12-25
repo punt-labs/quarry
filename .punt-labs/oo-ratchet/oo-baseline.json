@@ -1145,14 +1145,11 @@
     "future_annotations": 1.0
   },
   "src/quarry/cli_skills.py": {
-    "method_ratio": 1.0,
     "encapsulation_ratio": 1.0,
     "avg_params": 0.89,
     "max_complexity": 5.0,
     "avg_complexity": 2.22,
     "module_size": 83.0,
-    "classes_per_module": 1.0,
-    "class_to_func_ratio": 1.0,
     "init_violations": 0.0,
     "public_attr_violations": 0.0,
     "future_annotations": 1.0
@@ -3689,14 +3686,11 @@
     "future_annotations": 1.0
   },
   "src/quarry/enablement.py": {
-    "method_ratio": 1.0,
     "encapsulation_ratio": 1.0,
     "avg_params": 0.25,
     "max_complexity": 2.0,
     "avg_complexity": 1.25,
     "module_size": 44.0,
-    "classes_per_module": 1.0,
-    "class_to_func_ratio": 1.0,
     "init_violations": 0.0,
     "public_attr_violations": 0.0,
     "future_annotations": 1.0
@@ -6564,14 +6558,11 @@
     "future_annotations": 1.0
   },
   "src/quarry/skills_install.py": {
-    "method_ratio": 1.0,
     "encapsulation_ratio": 1.0,
-    "avg_params": 1.21,
+    "avg_params": 1.22,
     "max_complexity": 5.0,
-    "avg_complexity": 2.89,
-    "module_size": 180.0,
-    "classes_per_module": 1.0,
-    "class_to_func_ratio": 1.0,
+    "avg_complexity": 2.83,
+    "module_size": 170.0,
     "init_violations": 0.0,
     "public_attr_violations": 0.0,
     "future_annotations": 1.0

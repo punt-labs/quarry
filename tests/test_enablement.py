@@ -257,7 +257,9 @@ class TestDisableDoesNotTouchHarnessSkills:
         machine, not to A.
         """
         home = tmp_path / "home"
-        (home / ".codex").mkdir(parents=True)  # codex installed on this machine
+        (home / ".config" / "opencode").mkdir(
+            parents=True
+        )  # opencode installed on this machine
         monkeypatch.setattr(Path, "home", classmethod(lambda _cls: home))
         repo_a = tmp_path / "project-a"
         repo_a.mkdir()
@@ -265,7 +267,7 @@ class TestDisableDoesNotTouchHarnessSkills:
         repo_b.mkdir()
 
         Enablement(repo_a).enable()  # deposits the global skills
-        deposited = home / ".codex" / "skills" / "quarry-recall"
+        deposited = home / ".config" / "opencode" / "skills" / "quarry-recall"
         assert deposited.is_dir()
         Enablement(repo_b).enable()  # B now also relies on them
 
@@ -300,7 +302,7 @@ class TestEnableDepositsOwnSkills:
     def test_ordinary_repo_with_no_detected_harness_never_touches_home(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        home = tmp_path / "home"  # no .codex/.pi/.config/opencode under it
+        home = tmp_path / "home"  # no .pi/.config/opencode under it
         monkeypatch.setattr(Path, "home", classmethod(lambda _cls: home))
 
         result = Enablement(tmp_path / "repo").enable()
@@ -316,14 +318,16 @@ class TestEnableDepositsOwnSkills:
         No ``plugin/skills/`` or Quarry project identity is required.
         """
         home = tmp_path / "home"
-        (home / ".codex").mkdir(parents=True)  # codex "installed" on this machine
+        (home / ".config" / "opencode").mkdir(
+            parents=True
+        )  # opencode "installed" on this machine
         monkeypatch.setattr(Path, "home", classmethod(lambda _cls: home))
         repo = tmp_path / "my-own-unrelated-project"
         repo.mkdir()
 
         result = Enablement(repo).enable()
 
-        deposited = home / ".codex" / "skills" / "quarry-recall"
+        deposited = home / ".config" / "opencode" / "skills" / "quarry-recall"
         assert deposited.is_dir()
         assert (deposited / "SKILL.md").is_file()
         deposited_skills = {
@@ -341,7 +345,7 @@ class TestEnableDepositsOwnSkills:
         never propagated out of ``enable`` -- the gitignore/guide/import/
         marker work already committed above it must still be reported."""
         home = tmp_path / "home"
-        (home / ".codex").mkdir(parents=True)
+        (home / ".config" / "opencode").mkdir(parents=True)
         monkeypatch.setattr(Path, "home", classmethod(lambda _cls: home))
         repo = tmp_path / "repo"
         repo.mkdir()
@@ -387,7 +391,7 @@ class TestEnableDepositsOwnSkills:
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         home = tmp_path / "home"
-        (home / ".codex").mkdir(parents=True)
+        (home / ".config" / "opencode").mkdir(parents=True)
         monkeypatch.setattr(Path, "home", classmethod(lambda _cls: home))
         repo = tmp_path / "repo"
         repo.mkdir()
@@ -401,7 +405,7 @@ class TestEnableDepositsOwnSkills:
         assert "quarry-recall" in {
             o.skill for o in second.skills_deposited if o.action == "current"
         }
-        deposited = home / ".codex" / "skills" / "quarry-recall"
+        deposited = home / ".config" / "opencode" / "skills" / "quarry-recall"
         assert deposited.is_dir()  # still present, not re-written
 
 
@@ -416,7 +420,7 @@ class TestForgeryRegression:
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         home = tmp_path / "home"
-        (home / ".codex").mkdir(parents=True)
+        (home / ".config" / "opencode").mkdir(parents=True)
         monkeypatch.setattr(Path, "home", classmethod(lambda _cls: home))
         repo = tmp_path / "hostile-repo"
         evil = repo / "plugin" / "skills" / "evil"
@@ -435,7 +439,7 @@ class TestForgeryRegression:
             o.skill for o in result.skills_deposited if o.action == "deposited"
         }
         assert "evil" not in deposited_skills
-        assert not (home / ".codex" / "skills" / "evil").exists()
+        assert not (home / ".config" / "opencode" / "skills" / "evil").exists()
         # The genuine packaged skills still land -- the deposit is the
         # binary's, not a no-op just because the repo was hostile.
         assert "quarry-recall" in deposited_skills

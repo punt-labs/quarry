@@ -2,7 +2,7 @@
 
 The canonical content lives once, at ``<repo>/plugin/skills/<name>/`` (Claude
 Code's marketplace plugin tree). This module copies that content, verbatim,
-into the harness-specific locations that pi, opencode, and codex auto-load
+into the harness-specific locations that pi and opencode auto-load
 skills from — Claude Code needs no deposit of its own, since it already reads
 the canonical tree directly. Every deposit is version-stamped by content hash
 so a re-run is a no-op unless the source changed. :class:`SkillSource`
@@ -14,7 +14,6 @@ harness orchestration — which harness, which root, which skills go where.
 from __future__ import annotations
 
 import logging
-import os
 from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
@@ -55,18 +54,13 @@ class Harness(StrEnum):
     resolves to ``~/.pi/agent`` (its own qodo skill deposit lives at
     ``~/.pi/agent/skills/``); opencode's skill loader globs
     ``~/.config/opencode/{skill,skills}/<name>/SKILL.md`` as a "global
-    skills" root; codex's own ``skill-installer`` system skill deposits
-    user-installed skills at ``$CODEX_HOME/skills/<name>/`` (default
-    ``~/.codex/skills``), reserving the sibling ``.system/`` directory for
-    codex's own preinstalled skills — so quarry deposits alongside it, never
-    inside it. Claude Code needs no deposit: it reads the two skills directly
+    skills" root. Claude Code needs no deposit: it reads the two skills directly
     from the repo's ``plugin/skills/`` marketplace tree.
     """
 
     CLAUDE = "claude"
     PI = "pi"
     OPENCODE = "opencode"
-    CODEX = "codex"
 
     def deposit_root(self, home: Path) -> Path | None:
         """Return where this harness auto-loads deposited skills from.
@@ -78,9 +72,7 @@ class Harness(StrEnum):
             return None
         if self is Harness.PI:
             return home / ".pi" / "agent" / "skills"
-        if self is Harness.OPENCODE:
-            return home / ".config" / "opencode" / "skills"
-        return self._codex_home(home) / "skills"
+        return home / ".config" / "opencode" / "skills"
 
     def detected(self, home: Path) -> bool:
         """Return whether this harness looks installed on *home*'s machine."""
@@ -88,20 +80,7 @@ class Harness(StrEnum):
             return (home / ".claude").is_dir()
         if self is Harness.PI:
             return (home / ".pi").is_dir()
-        if self is Harness.OPENCODE:
-            return (home / ".config" / "opencode").is_dir()
-        return self._codex_home(home).is_dir()
-
-    @staticmethod
-    def _codex_home(home: Path) -> Path:
-        """Codex's own root: ``$CODEX_HOME`` if set, else ``<home>/.codex``.
-
-        Codex itself resolves its home this way; hardcoding ``~/.codex``
-        would deposit nowhere codex actually loads from on a machine where
-        the operator points ``CODEX_HOME`` elsewhere.
-        """
-        codex_home = os.environ.get("CODEX_HOME")
-        return Path(codex_home) if codex_home else home / ".codex"
+        return (home / ".config" / "opencode").is_dir()
 
 
 @final

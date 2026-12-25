@@ -51,7 +51,7 @@ class SkillsCli:
         self,
         agent: Annotated[
             str,
-            typer.Option("--agent", help="One harness: claude, pi, opencode, codex"),
+            typer.Option("--agent", help="One harness: claude, pi, opencode"),
         ] = "",
         *,
         all_: Annotated[

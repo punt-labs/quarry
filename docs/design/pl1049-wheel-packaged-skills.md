@@ -9,7 +9,7 @@ Issue: PL-1049
 
 `quarry enable` in any repo is the whole setup. A user who enables quarry in
 their own project gets the `quarry-recall` / `quarry-capture` agent skills on
-their non-Claude harness (pi / opencode / codex) with no second command. Claude
+their non-Claude harness (pi / opencode) with no second command. Claude
 Code already reads the skills from the installed plugin, so it needs nothing.
 
 ## Why the first attempt (branch `feat/pl1049-enable-deposits-skills`) is wrong
@@ -92,7 +92,7 @@ Make the installed binary own its skills, and deposit from there.
 
 ## Acceptance
 
-- `quarry enable` in a fresh non-quarry repo, with a detected pi/opencode/codex
+- `quarry enable` in a fresh non-quarry repo, with a detected pi/opencode
   harness, deposits `quarry-recall` + `quarry-capture` into that harness and
   prints "Deposited agent skills to: `<harness>`". Proven by driving the installed
   wheel (not the editable checkout) against a temp `$HOME`.
