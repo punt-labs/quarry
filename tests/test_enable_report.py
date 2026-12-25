@@ -342,13 +342,13 @@ def test_enable_report_shows_skills_line_when_deposited(p: str) -> None:
         captures_collection="p-captures",
         skills_deposited=(
             SkillOutcome(Harness.PI, "quarry-recall", "deposited", Path(p)),
-            SkillOutcome(Harness.CODEX, "quarry-recall", "upgraded", Path(f"{p}-c")),
+            SkillOutcome(Harness.OPENCODE, "quarry-recall", "upgraded", Path(f"{p}-c")),
             # a second skill on an already-seen harness must not repeat it
             SkillOutcome(Harness.PI, "quarry-capture", "deposited", Path(f"{p}2")),
         ),
     )
     joined = "\n".join(EnableReport(result).lines())
-    assert "  Deposited agent skills to: pi, codex" in joined
+    assert "  Deposited agent skills to: pi, opencode" in joined
 
 
 def test_enable_report_omits_skills_line_when_nothing_new(p: str) -> None:

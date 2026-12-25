@@ -147,12 +147,6 @@ class TestLocateSourceIdentityGuard:
 
 
 class TestHarnessPaths:
-    """``CODEX_HOME`` starts unset in every test here (and every test in this
-    suite): ``tests.hermetic_env`` drops it once, for the whole session --
-    see ``TestAmbientCodexHome`` in ``test_hermeticity.py`` for the isolation
-    regression test itself. Tests below that need a specific value opt in
-    explicitly with ``monkeypatch.setenv``."""
-
     def test_claude_has_no_deposit_root(self, tmp_path: Path) -> None:
         assert Harness.CLAUDE.deposit_root(tmp_path) is None
 
@@ -166,64 +160,37 @@ class TestHarnessPaths:
             == tmp_path / ".config" / "opencode" / "skills"
         )
 
-    def test_codex_deposit_root_is_a_sibling_of_dot_system_not_inside_it(
-        self, tmp_path: Path
-    ) -> None:
-        """Codex reserves ``.system/`` for its own preinstalled skills."""
-        root = Harness.CODEX.deposit_root(tmp_path)
-        assert root == tmp_path / ".codex" / "skills"
-        assert root is not None
-        assert ".system" not in root.parts
-
     def test_detected_requires_the_harness_marker_directory(
         self, tmp_path: Path
     ) -> None:
-        assert Harness.CODEX.detected(tmp_path) is False
-        (tmp_path / ".codex").mkdir()
-        assert Harness.CODEX.detected(tmp_path) is True
-
-    def test_codex_deposit_root_honors_codex_home_env_var(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        """A non-default-configured codex must be deposited to where IT
-        loads from, not the hardcoded ``~/.codex`` default."""
-        codex_home = tmp_path / "custom-codex"
-        monkeypatch.setenv("CODEX_HOME", str(codex_home))
-
-        assert Harness.CODEX.deposit_root(tmp_path / "home") == codex_home / "skills"
-
-    def test_codex_detected_honors_codex_home_env_var(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        codex_home = tmp_path / "custom-codex"
-        codex_home.mkdir()
-        monkeypatch.setenv("CODEX_HOME", str(codex_home))
-
-        assert Harness.CODEX.detected(tmp_path / "home") is True
-
-    def test_codex_not_detected_when_codex_home_env_var_points_elsewhere(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        monkeypatch.setenv("CODEX_HOME", str(tmp_path / "nonexistent-codex-home"))
-        (tmp_path / "home" / ".codex").mkdir(parents=True)  # the default, unused
-
-        assert Harness.CODEX.detected(tmp_path / "home") is False
-
-    def test_install_deposits_under_codex_home_when_set(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        source_dir = _source_dir(tmp_path, names=("demo-a",))
-        codex_home = tmp_path / "custom-codex"
-        monkeypatch.setenv("CODEX_HOME", str(codex_home))
-        installer = SkillsInstaller(source_dir, tmp_path / "home")
-
-        installer.install(Harness.CODEX)
-
-        assert (codex_home / "skills" / "demo-a" / "SKILL.md").is_file()
-        assert not (tmp_path / "home" / ".codex").exists()
+        assert Harness.OPENCODE.detected(tmp_path) is False
+        (tmp_path / ".config" / "opencode").mkdir(parents=True)
+        assert Harness.OPENCODE.detected(tmp_path) is True
 
 
 class TestInstall:
+    @pytest.mark.parametrize("custom_home", [False, True])
+    def test_ignores_existing_codex_skills(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, custom_home: bool
+    ) -> None:
+        home = tmp_path / "home"
+        root = home / ".codex"
+        if custom_home:
+            root = tmp_path / "custom-codex"
+            monkeypatch.setenv("CODEX_HOME", str(root))
+        source = _source_dir(tmp_path)
+        seed = tmp_path / "seed"
+        SkillsInstaller(source, seed).install(Harness.PI)
+        legacy = root / "skills" / "demo-a"
+        shutil.copytree(seed / ".pi" / "agent" / "skills" / "demo-a", legacy)
+
+        installer = SkillsInstaller(source, home)
+        assert installer.install_detected() == ()
+        installer.remove_all()
+
+        assert (legacy / "SKILL.md").is_file()
+        assert not (root / "skills" / "demo-b").exists()
+
     def test_deposits_every_skill_with_a_manifest_and_ignores_non_skill_dirs(
         self, tmp_path: Path
     ) -> None:
@@ -258,32 +225,38 @@ class TestInstall:
     def test_rerun_with_unchanged_content_is_a_noop(self, tmp_path: Path) -> None:
         source_dir = _source_dir(tmp_path)
         installer = SkillsInstaller(source_dir, tmp_path / "home")
-        installer.install(Harness.CODEX)
+        installer.install(Harness.OPENCODE)
 
-        outcomes = installer.install(Harness.CODEX)
+        outcomes = installer.install(Harness.OPENCODE)
 
         assert all(o.action == "current" for o in outcomes)
 
     def test_changed_source_content_upgrades_on_reinstall(self, tmp_path: Path) -> None:
         source_dir = _source_dir(tmp_path, names=("demo-a",))
         installer = SkillsInstaller(source_dir, tmp_path / "home")
-        installer.install(Harness.CODEX)
+        installer.install(Harness.OPENCODE)
 
         (source_dir / "demo-a" / "SKILL.md").write_text(
             "---\nname: demo-a\ndescription: test\n---\n\nchanged\n", encoding="utf-8"
         )
-        outcomes = installer.install(Harness.CODEX)
+        outcomes = installer.install(Harness.OPENCODE)
 
         assert outcomes == (
             SkillOutcome(
-                Harness.CODEX,
+                Harness.OPENCODE,
                 "demo-a",
                 "upgraded",
-                tmp_path / "home" / ".codex" / "skills" / "demo-a",
+                tmp_path / "home" / ".config" / "opencode" / "skills" / "demo-a",
             ),
         )
         deposited = (
-            tmp_path / "home" / ".codex" / "skills" / "demo-a" / "SKILL.md"
+            tmp_path
+            / "home"
+            / ".config"
+            / "opencode"
+            / "skills"
+            / "demo-a"
+            / "SKILL.md"
         ).read_text(encoding="utf-8")
         assert "changed" in deposited
 
@@ -292,12 +265,12 @@ class TestInstall:
     ) -> None:
         source_dir = _source_dir(tmp_path, names=("demo-a",))
         home = tmp_path / "home"
-        (home / ".codex").mkdir(parents=True)
+        (home / ".config" / "opencode").mkdir(parents=True)
         installer = SkillsInstaller(source_dir, home)
 
         outcomes = installer.install_detected()
 
-        assert {o.harness for o in outcomes} == {Harness.CODEX}
+        assert {o.harness for o in outcomes} == {Harness.OPENCODE}
         assert (home / ".pi").exists() is False
 
 
@@ -366,7 +339,7 @@ class TestRemove:
         source_dir = _source_dir(tmp_path, names=("demo-a",))
         home = tmp_path / "home"
         installer = SkillsInstaller(source_dir, home)
-        for harness in (Harness.PI, Harness.OPENCODE, Harness.CODEX):
+        for harness in (Harness.PI, Harness.OPENCODE):
             installer.install(harness)
 
         outcomes = installer.remove_all()
@@ -375,7 +348,7 @@ class TestRemove:
             o.harness for o in outcomes if o.action in {"removed", "unsupported"}
         }
         assert deposited_harnesses == set(Harness)
-        for harness in (Harness.PI, Harness.OPENCODE, Harness.CODEX):
+        for harness in (Harness.PI, Harness.OPENCODE):
             root = harness.deposit_root(home)
             assert root is not None
             assert not (root / "demo-a").exists()
@@ -977,7 +950,7 @@ class TestRemoveOrphanedDeposits:
         source_dir = _source_dir(tmp_path, names=("old-skill",))
         home = tmp_path / "home"
         installer = SkillsInstaller(source_dir, home)
-        for harness in (Harness.PI, Harness.OPENCODE, Harness.CODEX):
+        for harness in (Harness.PI, Harness.OPENCODE):
             installer.install(harness)
         shutil.rmtree(source_dir / "old-skill")
 
@@ -988,8 +961,8 @@ class TestRemoveOrphanedDeposits:
             for o in outcomes
             if o.skill == "old-skill" and o.action == "removed"
         }
-        assert removed == {Harness.PI, Harness.OPENCODE, Harness.CODEX}
-        for harness in (Harness.PI, Harness.OPENCODE, Harness.CODEX):
+        assert removed == {Harness.PI, Harness.OPENCODE}
+        for harness in (Harness.PI, Harness.OPENCODE):
             root = harness.deposit_root(home)
             assert root is not None
             assert not (root / "old-skill").exists()

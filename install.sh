@@ -11,7 +11,7 @@
 #
 # --no-plugin: install the harness-neutral CLI (binary, PATH, model, TLS, per-repo
 # enable, health check) but skip the Claude Code marketplace-register + plugin-install
-# steps.  For non-Claude harnesses (Codex, Cursor, a plain terminal) and for
+# steps.  For non-Claude harnesses (Cursor, a plain terminal) and for
 # enterprise-policy Claude users whose org blocks marketplace installs.  Honor
 # QUARRY_NO_PLUGIN=1 identically, for argument-hostile contexts (a templated
 # `curl … | sh`).  See punt-kit/standards/install-cli-only.md.

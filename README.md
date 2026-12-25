@@ -81,7 +81,7 @@ Use one install method per machine. Mixing Homebrew with the `curl | sh` install
 <details>
 <summary>CLI only (skip the Claude Code plugin)</summary>
 
-For other coding agents (Codex, Cursor), a plain terminal, or Claude Code setups where policy blocks plugin installs, `--no-plugin` installs everything except the Claude Code marketplace and plugin:
+For other coding agents, a plain terminal, or Claude Code setups where policy blocks plugin installs, `--no-plugin` installs everything except the Claude Code marketplace and plugin:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/punt-labs/quarry/2b44560/install.sh | sh -s -- --no-plugin

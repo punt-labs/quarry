@@ -47,7 +47,7 @@ class TestSkillDeposit:
         ``plugin/skills/`` and no ``punt-quarry`` pyproject of its own,
         still gets the skills deposited."""
         home = tmp_path / "home"
-        (home / ".codex").mkdir(parents=True)
+        (home / ".config" / "opencode").mkdir(parents=True)
         monkeypatch.setattr(Path, "home", classmethod(lambda _cls: home))
 
         outcomes = SkillDeposit.run()
@@ -104,7 +104,7 @@ class TestInstallDetectedResilience:
     ) -> None:
         home = tmp_path / "home"
         (home / ".pi").mkdir(parents=True)
-        (home / ".codex").mkdir(parents=True)
+        (home / ".config" / "opencode").mkdir(parents=True)
         monkeypatch.setattr(Path, "home", classmethod(lambda _cls: home))
         installer = SkillsInstaller(SkillSource.packaged(), home)
         real_install = SkillsInstaller.install
@@ -119,8 +119,10 @@ class TestInstallDetectedResilience:
 
         outcomes = installer.install_detected()
 
-        # pi raised and was skipped; codex still got its deposit.
+        # pi raised and was skipped; opencode still got its deposit.
         harnesses = {o.harness for o in outcomes}
-        assert Harness.CODEX in harnesses
+        assert Harness.OPENCODE in harnesses
         assert Harness.PI not in harnesses
-        assert (home / ".codex" / "skills" / "quarry-recall" / "SKILL.md").is_file()
+        assert (
+            home / ".config" / "opencode" / "skills" / "quarry-recall" / "SKILL.md"
+        ).is_file()

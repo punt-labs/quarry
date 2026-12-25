@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, cast
 from unittest.mock import MagicMock
 
+import pytest
 import typer
 from typer.testing import CliRunner
 
@@ -20,8 +21,6 @@ from quarry.cli_skills import SkillsCli
 
 if TYPE_CHECKING:
     from collections.abc import Callable
-
-    import pytest
 
     from quarry.client import QuarryClient
 
@@ -81,7 +80,7 @@ class TestInstall:
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         home = tmp_path / "home"
-        (home / ".codex").mkdir(parents=True)
+        (home / ".config" / "opencode").mkdir(parents=True)
         _unrelated_cwd(tmp_path, monkeypatch)
         _patch_home(monkeypatch, home)
         calls: list[Emitted] = []
@@ -90,10 +89,12 @@ class TestInstall:
 
         assert result.exit_code == 0, result.output
         rows = _rows(calls)
-        assert {r["harness"] for r in rows} == {"codex"}
+        assert {r["harness"] for r in rows} == {"opencode"}
         assert {r["skill"] for r in rows} >= _PACKAGED_SKILLS
         assert all(r["action"] == "deposited" for r in rows)
-        assert (home / ".codex" / "skills" / "quarry-recall" / "SKILL.md").is_file()
+        assert (
+            home / ".config" / "opencode" / "skills" / "quarry-recall" / "SKILL.md"
+        ).is_file()
 
     def test_default_with_no_flags_behaves_like_all(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -111,14 +112,14 @@ class TestInstall:
     def test_agent_targets_one_harness_even_if_undetected(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        home = tmp_path / "home"  # no markers at all -- codex is undetected
+        home = tmp_path / "home"  # no markers at all -- opencode is undetected
         _unrelated_cwd(tmp_path, monkeypatch)
         _patch_home(monkeypatch, home)
 
-        result = runner.invoke(_app([]), ["skills", "install", "--agent", "codex"])
+        result = runner.invoke(_app([]), ["skills", "install", "--agent", "opencode"])
 
         assert result.exit_code == 0, result.output
-        assert (home / ".codex" / "skills" / "quarry-recall").is_dir()
+        assert (home / ".config" / "opencode" / "skills" / "quarry-recall").is_dir()
 
     def test_rerun_is_idempotent(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -127,27 +128,30 @@ class TestInstall:
         _unrelated_cwd(tmp_path, monkeypatch)
         _patch_home(monkeypatch, home)
         calls: list[Emitted] = []
-        runner.invoke(_app(calls), ["skills", "install", "--agent", "codex"])
+        runner.invoke(_app(calls), ["skills", "install", "--agent", "opencode"])
 
-        result = runner.invoke(_app(calls), ["skills", "install", "--agent", "codex"])
+        result = runner.invoke(
+            _app(calls), ["skills", "install", "--agent", "opencode"]
+        )
 
         assert result.exit_code == 0, result.output
         assert all(r["action"] == "current" for r in _rows(calls))
 
+    @pytest.mark.parametrize("agent", ["bogus", "codex"])
     def test_unknown_agent_is_a_usage_error(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+        self, agent: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         _unrelated_cwd(tmp_path, monkeypatch)
         _patch_home(monkeypatch, tmp_path / "home")
         err_console = MagicMock()
 
         result = runner.invoke(
-            _app([], err_console), ["skills", "install", "--agent", "bogus"]
+            _app([], err_console), ["skills", "install", "--agent", agent]
         )
 
         assert result.exit_code == 2
         message = err_console.print.call_args[0][0]
-        assert "bogus" in message
+        assert agent in message
 
     def test_agent_and_all_together_is_a_usage_error(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -156,7 +160,7 @@ class TestInstall:
         _patch_home(monkeypatch, tmp_path / "home")
 
         result = runner.invoke(
-            _app([]), ["skills", "install", "--agent", "codex", "--all"]
+            _app([]), ["skills", "install", "--agent", "opencode", "--all"]
         )
 
         assert result.exit_code == 2
@@ -219,10 +223,11 @@ class TestStatus:
         calls: list[Emitted] = []
 
         runner.invoke(_app(calls), ["skills", "status"])
+        assert {r["harness"] for r in _rows(calls)} == {"claude", "pi", "opencode"}
         assert all(r["action"] in {"absent", "unsupported"} for r in _rows(calls))
 
-        runner.invoke(_app(calls), ["skills", "install", "--agent", "codex"])
+        runner.invoke(_app(calls), ["skills", "install", "--agent", "opencode"])
         runner.invoke(_app(calls), ["skills", "status"])
-        codex_rows = [r for r in _rows(calls) if r["harness"] == "codex"]
-        assert codex_rows
-        assert all(r["action"] == "current" for r in codex_rows)
+        opencode_rows = [r for r in _rows(calls) if r["harness"] == "opencode"]
+        assert opencode_rows
+        assert all(r["action"] == "current" for r in opencode_rows)

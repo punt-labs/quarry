@@ -16,6 +16,8 @@ across `transform`, `index`, and `connector`).
 
 ### Changed
 
+- tool: Quarry no longer installs, updates, reports, or removes Codex skills.
+  Existing copies are left in place. The standalone CLI remains available.
 - **Breaking (PL-1764):** tool: Bare `quarry enable` and `quarry disable` now
   default to personal scope. Team scripts must pass `--scope project` to change
   shared activation, guidance, and grants. Effective markers control

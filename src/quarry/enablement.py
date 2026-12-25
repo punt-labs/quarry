@@ -92,8 +92,8 @@ class Enablement:
         marker result already committed above it. It deposits from the
         INSTALLED BINARY's own packaged skill tree, ungated by *this*
         repo's tree, so it fires the same way in any repo -- this makes
-        ``enable`` the one setup command non-Claude harnesses (pi, opencode,
-        codex) need in a normal user's project, not only quarry's own
+        ``enable`` the one setup command non-Claude harnesses (pi and opencode)
+        need in a normal user's project, not only quarry's own
         checkout: Claude Code already reads the skills from the plugin
         directly.
         """
