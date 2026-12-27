@@ -6,7 +6,7 @@ paths:
 
 # Python Testing Rules
 
-**Updated:** 2026-11-22
+**Updated:** 2026-12-01
 
 Language rules for the [Testing standard](https://github.com/punt-labs/punt-kit/blob/main/standards/testing.md).
 
@@ -19,7 +19,8 @@ Select affected tests for Pre-commit, broadening the selection when shared
 fixtures change. Run the credential-free default suite and fast local process
 selections for Pre-push. Include the required installed-wheel and domain
 checks in PR CI and on main. Document the actual selectors and commands
-(such as `uv run pytest -m e2e`), along with tools and credentials required.
+(such as `uv run pytest -m e2e`), along with required tools and credentials.
+Map test directories to kinds.
 
 ## PL-TT-2: Coverage Increases With Every Change
 
@@ -69,7 +70,7 @@ tests are performance issues.
 
 **Criterion**:
 
-- Pass: shared fixtures in conftest.py; no copy-paste between test files
+- Pass: shared pytest fixtures exposed via `conftest.py`; no copy-paste between test files
 - Fail: duplicated setup code across tests; flaky tests ignored
 
 **Tooling**:
@@ -134,3 +135,11 @@ trusted CI. Install the candidate wheel non-editably in a fresh environment
 and invoke its installed entry point without resyncing the checkout. For
 Post-release, reuse that check against the exact published version installed
 from the production index.
+
+## PL-TT-8: Lay out tests by kind
+
+**Implements:** TST-11 · **Gate:** review (code-reviewer)
+
+Mirror `src/` under `tests/unit/` for unit and component tests. Put
+other kinds in their own pytest or harness directories. Keep shared
+fixtures and fakes in a test support package under `tests/`.
