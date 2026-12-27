@@ -565,7 +565,8 @@ class TestNonUtf8Files:
             (line,) = _store(repo).scan().errors
         assert line == f"{mission}: {name}: the file is not valid UTF-8"
         for text in (line, caplog.text):
-            assert "0x" not in text
-            assert "position" not in text
-            assert "SECRET" not in text
-            assert "private prose" not in text
+            said = text.replace(str(repo), "")
+            assert "0x" not in said
+            assert "position" not in said
+            assert "SECRET" not in said
+            assert "private prose" not in said
