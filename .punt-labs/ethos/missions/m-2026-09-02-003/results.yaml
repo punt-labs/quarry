@@ -200,9 +200,9 @@ results:
 
         Exit 0: markdownlint, ruff check, ruff format --check, mypy --strict,
         pyright strict, full pytest (3334 passed / 3 skipped / 25 deselected),
-        OO ratchet (PASS: at least one metric improved, no regressions),
-        coupling ratchet (PASS: no regressions, 2 files RELAXED with justification
-        as above), suppression ratchet (PASS: unchanged), import-linter contracts
+        OO ratchet (PASS: [redacted-secret] least one metric improved, no regressions),
+        coupling ratchet (PASS: [redacted-secret] regressions, 2 files RELAXED with justification
+        as above), suppression ratchet (PASS: [redacted-secret]), import-linter contracts
         (2 kept, 0 broken), openapi generate --check.
 
         Committed as a single logical step on `fix/watch-ignore-pruning`
