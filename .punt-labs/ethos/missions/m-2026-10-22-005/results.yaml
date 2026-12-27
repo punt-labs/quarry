@@ -366,7 +366,7 @@ results:
       evidence:
         - name: make check exit 0 at each round-2 commit (4566 tests, ratchets, import-linter, openapi)
           status: pass
-        - name: 'F1 gap-binary tests failed first (ERROR record with traceback) and pass: 202, task failed with exact reason, one WARN, exc_info None, nothing stored'
+        - name: 'F1 gap-binary tests failed first (ERROR record with traceback) and pass: [redacted-secret], task failed with exact reason, one WARN, exc_info None, nothing stored'
           status: pass
         - name: 'F3 Settings and PageChunker boundary tests: 20000 and 16385 raise naming chunk_max_chars, 16384 accepted'
           status: pass
