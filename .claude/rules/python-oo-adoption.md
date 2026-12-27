@@ -17,7 +17,7 @@ When you touch a file:
 
 1. Record the baseline: `make check-oo` scores touched files against the
    committed `.punt-labs/oo-ratchet/oo-baseline.json`;
-   `uv run oo-ratchet oo show <file>` runs the same scoring directly
+   `uv run --extra dev oo-ratchet oo show <file>` runs the same scoring directly
 2. Make your change
 3. Re-run the scoring — no metric may worsen
 4. If you can improve a metric while making your change, do so
@@ -39,8 +39,8 @@ every file better than you found it.
 
 - `make check-oo` — score touched files against the committed baseline
 - `make update-oo` — rewrite the baseline after the code passes
-- `uv run oo-ratchet oo show <file>` — direct scoring, before and after a change
-- `uv run oo-ratchet oo show --per-file <directory>` — per-file breakdown
+- `uv run --extra dev oo-ratchet oo show <file>` — direct scoring, before and after a change
+- `uv run --extra dev oo-ratchet oo show --per-file <directory>` — per-file breakdown
 
 ## PL-OA-2: The punt-oo-ratchet Package Is Required
 
@@ -76,19 +76,19 @@ SUPPRESSION_BASE ?=
 check: lint type test check-oo check-coupling check-suppressions
 
 check-oo:
-	uv run oo-ratchet oo check $(SRC) $(OO_BASE)
+	uv run --extra dev oo-ratchet oo check $(SRC) $(OO_BASE)
 update-oo:
-	uv run oo-ratchet oo update $(SRC) $(OO_BASE)
+	uv run --extra dev oo-ratchet oo update $(SRC) $(OO_BASE)
 report:
-	uv run oo-ratchet oo show --per-file $(SRC)
+	uv run --extra dev oo-ratchet oo show --per-file $(SRC)
 check-coupling:
-	uv run oo-ratchet coupling check $(SRC) $(COUPLING_BASE)
+	uv run --extra dev oo-ratchet coupling check $(SRC) $(COUPLING_BASE)
 update-coupling:
-	uv run oo-ratchet coupling update $(SRC) $(COUPLING_BASE)
+	uv run --extra dev oo-ratchet coupling update $(SRC) $(COUPLING_BASE)
 check-suppressions:
-	uv run oo-ratchet suppressions check $(SRC) $(SUPPRESSION_BASE)
+	uv run --extra dev oo-ratchet suppressions check $(SRC) $(SUPPRESSION_BASE)
 update-suppressions:
-	uv run oo-ratchet suppressions update $(SRC)
+	uv run --extra dev oo-ratchet suppressions update $(SRC)
 ```
 
 ### Initial baselines
@@ -96,9 +96,9 @@ update-suppressions:
 Only for a repo without baselines, seed from its current source:
 
 ```bash
-uv run oo-ratchet oo rebaseline src/pkg/ --reason "initial baseline"
-uv run oo-ratchet coupling rebaseline src/pkg/ --reason "initial baseline"
-uv run oo-ratchet suppressions update src/pkg/
+uv run --extra dev oo-ratchet oo rebaseline src/pkg/ --reason "initial baseline"
+uv run --extra dev oo-ratchet coupling rebaseline src/pkg/ --reason "initial baseline"
+uv run --extra dev oo-ratchet suppressions update src/pkg/
 ```
 
 Commit the six state files in `.punt-labs/oo-ratchet/` together:

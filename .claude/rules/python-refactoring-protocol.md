@@ -248,7 +248,7 @@ was already identified as needing change.
 Stop refactoring when any of these hold:
 
 - All OO scores meet their thresholds (see
-  `uv run oo-ratchet oo show --per-file <src>` or `make report`)
+  `uv run --extra dev oo-ratchet oo show --per-file <src>` or `make report`)
 - No single transformation improves any score
 - The only remaining fix would break the public API, change invocation
   semantics, or add architectural complexity disproportionate to the metric

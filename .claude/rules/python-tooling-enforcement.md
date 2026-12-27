@@ -76,9 +76,9 @@ improvement. Never split a cohesive module to make a file smaller.
 **Usage**:
 
 ```bash
-uv run oo-ratchet oo show path/to/module.py        # human-readable
-uv run oo-ratchet --json oo show path/to/package/  # machine-readable
-uv run oo-ratchet oo show --per-file path/to/package/  # per-file breakdown
+uv run --extra dev oo-ratchet oo show path/to/module.py        # human-readable
+uv run --extra dev oo-ratchet --json oo show path/to/package/  # machine-readable
+uv run --extra dev oo-ratchet oo show --per-file path/to/package/  # per-file breakdown
 make report                                      # project diagnostics
 ```
 
