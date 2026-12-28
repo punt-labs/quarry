@@ -21,7 +21,8 @@ paths:
 
 `module_size` counts code-bearing lines, excluding blanks, comments and docstrings.
 Module shape (classes per module, methods versus functions) has no target.
-Coupling's default efferent cap is 10 (15 for `__main__.py`).
+Coupling's default efferent cap is 10 (20 for `__main__.py` and modules in the
+`entry` ring; 100 for a package `__init__.py` that only lists names).
 Suppression waivers already present unchanged in the comparison base's ledger
 are retired: a later increase needs a fresh audited relaxation.
 
