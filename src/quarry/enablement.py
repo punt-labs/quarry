@@ -68,10 +68,6 @@ class Enablement:
         )
         return self
 
-    def is_enabled(self) -> bool:
-        """Return whether this repo's ``enabled`` marker is present."""
-        return self._files.marker_present()
-
     def enable(self) -> EnablementResult:
         """Ensure the ignore, deposit the guide, register the import, write the marker.
 

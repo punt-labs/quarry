@@ -76,10 +76,6 @@ class CheckoutActivationFiles:
         """Remove the guide import from the selected host."""
         return self._host.prune(self._line)
 
-    def marker_present(self) -> bool:
-        """Return whether this scope has an enabled marker."""
-        return self._marker.is_present()
-
     def write_marker(self) -> bool:
         """Commit this scope's activation."""
         if self._before_marker is not None:
