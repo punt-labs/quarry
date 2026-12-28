@@ -17,7 +17,8 @@ Baseline and audit files live in `.punt-labs/oo-ratchet/`; use the existing
 `make check-*` and `make update-*` targets.
 See [the cutover comparison](docs/oo-ratchet-package.md) for scoring differences.
 Module size counts code only; class counts exclude exception, enum, dataclass,
-Protocol and TypedDict declarations. Default efferent coupling is at most 10;
+Protocol and TypedDict declarations. Default efferent coupling is at most 10
+(20 for `__main__.py` and entry-ring modules; 100 for a listing `__init__.py`);
 merged suppression waivers retire rather than providing permanent headroom.
 
 Local semantic search for AI agents and humans. Indexes 20+ document formats, embeds with a local ONNX model (snowflake-arctic-embed-m-v1.5, 768-dim), stores vectors in LanceDB, and serves via CLI, an MCP stdio server, and an HTTP API — all backed by the quarryd daemon (port 8420).
