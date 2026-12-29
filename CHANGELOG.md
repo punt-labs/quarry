@@ -44,6 +44,11 @@ across `transform`, `index`, and `connector`).
 
 ### Fixed
 
+- index: On macOS the post-sync GC log line reports the daemon's physical
+  footprint (the figure Activity Monitor shows) instead of `RSS: unknown`.
+- transform: CPU embedding no longer keeps the memory of the largest batch it
+  has processed. ONNX Runtime's CPU memory arena held 2.3 GB after long
+  batches; without it the same run ends at 1.2 GB with unchanged speed.
 - index: Quarry keeps a personal disable when shared markers change.
   Failed directory subscriptions recover automatically with exponential
   delays capped at one minute. Recovery checks for missed files.

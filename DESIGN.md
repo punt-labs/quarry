@@ -790,6 +790,29 @@ The four settings:
    narenas:1 + tcache:false eliminate the fragmentation.
    The daemon should be able to run indefinitely.
 
+### Platform coverage
+
+The measurements above are from Linux. `MALLOC_CONF` has no effect on macOS:
+the LanceDB 0.40.0 macOS extension contains no jemalloc, so its Rust core
+allocates through the system allocator. The launchd plist still sets the
+variable; nothing reads it there.
+
+macOS memory is judged by physical footprint (`phys_footprint`, what Activity
+Monitor shows), not RSS. The post-sync GC log line reports it.
+
+LanceDB's index and metadata caches are not capped. On a 111k-chunk database
+they held 13 MB after 180 searches and under 160 MB after syncs and an
+optimize, far below the 6 GB and 1 GB defaults. A 512 MB + 128 MB cap left
+footprint unchanged.
+
+On every platform, CPU ONNX sessions run with `enable_cpu_mem_arena = False`.
+The arena grows to the largest batch it has seen and keeps that memory for the
+life of the session, and the daemon holds two sessions. Embedding batches of 64
+texts, footprint after the longest batches was 2.3 GB with the arena. Without
+it, footprint fell to 665 MB on the next short batch and ended at 1.2 GB.
+Throughput and query latency did not measurably change. CUDA sessions keep the
+default; they were not measured.
+
 ## DES-028: CLI --verbose Maps to INFO, Not DEBUG
 
 **Date:** 2026-04-18

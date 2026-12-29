@@ -76,12 +76,18 @@ class OnnxSessionBuilder:
         return any(marker in text for marker in _CUDA_ERROR_MARKERS)
 
     @staticmethod
-    def _session_options(m: ModuleType, threads: ThreadConfig) -> ort.SessionOptions:
-        """Build options for *threads* — match the provider's intra-op budget.
+    def _session_options(
+        m: ModuleType, threads: ThreadConfig, provider: str
+    ) -> ort.SessionOptions:
+        """Build options for *provider* with its own thread budget.
 
         GPU/CPU differ (DES-032), so a CPU fallback must not reuse GPU options.
         """
         options = m.SessionOptions()
+        # The CPU arena never returns its high-water mark: one long batch leaves
+        # a resident daemon holding gigabytes until it restarts.
+        if provider == _CPU_PROVIDER:
+            options.enable_cpu_mem_arena = False
         options.graph_optimization_level = m.GraphOptimizationLevel.ORT_ENABLE_ALL
         threads.apply_to_session(options)
         return options
@@ -94,8 +100,8 @@ class OnnxSessionBuilder:
         """
         import onnxruntime as ort_module  # noqa: PLC0415
 
-        options = self._session_options(ort_module, self._threads)
         provider = self._selection.provider
+        options = self._session_options(ort_module, self._threads, provider)
         try:
             session = ort_module.InferenceSession(
                 model_path, sess_options=options, providers=[provider]
@@ -124,7 +130,7 @@ class OnnxSessionBuilder:
         """
         logger.warning("CUDA session failed, falling back to CPU + int8")
         cpu_threads = ThreadConfig(is_gpu=False)
-        options = self._session_options(ort_module, cpu_threads)
+        options = self._session_options(ort_module, cpu_threads, _CPU_PROVIDER)
         cpu_model_file = PROVIDER_MODEL_MAP[_CPU_PROVIDER]
         model_path = self._load_cpu_model(cpu_model_file)
         try:

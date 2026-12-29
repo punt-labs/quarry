@@ -33,12 +33,14 @@ class _RecordingOptions:
     intra_op_num_threads: int
     inter_op_num_threads: int
     graph_optimization_level: int
+    enable_cpu_mem_arena: bool
 
     def __new__(cls) -> Self:
         self = super().__new__(cls)
         self.intra_op_num_threads = 0
         self.inter_op_num_threads = 0
         self.graph_optimization_level = 0
+        self.enable_cpu_mem_arena = True  # onnxruntime's default
         return self
 
 
@@ -64,6 +66,43 @@ def _fake_ort(inference_session: MagicMock) -> SimpleNamespace:
         GraphOptimizationLevel=SimpleNamespace(ORT_ENABLE_ALL=99),
         InferenceSession=inference_session,
     )
+
+
+def _options_given_to_sessions(
+    selection: ProviderSelection, *, cuda_fails: bool = False
+) -> list[_RecordingOptions]:
+    """Return the options of every session one build asked onnxruntime for."""
+    seen: list[_RecordingOptions] = []
+
+    def create(
+        _model_path: str, *, sess_options: _RecordingOptions, providers: list[str]
+    ) -> MagicMock:
+        seen.append(sess_options)
+        if cuda_fails and providers == ["CUDAExecutionProvider"]:
+            raise RuntimeError("cuDNN not found")
+        return MagicMock(name="session")
+
+    fake = _fake_ort(MagicMock(side_effect=create))
+    fake.SessionOptions = _RecordingOptions
+    with patch.dict("sys.modules", {"onnxruntime": fake}):
+        _builder(selection).build("/m.onnx")
+    return seen
+
+
+class TestCpuMemoryArena:
+    """The CPU arena keeps its high-water mark, gigabytes after one long batch."""
+
+    def test_cpu_session_disables_it(self) -> None:
+        [options] = _options_given_to_sessions(_CPU)
+        assert options.enable_cpu_mem_arena is False
+
+    def test_cpu_fallback_disables_it(self) -> None:
+        _cuda, fallback = _options_given_to_sessions(_CUDA, cuda_fails=True)
+        assert fallback.enable_cpu_mem_arena is False
+
+    def test_cuda_session_keeps_it(self) -> None:
+        [options] = _options_given_to_sessions(_CUDA)
+        assert options.enable_cpu_mem_arena is True
 
 
 class TestBuild:
