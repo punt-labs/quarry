@@ -20,9 +20,7 @@ from quarry.process_memory import ProcessMemory
 @pytest.fixture(autouse=True)
 def _unwarned(monkeypatch: pytest.MonkeyPatch) -> None:
     """Give each test a process that has not logged a failed read yet."""
-    monkeypatch.setattr(
-        process_memory, "_FIRST_FAILURE", threading.Lock(), raising=False
-    )
+    monkeypatch.setattr(process_memory, "_FIRST_FAILURE", threading.Lock())
 
 
 def _on(monkeypatch: pytest.MonkeyPatch, system: str) -> None:
@@ -191,3 +189,30 @@ def test_failed_footprint_warns_with_errno(
 
     [record] = caplog.records
     assert f"errno={errno.EPERM} source=proc_pid_rusage" in record.getMessage()
+
+
+@pytest.mark.parametrize(
+    ("failure", "detail"),
+    [
+        (OSError("image not found"), "image not found"),
+        (AttributeError("symbol not found"), "symbol not found"),
+    ],
+)
+def test_load_failure_warning_says_what_failed(
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    failure: Exception,
+    detail: str,
+) -> None:
+    def _cdll(*_args: object, **_kwargs: object) -> object:
+        raise failure
+
+    _on(monkeypatch, "Darwin")
+    monkeypatch.setattr(ctypes, "CDLL", _cdll)
+
+    with caplog.at_level(logging.WARNING, logger="quarry.process_memory"):
+        reading = ProcessMemory().read()
+
+    [record] = caplog.records
+    assert detail in record.getMessage()
+    assert reading.unavailable_reason == "proc_pid_rusage is unavailable"

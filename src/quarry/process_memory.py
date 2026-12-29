@@ -79,7 +79,8 @@ class ProcessMemory:
         except (OSError, AttributeError) as exc:
             reason = f"{source} is unavailable"
             code = exc.errno if isinstance(exc, OSError) else None
-            return self._unavailable("physical_footprint", reason, code, source)
+            cause = f"{source} ({exc!r})"  # log only; the reason stays fixed
+            return self._unavailable("physical_footprint", reason, code, cause)
         if failed:
             code = ctypes.get_errno()
             reason = os.strerror(code)

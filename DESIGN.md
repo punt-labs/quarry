@@ -823,7 +823,8 @@ these measurements reproduced it.
 
 Platforms covered: the LanceDB and arena measurements are from macOS on Apple
 silicon with the CPU provider. CUDA sessions were not measured. The Linux RSS
-reader is tested against a substitute status file and has not run on Linux.
+reader is exercised by CI on Ubuntu; no daemon memory measurements have been
+taken on Linux.
 
 ## DES-028: CLI --verbose Maps to INFO, Not DEBUG
 
