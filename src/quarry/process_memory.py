@@ -6,7 +6,9 @@ import ctypes
 import os
 import platform
 from pathlib import Path
-from typing import ClassVar, final
+from typing import ClassVar, Self, final
+
+from quarry.api.health import MemoryHealth
 
 
 class _RusageInfoV0(ctypes.Structure):
@@ -35,31 +37,59 @@ class ProcessMemory:
     gigabytes can look small; the physical footprint counts them.
     """
 
-    __slots__ = ()
+    __slots__ = ("_status_path",)
 
-    def describe(self) -> str:
-        """Return a labelled figure for a log line, or ``"RSS: unknown"``."""
+    _status_path: Path
+
+    def __new__(cls, status_path: Path = Path("/proc/self/status")) -> Self:
+        """Read Linux figures from *status_path*; macOS asks the kernel directly."""
+        self = super().__new__(cls)
+        self._status_path = status_path
+        return self
+
+    def read(self) -> MemoryHealth:
+        """Return the current figure, or why it is unavailable; never raise OSError.
+
+        The reason is served unauthenticated on ``/health``, so it names no path.
+        """
         # Not sys.platform: mypy narrows on it and rejects the other branch.
         if platform.system() == "Darwin":
             return self._footprint()
-        return f"RSS: {self._resident()}"
+        return self._resident()
+
+    def describe(self) -> str:
+        """Return the current figure as a labelled line for the log."""
+        return self.read().describe()
 
     @staticmethod
-    def _footprint() -> str:
+    def _footprint() -> MemoryHealth:
         info = _RusageInfoV0()
         libc = ctypes.CDLL(None, use_errno=True)
         # Flavor 0 selects RUSAGE_INFO_V0.
         if libc.proc_pid_rusage(os.getpid(), 0, ctypes.byref(info)) != 0:
-            return f"footprint: unknown ({os.strerror(ctypes.get_errno())})"
-        return f"footprint: {info.ri_phys_footprint // (1024 * 1024)} MB"
+            return MemoryHealth(
+                kind="physical_footprint",
+                unit="bytes",
+                unavailable_reason=os.strerror(ctypes.get_errno()),
+            )
+        return MemoryHealth(
+            kind="physical_footprint", unit="bytes", value=info.ri_phys_footprint
+        )
+
+    def _resident(self) -> MemoryHealth:
+        try:
+            with self._status_path.open() as f:
+                line = next((ln for ln in f if ln.startswith("VmRSS:")), None)
+        except OSError as exc:
+            return self._no_rss(exc.strerror or type(exc).__name__)
+        if line is None:
+            return self._no_rss("no VmRSS line")
+        match line.split():
+            case [_, kib, "kB"] if kib.isdecimal():
+                return MemoryHealth(kind="rss", unit="bytes", value=int(kib) * 1024)
+            case _:
+                return self._no_rss("malformed VmRSS line")
 
     @staticmethod
-    def _resident() -> str:
-        try:
-            with Path("/proc/self/status").open() as f:
-                for line in f:
-                    if line.startswith("VmRSS:"):
-                        return line.split(":")[1].strip()
-        except OSError:
-            pass
-        return "unknown"
+    def _no_rss(reason: str) -> MemoryHealth:
+        return MemoryHealth(kind="rss", unit="bytes", unavailable_reason=reason)

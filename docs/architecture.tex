@@ -954,7 +954,7 @@ raises \texttt{QuarryVersionError} in the client.
 \textbf{Path} & \textbf{Method} & \textbf{Purpose} &
   \textbf{Auth} & \textbf{Model} \\
 \midrule
-\texttt{/health}              & GET    & Server state + \field{api\_version} & No  & sync  \\
+\texttt{/health}              & GET    & Server state, \field{api\_version}, fd and memory use & No  & sync  \\
 \texttt{/ca.crt}              & GET    & CA certificate PEM (TOFU)        & No  & sync  \\
 \texttt{/v1/search}           & GET    & Hybrid search                    & Yes & sync  \\
 \texttt{/v1/show}             & GET    & Document metadata or page text   & Yes & sync  \\

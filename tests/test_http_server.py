@@ -10,6 +10,7 @@ import asyncio
 import errno
 import logging
 import os
+import platform
 import sqlite3
 import stat
 import sys
@@ -27,6 +28,7 @@ import pytest
 from starlette.testclient import TestClient
 
 from quarry.api import HealthResponse, SearchResponse, StatusResponse
+from quarry.api.health import MemoryHealth
 from quarry.backfill_stats import BackfillStats
 from quarry.captures_collection import CapturesCollection
 from quarry.daemon import routes
@@ -43,6 +45,7 @@ from quarry.finalize_ledger import FinalizeLedger, FinalizeLedgers
 from quarry.http_url import HttpUrl
 from quarry.ingestion.fetched_body import FetchedBody
 from quarry.models import Chunk
+from quarry.process_memory import ProcessMemory
 from quarry.results import SearchResult
 from quarry.web_fetch_name import WebFetchName
 from tests.task_states import completed, failed
@@ -242,6 +245,30 @@ class TestHealth:
         data = resp.json()
         assert data["fd"] is None
         assert data["status"] == "ok"
+
+    def test_memory_is_a_number_with_unit_and_kind(self, client: TestClient) -> None:
+        """/health reports the daemon's own memory, labelled by what it measures."""
+        memory = client.get("/health").json()["memory"]
+        kind = "physical_footprint" if platform.system() == "Darwin" else "rss"
+        assert (memory["kind"], memory["unit"]) == (kind, "bytes")
+        assert memory["value"] > 0
+        assert memory["unavailable_reason"] is None
+
+    def test_memory_unavailable_is_stated(
+        self, client: TestClient, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        reading = MemoryHealth(
+            kind="rss", unit="bytes", unavailable_reason="no VmRSS line"
+        )
+        monkeypatch.setattr(ProcessMemory, "read", lambda _self: reading)
+        resp = client.get("/health")
+        assert resp.status_code == 200
+        assert resp.json()["memory"] == {
+            "kind": "rss",
+            "unit": "bytes",
+            "value": None,
+            "unavailable_reason": "no VmRSS line",
+        }
 
 
 class TestCaCertRoute:
@@ -1301,6 +1328,8 @@ class TestApiKeyAuth:
     def test_health_exempt_without_key(self, auth_client: TestClient) -> None:
         data = auth_client.get("/health").json()
         assert data["status"] == "ok"
+        # Same tier as ``fd``: resource state is served without a key.
+        assert data["memory"]["unit"] == "bytes"
 
     def test_search_rejected_without_key(self, auth_client: TestClient) -> None:
         assert auth_client.get("/v1/search?q=test").status_code == 401
@@ -4636,6 +4665,14 @@ class TestHealthResponseFdOptional:
         health = HealthResponse.model_validate(payload)
         assert health.fd is not None
         assert (health.fd.open_fds, health.fd.soft_limit) == (42, 8192)
+
+
+class TestHealthResponseMemoryOptional:
+    """A new client must still parse a daemon that predates ``memory``."""
+
+    def test_absent_memory_validates_to_none(self) -> None:
+        payload = TestHealthResponseFdOptional._base_payload()
+        assert HealthResponse.model_validate(payload).memory is None
 
 
 class TestCoverageRoute:

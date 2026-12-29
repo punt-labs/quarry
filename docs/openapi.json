@@ -413,7 +413,7 @@
         "type": "object"
       },
       "HealthResponse": {
-        "description": "The daemon's liveness and readiness snapshot (unversioned; auth-exempt).\n\nCarries liveness (``status``), process uptime, warm/ready ``state``, the wire\n``api_version`` a client negotiates against, the running ``quarry_version``,\nand the daemon's own file-descriptor headroom.",
+        "description": "The daemon's liveness and readiness snapshot (unversioned; auth-exempt).\n\nCarries liveness (``status``), process uptime, warm/ready ``state``, the wire\n``api_version`` a client negotiates against, the running ``quarry_version``,\nand the daemon's own file-descriptor headroom and memory.",
         "properties": {
           "api_version": {
             "title": "Api Version",
@@ -433,6 +433,16 @@
             "anyOf": [
               {
                 "$ref": "#/components/schemas/FinalizeHealth"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "memory": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MemoryHealth"
               },
               {
                 "type": "null"
@@ -538,6 +548,53 @@
           }
         },
         "title": "InsightsResponse",
+        "type": "object"
+      },
+      "MemoryHealth": {
+        "description": "The memory the daemon process holds, labelled by what was measured.\n\n``kind`` is the platform's measure: macOS physical footprint, which counts\ncompressed and swapped pages, or Linux resident set size. ``value`` is null\nexactly when the reading failed, and ``unavailable_reason`` then says why.",
+        "properties": {
+          "kind": {
+            "enum": [
+              "physical_footprint",
+              "rss"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "unavailable_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unavailable Reason"
+          },
+          "unit": {
+            "const": "bytes",
+            "title": "Unit",
+            "type": "string"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Value"
+          }
+        },
+        "required": [
+          "kind",
+          "unit"
+        ],
+        "title": "MemoryHealth",
         "type": "object"
       },
       "RegistrationInfo": {
@@ -919,7 +976,7 @@
     },
     "/health": {
       "get": {
-        "description": "Return liveness, warm ``state``, version fields, and daemon fd headroom.",
+        "description": "Return liveness, warm ``state``, version fields, daemon fd and memory.",
         "operationId": "health_health_get",
         "responses": {
           "200": {

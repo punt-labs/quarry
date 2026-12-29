@@ -288,4 +288,8 @@ class RemoteCli:
                 f"\nHealth: {health.status} (state={health.state}, "
                 f"api={health.api_version}, quarry={health.quarry_version})"
             )
+            memory = health.memory
+            text += "\nDaemon " + (
+                memory.describe() if memory else "memory: not reported by this daemon"
+            )
         self._p.emit(data, text)

@@ -1,6 +1,8 @@
-"""Wire shapes the daemon reports on ``/health``: fd headroom and finalize."""
+"""Wire shapes the daemon reports on ``/health``: fd headroom, memory and finalize."""
 
 from __future__ import annotations
+
+from typing import Literal
 
 from pydantic import BaseModel, Field
 
@@ -14,6 +16,27 @@ class FdHealth(BaseModel):
 
     open_fds: int = Field(ge=0)
     soft_limit: int = Field(gt=0)
+
+
+class MemoryHealth(BaseModel):
+    """The memory the daemon process holds, labelled by what was measured.
+
+    ``kind`` is the platform's measure: macOS physical footprint, which counts
+    compressed and swapped pages, or Linux resident set size. ``value`` is null
+    exactly when the reading failed, and ``unavailable_reason`` then says why.
+    """
+
+    kind: Literal["physical_footprint", "rss"]
+    unit: Literal["bytes"]
+    value: int | None = Field(default=None, ge=0)
+    unavailable_reason: str | None = None
+
+    def describe(self) -> str:
+        """Return the reading as one line, e.g. ``"footprint: 830 MB"``."""
+        label = "footprint" if self.kind == "physical_footprint" else "RSS"
+        if self.value is None:
+            return f"{label}: unknown ({self.unavailable_reason})"
+        return f"{label}: {self.value // (1024 * 1024)} MB"
 
 
 class FinalizeDatabaseHealth(BaseModel):

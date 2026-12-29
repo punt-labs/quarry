@@ -23,7 +23,7 @@ class MetaRoutes(RouteGroup):
     """Liveness, aggregate status, and CA-cert bootstrap."""
 
     def health(self, _request: Request) -> JSONResponse:
-        """Return liveness, warm ``state``, version fields, and daemon fd headroom."""
+        """Return liveness, warm ``state``, version fields, daemon fd and memory."""
         return JSONResponse(
             HealthSnapshot(
                 uptime_seconds=self.ctx.uptime_seconds, state=self.ctx.state

@@ -798,7 +798,10 @@ allocates through the system allocator. The launchd plist still sets the
 variable; nothing reads it there.
 
 macOS memory is judged by physical footprint (`phys_footprint`, what Activity
-Monitor shows), not RSS. The post-sync GC log line reports it.
+Monitor shows), not RSS. The post-sync GC log line and `/health.memory` report
+it through one reader, `ProcessMemory`; Linux reports RSS. `/health` needs no
+key, so `memory` sits beside `fd` and its failure reason names no path. A failed
+reading is `value: null` with a reason; only an older daemon omits the field.
 
 LanceDB's index and metadata caches are not capped. On a 111k-chunk database
 they held 13 MB after 180 searches and under 160 MB after syncs and an

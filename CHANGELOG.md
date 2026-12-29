@@ -14,6 +14,12 @@ across `transform`, `index`, and `connector`).
 
 ## [Unreleased]
 
+### Added
+
+- tool: `/health` reports the daemon's memory as `memory` (`kind`, `unit`,
+  `value`, `unavailable_reason`): physical footprint on macOS, RSS on Linux, in
+  bytes. `quarry remote list --ping` prints it (PL-1673).
+
 ### Changed
 
 - tool: Quarry no longer installs, updates, reports, or removes Codex skills.
