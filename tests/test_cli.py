@@ -630,6 +630,34 @@ class TestRemoteList:
         assert result.exit_code == 0, result.output
         assert line in result.output
 
+    @pytest.mark.parametrize(
+        "memory",
+        [
+            {"kind": "rss", "unit": "bytes"},
+            {"kind": "rss", "unit": "bytes", "value": 1, "unavailable_reason": "x"},
+        ],
+    )
+    def test_ping_rejects_a_contradictory_memory_reading_cleanly(
+        self, monkeypatch: pytest.MonkeyPatch, memory: dict[str, object]
+    ) -> None:
+        monkeypatch.setenv("QUARRY_URL", "wss://env.example:9000")
+        body: dict[str, object] = {
+            "status": "ok",
+            "uptime_seconds": 1.0,
+            "state": "ready",
+            "api_version": "1",
+            "quarry_version": "2.0.0",
+            "memory": memory,
+        }
+        http = MagicMock()
+        http.request.return_value = Response(200, body)
+        with patch.object(TargetResolver, "connect", return_value=QuarryClient(http)):
+            result = runner.invoke(app, ["remote", "list", "--ping"])
+        assert result.exit_code == 1, result.output
+        assert "Malformed response from remote server" in result.output
+        assert "exactly one of" in result.output
+        assert "Traceback" not in result.output
+
 
 class TestConfigErrorRendersCleanly:
     def test_hostless_env_url_exits_1_without_traceback(

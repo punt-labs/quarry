@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
-from typing import Literal
+from typing import Literal, Self
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 
 class FdHealth(BaseModel):
@@ -22,14 +22,21 @@ class MemoryHealth(BaseModel):
     """The memory the daemon process holds, labelled by what was measured.
 
     ``kind`` is the platform's measure: macOS physical footprint, which counts
-    compressed and swapped pages, or Linux resident set size. ``value`` is null
-    exactly when the reading failed, and ``unavailable_reason`` then says why.
+    compressed and swapped pages, or Linux resident set size. Exactly one of
+    ``value`` and ``unavailable_reason`` is set: a figure, or why there is none.
     """
 
     kind: Literal["physical_footprint", "rss"]
     unit: Literal["bytes"]
     value: int | None = Field(default=None, ge=0)
     unavailable_reason: str | None = None
+
+    @model_validator(mode="after")
+    def _figure_or_reason(self) -> Self:
+        if (self.value is None) == (self.unavailable_reason is None):
+            msg = "exactly one of value and unavailable_reason must be set"
+            raise ValueError(msg)
+        return self
 
     def describe(self) -> str:
         """Return the reading as one line, e.g. ``"footprint: 830 MB"``."""

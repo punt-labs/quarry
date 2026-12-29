@@ -4,13 +4,25 @@ from __future__ import annotations
 
 import ctypes
 import errno
+import logging
 import platform
+import threading
 from pathlib import Path
 
 import pytest
+from pydantic import ValidationError
 
+from quarry import process_memory
 from quarry.api.health import MemoryHealth
 from quarry.process_memory import ProcessMemory
+
+
+@pytest.fixture(autouse=True)
+def _unwarned(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Give each test a process that has not logged a failed read yet."""
+    monkeypatch.setattr(
+        process_memory, "_FIRST_FAILURE", threading.Lock(), raising=False
+    )
 
 
 def _on(monkeypatch: pytest.MonkeyPatch, system: str) -> None:
@@ -98,3 +110,84 @@ def test_linux_unreadable_rss_is_reported_as_unavailable(
 )
 def test_reading_describes_itself(reading: MemoryHealth, line: str) -> None:
     assert reading.describe() == line
+
+
+@pytest.mark.parametrize(
+    "fields", [{}, {"value": 1, "unavailable_reason": "no VmRSS line"}]
+)
+def test_reading_needs_exactly_one_of_value_and_reason(
+    fields: dict[str, object],
+) -> None:
+    with pytest.raises(ValidationError, match="exactly one of"):
+        MemoryHealth.model_validate({"kind": "rss", "unit": "bytes"} | fields)
+
+
+def test_non_utf8_process_name_does_not_hide_the_figure(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    _on(monkeypatch, "Linux")
+    status = tmp_path / "status"
+    status.write_bytes(b"Name:\t\xff\xfe\nVmRSS:\t1 kB\n")
+
+    assert ProcessMemory(status).read().value == 1024
+
+
+def test_non_utf8_figure_is_reported_as_unavailable(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    _on(monkeypatch, "Linux")
+    status = tmp_path / "status"
+    status.write_bytes(b"VmRSS:\t\xff\xfe kB\n")
+
+    assert ProcessMemory(status).read().unavailable_reason == "malformed VmRSS line"
+
+
+def test_missing_libc_symbol_is_reported_as_unavailable(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _on(monkeypatch, "Darwin")
+    monkeypatch.setattr(ctypes, "CDLL", lambda *_a, **_k: object())
+
+    reading = ProcessMemory().read()
+
+    assert (reading.value, reading.unavailable_reason) == (
+        None,
+        "proc_pid_rusage is unavailable",
+    )
+
+
+def test_failed_reads_warn_once_with_errno_and_path(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    _on(monkeypatch, "Linux")
+    status = tmp_path / "status"
+
+    with caplog.at_level(logging.WARNING, logger="quarry.process_memory"):
+        first = ProcessMemory(status).read()
+        ProcessMemory(status).read()
+
+    [record] = caplog.records
+    assert f"errno={errno.ENOENT}" in record.getMessage()
+    assert str(status) in record.getMessage()
+    assert str(status) not in first.model_dump_json()
+
+
+def test_failed_footprint_warns_with_errno(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    class _FailingLibc:
+        @staticmethod
+        def proc_pid_rusage(*_args: object) -> int:
+            ctypes.set_errno(errno.EPERM)
+            return -1
+
+    _on(monkeypatch, "Darwin")
+    monkeypatch.setattr(ctypes, "CDLL", lambda *_a, **_k: _FailingLibc())
+
+    with caplog.at_level(logging.WARNING, logger="quarry.process_memory"):
+        ProcessMemory().read()
+
+    [record] = caplog.records
+    assert f"errno={errno.EPERM} source=proc_pid_rusage" in record.getMessage()

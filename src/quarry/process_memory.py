@@ -3,12 +3,20 @@
 from __future__ import annotations
 
 import ctypes
+import logging
 import os
 import platform
+import threading
 from pathlib import Path
-from typing import ClassVar, Self, final
+from typing import ClassVar, Literal, Self, final
 
 from quarry.api.health import MemoryHealth
+
+logger = logging.getLogger(__name__)
+
+# Taken by the first failed read and never released: /health is polled, and one
+# warning per process is enough to say why the figure is missing.
+_FIRST_FAILURE = threading.Lock()
 
 
 class _RusageInfoV0(ctypes.Structure):
@@ -48,7 +56,7 @@ class ProcessMemory:
         return self
 
     def read(self) -> MemoryHealth:
-        """Return the current figure, or why it is unavailable; never raise OSError.
+        """Return the current figure, or why it is unavailable; never raise.
 
         The reason is served unauthenticated on ``/health``, so it names no path.
         """
@@ -61,35 +69,58 @@ class ProcessMemory:
         """Return the current figure as a labelled line for the log."""
         return self.read().describe()
 
-    @staticmethod
-    def _footprint() -> MemoryHealth:
+    def _footprint(self) -> MemoryHealth:
         info = _RusageInfoV0()
-        libc = ctypes.CDLL(None, use_errno=True)
-        # Flavor 0 selects RUSAGE_INFO_V0.
-        if libc.proc_pid_rusage(os.getpid(), 0, ctypes.byref(info)) != 0:
-            return MemoryHealth(
-                kind="physical_footprint",
-                unit="bytes",
-                unavailable_reason=os.strerror(ctypes.get_errno()),
-            )
+        source = "proc_pid_rusage"
+        try:
+            libc = ctypes.CDLL(None, use_errno=True)
+            # Flavor 0 selects RUSAGE_INFO_V0.
+            failed = libc.proc_pid_rusage(os.getpid(), 0, ctypes.byref(info)) != 0
+        except (OSError, AttributeError) as exc:
+            reason = f"{source} is unavailable"
+            code = exc.errno if isinstance(exc, OSError) else None
+            return self._unavailable("physical_footprint", reason, code, source)
+        if failed:
+            code = ctypes.get_errno()
+            reason = os.strerror(code)
+            return self._unavailable("physical_footprint", reason, code, source)
         return MemoryHealth(
             kind="physical_footprint", unit="bytes", value=info.ri_phys_footprint
         )
 
     def _resident(self) -> MemoryHealth:
+        path = self._status_path
         try:
-            with self._status_path.open() as f:
+            # Any process name may sit in this file; only the VmRSS digits matter.
+            with path.open(encoding="utf-8", errors="replace") as f:
                 line = next((ln for ln in f if ln.startswith("VmRSS:")), None)
+            if line is None:
+                return self._unavailable("rss", "no VmRSS line", None, path)
+            match line.split():
+                case [_, kib, "kB"] if kib.isdecimal():
+                    return MemoryHealth(kind="rss", unit="bytes", value=int(kib) * 1024)
+                case _:
+                    pass
         except OSError as exc:
-            return self._no_rss(exc.strerror or type(exc).__name__)
-        if line is None:
-            return self._no_rss("no VmRSS line")
-        match line.split():
-            case [_, kib, "kB"] if kib.isdecimal():
-                return MemoryHealth(kind="rss", unit="bytes", value=int(kib) * 1024)
-            case _:
-                return self._no_rss("malformed VmRSS line")
+            reason = exc.strerror or type(exc).__name__
+            return self._unavailable("rss", reason, exc.errno, path)
+        except ValueError:  # more digits than int() accepts
+            pass
+        return self._unavailable("rss", "malformed VmRSS line", None, path)
 
     @staticmethod
-    def _no_rss(reason: str) -> MemoryHealth:
-        return MemoryHealth(kind="rss", unit="bytes", unavailable_reason=reason)
+    def _unavailable(
+        kind: Literal["physical_footprint", "rss"],
+        reason: str,
+        code: int | None,
+        source: str | Path,
+    ) -> MemoryHealth:
+        """Return a reading without a figure; log *source*, never serve it."""
+        if _FIRST_FAILURE.acquire(blocking=False):
+            logger.warning(
+                "memory reading unavailable: errno=%s source=%s: %s",
+                code,
+                source,
+                reason,
+            )
+        return MemoryHealth(kind=kind, unit="bytes", unavailable_reason=reason)
