@@ -14,6 +14,11 @@ across `transform`, `index`, and `connector`).
 
 ## [Unreleased]
 
+### Security
+
+- infra: require `pyarrow>=26.0.1`. The pyarrow 26.0.0 wheels bundle a Brotli
+  decoder affected by CVE-2026-111497 (PL-2845).
+
 ### Added
 
 - tool: `/health` reports the daemon's memory as `memory` (`kind`, `unit`,

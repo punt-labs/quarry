@@ -42,6 +42,11 @@ def test_specifier_excludes_next_release(name: str, next_release: str) -> None:
     assert Version(next_release) not in _declared(name)
 
 
+def test_pyarrow_specifier_excludes_vulnerable_brotli_release() -> None:
+    # The 26.0.0 wheels bundle the Brotli decoder affected by CVE-2026-111497.
+    assert Version("26.0.0") not in _declared("pyarrow")
+
+
 @pytest.mark.parametrize("name", STORAGE_STACK)
 def test_specifier_has_upper_bound(name: str) -> None:
     operators = {spec.operator for spec in _declared(name)}
