@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from pydantic import BaseModel
 
-from quarry.api.health import FdHealth, FinalizeHealth
+from quarry.api.health import FdHealth, FinalizeHealth, MemoryHealth
 
 
 class HealthResponse(BaseModel):
@@ -12,7 +12,7 @@ class HealthResponse(BaseModel):
 
     Carries liveness (``status``), process uptime, warm/ready ``state``, the wire
     ``api_version`` a client negotiates against, the running ``quarry_version``,
-    and the daemon's own file-descriptor headroom.
+    and the daemon's own file-descriptor headroom and memory.
     """
 
     status: str
@@ -28,6 +28,9 @@ class HealthResponse(BaseModel):
     fd: FdHealth | None = None
     # ``None`` only when parsing an older daemon whose response predates the field.
     finalize: FinalizeHealth | None = None
+    # ``None`` only when parsing an older daemon; a failed reading is an object
+    # with a null ``value``, never an absent field.
+    memory: MemoryHealth | None = None
 
 
 class StatusResponse(BaseModel):

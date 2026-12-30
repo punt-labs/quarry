@@ -9,6 +9,7 @@ from quarry.api import API_VERSION
 from quarry.api.health import FdHealth, FinalizeHealth
 from quarry.fd_headroom import FdHeadroom
 from quarry.finalize_ledger import FinalizeLedgers
+from quarry.process_memory import ProcessMemory
 
 # The running package version, read once at import for the health snapshot.
 _QUARRY_VERSION = version("punt-quarry")
@@ -31,7 +32,7 @@ class HealthSnapshot:
         return self
 
     def payload(self) -> dict[str, object]:
-        """Return the JSON body: liveness, versions, fd headroom, finalize ledger."""
+        """Return the JSON body: liveness, versions, fd, memory, finalize ledger."""
         fd = self._fd_headroom()
         return {
             "status": "ok",
@@ -40,6 +41,7 @@ class HealthSnapshot:
             "api_version": API_VERSION,
             "quarry_version": _QUARRY_VERSION,
             "fd": fd.model_dump() if fd is not None else None,
+            "memory": ProcessMemory().read().model_dump(),
             "finalize": FinalizeHealth(
                 databases=list(FinalizeLedgers.snapshot())
             ).model_dump(),

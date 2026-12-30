@@ -21,7 +21,8 @@ import pytest
 from typer.testing import CliRunner
 
 from quarry.__main__ import app
-from quarry.api import RegistrationInfo, RegistrationList
+from quarry.api import HealthResponse, RegistrationInfo, RegistrationList
+from quarry.api.health import MemoryHealth
 from quarry.client import (
     HttpError,
     QuarryClient,
@@ -597,6 +598,65 @@ class TestRemoteList:
         result = runner.invoke(app, ["remote", "list"])
         assert result.exit_code == 0, result.output
         assert "wss://env.example:9000" in result.output
+
+    @pytest.mark.parametrize(
+        ("memory", "line"),
+        [
+            (
+                MemoryHealth(kind="rss", unit="bytes", value=412 << 20),
+                "RSS: 412 MB",
+            ),
+            (None, "memory: not reported by this daemon"),
+        ],
+    )
+    def test_ping_states_the_daemon_memory(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        memory: MemoryHealth | None,
+        line: str,
+    ) -> None:
+        monkeypatch.setenv("QUARRY_URL", "wss://env.example:9000")
+        client = MagicMock()
+        client.health.return_value = HealthResponse(
+            status="ok",
+            uptime_seconds=1.0,
+            state="ready",
+            api_version="1",
+            quarry_version="2.0.0",
+            memory=memory,
+        )
+        with patch.object(TargetResolver, "connect", return_value=client):
+            result = runner.invoke(app, ["remote", "list", "--ping"])
+        assert result.exit_code == 0, result.output
+        assert line in result.output
+
+    @pytest.mark.parametrize(
+        "memory",
+        [
+            {"kind": "rss", "unit": "bytes"},
+            {"kind": "rss", "unit": "bytes", "value": 1, "unavailable_reason": "x"},
+        ],
+    )
+    def test_ping_rejects_a_contradictory_memory_reading_cleanly(
+        self, monkeypatch: pytest.MonkeyPatch, memory: dict[str, object]
+    ) -> None:
+        monkeypatch.setenv("QUARRY_URL", "wss://env.example:9000")
+        body: dict[str, object] = {
+            "status": "ok",
+            "uptime_seconds": 1.0,
+            "state": "ready",
+            "api_version": "1",
+            "quarry_version": "2.0.0",
+            "memory": memory,
+        }
+        http = MagicMock()
+        http.request.return_value = Response(200, body)
+        with patch.object(TargetResolver, "connect", return_value=QuarryClient(http)):
+            result = runner.invoke(app, ["remote", "list", "--ping"])
+        assert result.exit_code == 1, result.output
+        assert "Malformed response from remote server" in result.output
+        assert "exactly one of" in result.output
+        assert "Traceback" not in result.output
 
 
 class TestConfigErrorRendersCleanly:

@@ -14,6 +14,12 @@ across `transform`, `index`, and `connector`).
 
 ## [Unreleased]
 
+### Added
+
+- tool: `/health` reports the daemon's memory as `memory` (`kind`, `unit`,
+  `value`, `unavailable_reason`): physical footprint on macOS, RSS on Linux, in
+  bytes. `quarry remote list --ping` prints it (PL-1673).
+
 ### Changed
 
 - tool: Quarry no longer installs, updates, reports, or removes Codex skills.
@@ -44,6 +50,8 @@ across `transform`, `index`, and `connector`).
 
 ### Fixed
 
+- index: On macOS the post-sync GC log line reports the daemon's physical
+  footprint (the figure Activity Monitor shows) instead of `RSS: unknown`.
 - index: Quarry keeps a personal disable when shared markers change.
   Failed directory subscriptions recover automatically with exponential
   delays capped at one minute. Recovery checks for missed files.
