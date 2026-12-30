@@ -812,6 +812,8 @@ Linux memory is `VmRSS` plus `VmSwap` from `/proc/self/status`, reported as
 whole reading unavailable, never a partial sum. The kernel writes `VmSwap`
 whether or not it is built with swap support (`task_mem` in
 `fs/proc/task_mmu.c`), so a swapless host reports 0 kB and keeps its figure.
+`VmSwap` counts swapped anonymous private pages only; swapped shared memory is
+not in the figure.
 
 LanceDB's index and metadata caches are not capped. The evidence covers one
 workload of about six minutes on a 111k-chunk database: the caches held 13 MB
