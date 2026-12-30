@@ -603,8 +603,8 @@ class TestRemoteList:
         ("memory", "line"),
         [
             (
-                MemoryHealth(kind="rss", unit="bytes", value=412 << 20),
-                "RSS: 412 MB",
+                MemoryHealth(kind="rss_swap", unit="bytes", value=412 << 20),
+                "RSS+swap: 412 MB",
             ),
             (None, "memory: not reported by this daemon"),
         ],
@@ -633,8 +633,13 @@ class TestRemoteList:
     @pytest.mark.parametrize(
         "memory",
         [
-            {"kind": "rss", "unit": "bytes"},
-            {"kind": "rss", "unit": "bytes", "value": 1, "unavailable_reason": "x"},
+            {"kind": "rss_swap", "unit": "bytes"},
+            {
+                "kind": "rss_swap",
+                "unit": "bytes",
+                "value": 1,
+                "unavailable_reason": "x",
+            },
         ],
     )
     def test_ping_rejects_a_contradictory_memory_reading_cleanly(

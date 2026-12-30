@@ -7,6 +7,8 @@ import logging
 import os
 import platform
 import threading
+from collections.abc import Iterable, Mapping
+from dataclasses import dataclass
 from pathlib import Path
 from typing import ClassVar, Literal, Self, final
 
@@ -37,12 +39,51 @@ class _RusageInfoV0(ctypes.Structure):
     ]
 
 
+@dataclass(eq=False, repr=False)
+class _StatusLineError(ValueError):
+    """A status line that yields no figure; the message names no path."""
+
+    problem: str
+    name: str
+
+    def __str__(self) -> str:
+        return f"{self.problem} {self.name} line"
+
+
+@final
+@dataclass(frozen=True, slots=True)
+class _ProcStatus:
+    """The ``Name: value`` lines of one ``/proc/<pid>/status`` read."""
+
+    _fields: Mapping[str, str]
+
+    @classmethod
+    def parse(cls, lines: Iterable[str]) -> Self:
+        """Index *lines* by the name before the colon."""
+        split = (line.partition(":") for line in lines)
+        return cls({name: rest for name, colon, rest in split if colon})
+
+    def bytes_of(self, name: str) -> int:
+        """Return the ``kB`` figure called *name* in bytes, or raise."""
+        rest = self._fields.get(name)
+        if rest is None:
+            raise _StatusLineError("no", name)
+        match rest.split():
+            case [kib, "kB"] if kib.isdecimal():
+                try:
+                    return int(kib) * 1024
+                except ValueError as exc:  # more digits than int() accepts
+                    raise _StatusLineError("malformed", name) from exc
+            case _:
+                raise _StatusLineError("malformed", name)
+
+
 @final
 class ProcessMemory:
-    """Read this process's memory: physical footprint on macOS, RSS on Linux.
+    """Read this process's memory, counting what has been swapped out.
 
-    RSS on macOS omits compressed and swapped pages, so a daemon holding
-    gigabytes can look small; the physical footprint counts them.
+    RSS alone omits swapped pages, so a daemon holding gigabytes can look
+    small. macOS reports the physical footprint; Linux adds swap to RSS.
     """
 
     __slots__ = ("_status_path",)
@@ -63,7 +104,7 @@ class ProcessMemory:
         # Not sys.platform: mypy narrows on it and rejects the other branch.
         if platform.system() == "Darwin":
             return self._footprint()
-        return self._resident()
+        return self._resident_and_swapped()
 
     def describe(self) -> str:
         """Return the current figure as a labelled line for the log."""
@@ -89,29 +130,23 @@ class ProcessMemory:
             kind="physical_footprint", unit="bytes", value=info.ri_phys_footprint
         )
 
-    def _resident(self) -> MemoryHealth:
+    def _resident_and_swapped(self) -> MemoryHealth:
         path = self._status_path
         try:
-            # Any process name may sit in this file; only the VmRSS digits matter.
+            # Any process name may sit in this file; only the two figures matter.
             with path.open(encoding="utf-8", errors="replace") as f:
-                line = next((ln for ln in f if ln.startswith("VmRSS:")), None)
-            if line is None:
-                return self._unavailable("rss", "no VmRSS line", None, path)
-            match line.split():
-                case [_, kib, "kB"] if kib.isdecimal():
-                    return MemoryHealth(kind="rss", unit="bytes", value=int(kib) * 1024)
-                case _:
-                    pass
+                status = _ProcStatus.parse(f)
+            value = status.bytes_of("VmRSS") + status.bytes_of("VmSwap")
         except OSError as exc:
             reason = exc.strerror or type(exc).__name__
-            return self._unavailable("rss", reason, exc.errno, path)
-        except ValueError:  # more digits than int() accepts
-            pass
-        return self._unavailable("rss", "malformed VmRSS line", None, path)
+            return self._unavailable("rss_swap", reason, exc.errno, path)
+        except _StatusLineError as exc:
+            return self._unavailable("rss_swap", str(exc), None, path)
+        return MemoryHealth(kind="rss_swap", unit="bytes", value=value)
 
     @staticmethod
     def _unavailable(
-        kind: Literal["physical_footprint", "rss"],
+        kind: Literal["physical_footprint", "rss_swap"],
         reason: str,
         code: int | None,
         source: str | Path,
