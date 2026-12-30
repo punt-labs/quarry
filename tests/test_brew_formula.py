@@ -116,7 +116,7 @@ def test_current_lock_pins_lancedb_and_pyarrow_with_lock_hashes(
     assert "lancedb-0.40.0-" in blocks["lancedb"]
     assert arm_wheel["hash"].removeprefix("sha256:") in blocks["lancedb"]
     sdist = _locked(lock, "pyarrow")["sdist"]
-    assert "pyarrow-26.0.0.tar.gz" in blocks["pyarrow"]
+    assert "pyarrow-26.0.1.tar.gz" in blocks["pyarrow"]
     assert sdist["hash"].removeprefix("sha256:") in blocks["pyarrow"]
 
 
