@@ -218,7 +218,7 @@ function pr_loop(unit):
     if unit is architectural (new contract/types/cross-cutting flow,
                               anything touching /search, the embedding
                               pipeline, TLS, or the local↔remote boundary):
-        design mission first, with no prescribed write-set   # standard pipeline
+        design mission first, with no prescribed write-set   # design pipeline
         leader reviews the design end-to-end, cites file:line for each issue
         substantive issues go to the operator as concrete decisions
             (each with a "recommend X"), and implementation WAITS for the
