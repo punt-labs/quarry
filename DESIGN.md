@@ -799,12 +799,21 @@ variable; nothing reads it there.
 
 macOS memory is judged by physical footprint (`phys_footprint`, what Activity
 Monitor shows), not RSS. The post-sync GC log line and `/health.memory` report
-it through one reader, `ProcessMemory`; Linux reports RSS. `/health` needs no
+it through one reader, `ProcessMemory`. `/health` needs no
 key, so `memory` sits beside `fd` and its failure reason names no path. A failed
 reading is `value: null` with a reason, never an exception; the daemon log gets
 one warning per process with the errno and source path. The model rejects a
 reading with both a value and a reason, or neither. Only an older daemon omits
 the field.
+
+Linux memory is `VmRSS` plus `VmSwap` from `/proc/self/status`, reported as
+`rss_swap`. RSS alone omits swapped pages: a daemon holding 3.4 GB of RAM and
+15.7 GB of swap would read as 3.4 GB. A missing or malformed line makes the
+whole reading unavailable, never a partial sum. The kernel writes `VmSwap`
+whether or not it is built with swap support (`task_mem` in
+`fs/proc/task_mmu.c`), so a swapless host reports 0 kB and keeps its figure.
+`VmSwap` counts swapped anonymous private pages only; swapped shared memory is
+not in the figure.
 
 LanceDB's index and metadata caches are not capped. The evidence covers one
 workload of about six minutes on a 111k-chunk database: the caches held 13 MB
@@ -822,7 +831,7 @@ The cause of the 9.6 GB footprint seen on a macOS daemon is unknown; none of
 these measurements reproduced it.
 
 Platforms covered: the LanceDB and arena measurements are from macOS on Apple
-silicon with the CPU provider. CUDA sessions were not measured. The Linux RSS
+silicon with the CPU provider. CUDA sessions were not measured. The Linux
 reader is exercised by CI on Ubuntu; no daemon memory measurements have been
 taken on Linux.
 

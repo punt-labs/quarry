@@ -4512,9 +4512,9 @@
   "src/quarry/process_memory.py": {
     "encapsulation_ratio": 1.0,
     "max_params": 4.0,
-    "max_complexity": 10.0,
-    "complexity_excess": 5.0,
-    "module_size": 90.0,
+    "max_complexity": 6.0,
+    "complexity_excess": 0.89,
+    "module_size": 112.0,
     "init_violations": 0.0,
     "public_attr_violations": 0.0,
     "future_annotations": 1.0

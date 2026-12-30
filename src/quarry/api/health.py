@@ -22,11 +22,12 @@ class MemoryHealth(BaseModel):
     """The memory the daemon process holds, labelled by what was measured.
 
     ``kind`` is the platform's measure: macOS physical footprint, which counts
-    compressed and swapped pages, or Linux resident set size. Exactly one of
-    ``value`` and ``unavailable_reason`` is set: a figure, or why there is none.
+    compressed and swapped pages, or Linux resident set size plus swap. Exactly
+    one of ``value`` and ``unavailable_reason`` is set: a figure, or why there is
+    none.
     """
 
-    kind: Literal["physical_footprint", "rss"]
+    kind: Literal["physical_footprint", "rss_swap"]
     unit: Literal["bytes"]
     value: int | None = Field(default=None, ge=0)
     unavailable_reason: str | None = None
@@ -40,7 +41,7 @@ class MemoryHealth(BaseModel):
 
     def describe(self) -> str:
         """Return the reading as one line, e.g. ``"footprint: 830 MB"``."""
-        label = "footprint" if self.kind == "physical_footprint" else "RSS"
+        label = "footprint" if self.kind == "physical_footprint" else "RSS+swap"
         if self.value is None:
             return f"{label}: unknown ({self.unavailable_reason})"
         return f"{label}: {self.value // (1024 * 1024)} MB"

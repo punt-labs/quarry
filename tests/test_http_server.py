@@ -249,7 +249,7 @@ class TestHealth:
     def test_memory_is_a_number_with_unit_and_kind(self, client: TestClient) -> None:
         """/health reports the daemon's own memory, labelled by what it measures."""
         memory = client.get("/health").json()["memory"]
-        kind = "physical_footprint" if platform.system() == "Darwin" else "rss"
+        kind = "physical_footprint" if platform.system() == "Darwin" else "rss_swap"
         assert (memory["kind"], memory["unit"]) == (kind, "bytes")
         assert memory["value"] > 0
         assert memory["unavailable_reason"] is None
@@ -258,16 +258,16 @@ class TestHealth:
         self, client: TestClient, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         reading = MemoryHealth(
-            kind="rss", unit="bytes", unavailable_reason="no VmRSS line"
+            kind="rss_swap", unit="bytes", unavailable_reason="no VmSwap line"
         )
         monkeypatch.setattr(ProcessMemory, "read", lambda _self: reading)
         resp = client.get("/health")
         assert resp.status_code == 200
         assert resp.json()["memory"] == {
-            "kind": "rss",
+            "kind": "rss_swap",
             "unit": "bytes",
             "value": None,
-            "unavailable_reason": "no VmRSS line",
+            "unavailable_reason": "no VmSwap line",
         }
 
 

@@ -54,16 +54,16 @@ def test_macos_failure_is_reported_as_unavailable(
     assert reading.unavailable_reason == "Operation not permitted"
 
 
-def test_linux_reports_rss_in_bytes(
+def test_linux_counts_swapped_pages(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     _on(monkeypatch, "Linux")
     status = tmp_path / "status"
-    status.write_text("Name:\tquarryd\nVmRSS:\t  2048 kB\n")
+    status.write_text("Name:\tquarryd\nVmRSS:\t  2048 kB\nVmSwap:\t  1024 kB\n")
 
     reading = ProcessMemory(status).read()
 
-    assert reading == MemoryHealth(kind="rss", unit="bytes", value=2048 * 1024)
+    assert reading == MemoryHealth(kind="rss_swap", unit="bytes", value=3072 * 1024)
 
 
 @pytest.mark.parametrize(
@@ -71,10 +71,15 @@ def test_linux_reports_rss_in_bytes(
     [
         (None, "No such file or directory"),
         ("Name:\tquarryd\n", "no VmRSS line"),
-        ("VmRSS:\tgarbage\n", "malformed VmRSS line"),
+        ("VmSwap:\t1 kB\n", "no VmRSS line"),
+        ("VmRSS:\tgarbage\nVmSwap:\t1 kB\n", "malformed VmRSS line"),
+        ("VmRSS:\t1 kB\n", "no VmSwap line"),
+        ("VmRSS:\t1 kB\nVmSwap:\tgarbage\n", "malformed VmSwap line"),
+        ("VmRSS:\t1 kB\nVmSwap:\t1 MB\n", "malformed VmSwap line"),
+        (f"VmRSS:\t1 kB\nVmSwap:\t{'9' * 5000} kB\n", "malformed VmSwap line"),
     ],
 )
-def test_linux_unreadable_rss_is_reported_as_unavailable(
+def test_linux_unreadable_figure_is_reported_as_unavailable(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
     content: str | None,
@@ -87,7 +92,7 @@ def test_linux_unreadable_rss_is_reported_as_unavailable(
 
     reading = ProcessMemory(status).read()
 
-    assert (reading.kind, reading.value) == ("rss", None)
+    assert (reading.kind, reading.value) == ("rss_swap", None)
     # Exact: the reason is served unauthenticated, so it must carry no path.
     assert reading.unavailable_reason == reason
 
@@ -99,10 +104,15 @@ def test_linux_unreadable_rss_is_reported_as_unavailable(
             MemoryHealth(kind="physical_footprint", unit="bytes", value=830 << 20),
             "footprint: 830 MB",
         ),
-        (MemoryHealth(kind="rss", unit="bytes", value=412 << 20), "RSS: 412 MB"),
         (
-            MemoryHealth(kind="rss", unit="bytes", unavailable_reason="no VmRSS line"),
-            "RSS: unknown (no VmRSS line)",
+            MemoryHealth(kind="rss_swap", unit="bytes", value=412 << 20),
+            "RSS+swap: 412 MB",
+        ),
+        (
+            MemoryHealth(
+                kind="rss_swap", unit="bytes", unavailable_reason="no VmSwap line"
+            ),
+            "RSS+swap: unknown (no VmSwap line)",
         ),
     ],
 )
@@ -117,7 +127,7 @@ def test_reading_needs_exactly_one_of_value_and_reason(
     fields: dict[str, object],
 ) -> None:
     with pytest.raises(ValidationError, match="exactly one of"):
-        MemoryHealth.model_validate({"kind": "rss", "unit": "bytes"} | fields)
+        MemoryHealth.model_validate({"kind": "rss_swap", "unit": "bytes"} | fields)
 
 
 def test_non_utf8_process_name_does_not_hide_the_figure(
@@ -125,7 +135,7 @@ def test_non_utf8_process_name_does_not_hide_the_figure(
 ) -> None:
     _on(monkeypatch, "Linux")
     status = tmp_path / "status"
-    status.write_bytes(b"Name:\t\xff\xfe\nVmRSS:\t1 kB\n")
+    status.write_bytes(b"Name:\t\xff\xfe\nVmRSS:\t1 kB\nVmSwap:\t0 kB\n")
 
     assert ProcessMemory(status).read().value == 1024
 

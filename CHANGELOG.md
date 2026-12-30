@@ -17,8 +17,8 @@ across `transform`, `index`, and `connector`).
 ### Added
 
 - tool: `/health` reports the daemon's memory as `memory` (`kind`, `unit`,
-  `value`, `unavailable_reason`): physical footprint on macOS, RSS on Linux, in
-  bytes. `quarry remote list --ping` prints it (PL-1673).
+  `value`, `unavailable_reason`): physical footprint on macOS, RSS plus swap on
+  Linux, in bytes. `quarry remote list --ping` prints it (PL-1673).
 
 ### Changed
 
