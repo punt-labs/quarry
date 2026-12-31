@@ -18,7 +18,8 @@ across `transform`, `index`, and `connector`).
 
 - **tool**: `quarry enable` and `quarry disable` run without a Claude Code
   permission prompt. Either one also removes the prompt rules an earlier version
-  wrote for them, from the settings file of the scope you run it in.
+  wrote for them, from the settings file of the scope you run it in. Rules in a
+  shared `.claude/settings.json` go when you run `quarry enable --scope project`.
   `quarry disable --purge` still prompts, because it deletes indexed data.
 
 ### Fixed
