@@ -82,7 +82,9 @@ class ScopedEnablement:
                 enabled_marker_written=False,
                 import_registered=False,
                 gitignore_ensured=False,
-            ), PermissionChange()
+            ), ProjectPermissions(self._root, self._scope).retire(
+                prepare=PersonalPaths(self._root).verify
+            )
         excluded = (
             False if project else PersonalPaths(self._root).verify(*self._targets())
         )

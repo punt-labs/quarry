@@ -711,10 +711,10 @@
   },
   "src/quarry/claude_settings_permissions.py": {
     "encapsulation_ratio": 1.0,
-    "max_params": 3.0,
+    "max_params": 4.0,
     "max_complexity": 9.0,
-    "complexity_excess": 6.67,
-    "module_size": 120.0,
+    "complexity_excess": 3.82,
+    "module_size": 157.0,
     "init_violations": 0.0,
     "public_attr_violations": 0.0,
     "future_annotations": 1.0
@@ -4434,7 +4434,7 @@
     "max_params": 2.0,
     "max_complexity": 5.0,
     "complexity_excess": 0.0,
-    "module_size": 45.0,
+    "module_size": 50.0,
     "init_violations": 0.0,
     "public_attr_violations": 0.0,
     "future_annotations": 1.0
@@ -4923,8 +4923,8 @@
     "encapsulation_ratio": 1.0,
     "max_params": 3.0,
     "max_complexity": 7.0,
-    "complexity_excess": 4.02,
-    "module_size": 199.0,
+    "complexity_excess": 3.98,
+    "module_size": 201.0,
     "init_violations": 0.0,
     "public_attr_violations": 0.0,
     "future_annotations": 1.0

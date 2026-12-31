@@ -6,12 +6,15 @@ import json
 import os
 import stat
 from pathlib import Path
-from typing import Self, final
+from typing import TYPE_CHECKING, Self, final
 
 from quarry.enablement_state import Scope
 from quarry.file_lock import FileLock
 from quarry.permission_policy import LEGACY_RULES, QUARRY_RULES, PermissionChange
 from quarry.safe_paths import SafeRepoPath
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
 
 
 @final
@@ -29,16 +32,18 @@ class _RuleList:
     _owned: tuple[str, ...]
     _legacy: tuple[str, ...]
 
-    def __new__(cls, settings: dict[str, object], tier: str, *, create: bool) -> Self:
+    def __new__(
+        cls, settings: dict[str, object], tier: str, *, create: bool, source: str
+    ) -> Self:
         permissions = settings.setdefault("permissions", {})
         if not isinstance(permissions, dict):
-            msg = ".claude/settings.json 'permissions' is not an object"
+            msg = f"{source} 'permissions' is not an object"
             raise ValueError(msg)
         rules = (
             permissions.setdefault(tier, []) if create else permissions.get(tier, [])
         )
         if not isinstance(rules, list):
-            msg = f".claude/settings.json 'permissions.{tier}' is not a list"
+            msg = f"{source} 'permissions.{tier}' is not a list"
             raise ValueError(msg)
         self = super().__new__(cls)
         self._rules = rules
@@ -106,21 +111,61 @@ class ProjectPermissions:
         """Remove every quarry rule; return the rules removed."""
         return self._update(add=False)
 
+    def retire(self, *, prepare: Callable[[Path, Path], object]) -> PermissionChange:
+        """Strip only the retired rules, granting nothing.
+
+        *prepare* receives the settings file and its lock file, and runs only
+        when a retired rule is present, before either is written. ``changed``
+        stays empty, as for the rules a grant retires.
+        """
+        return self._reported(lambda: self._retire(prepare))
+
     def _update(self, *, add: bool) -> PermissionChange:
-        """Apply the grant or revoke under the lock, reporting any refusal."""
+        """Apply the grant or revoke under the lock."""
+
+        def edit() -> PermissionChange:
+            if not self._settings_present() and not add:
+                return PermissionChange()
+            with FileLock.shared(self._file.path):
+                return PermissionChange(
+                    changed=self._apply(add=add), settings=self._name
+                )
+
+        return self._reported(edit)
+
+    def _retire(self, prepare: Callable[[Path, Path], object]) -> PermissionChange:
+        if not self._settings_present():
+            return PermissionChange()
+        # Look before locking: with nothing retired, no file is created.
+        if not self._strip_retired(self._read()):
+            return PermissionChange()
+        path = self._file.path
+        prepare(path, path.with_name(f".{path.name}.punt-import.lock"))
+        with FileLock.shared(path):
+            settings = self._read()
+            if self._strip_retired(settings):
+                self._write(settings)
+        return PermissionChange()
+
+    def _strip_retired(self, settings: dict[str, object]) -> tuple[str, ...]:
+        """Remove the retired rules from parsed *settings*; return those removed."""
+        return tuple(
+            rule
+            for tier in LEGACY_RULES
+            for rule in _RuleList(
+                settings, tier, create=False, source=self._name
+            ).retire_legacy()
+        )
+
+    def _reported(self, edit: Callable[[], PermissionChange]) -> PermissionChange:
+        """Run *edit*, reporting any refusal instead of raising it."""
         if self._root.resolve() == Path.home().resolve():
             return PermissionChange(
                 error="the project is the home directory, whose .claude/"
                 "settings.json is user-global"
             )
         try:
-            if not self._settings_present() and not add:
-                return PermissionChange()
-            with FileLock.shared(self._file.path):
-                return PermissionChange(
-                    changed=self._apply(add=add),
-                    settings=f".claude/{self._file.path.name}",
-                )
+            return edit()
         except ValueError as exc:
             return PermissionChange(error=str(exc))
         except OSError as exc:
@@ -146,7 +191,10 @@ class ProjectPermissions:
     def _apply(self, *, add: bool) -> tuple[str, ...]:
         """Edit each tier in place and write the file back if a rule changed."""
         settings = self._read()
-        tiers = [_RuleList(settings, tier, create=add) for tier in QUARRY_RULES]
+        tiers = [
+            _RuleList(settings, tier, create=add, source=self._name)
+            for tier in QUARRY_RULES
+        ]
         changed = tuple(
             rule
             for tier in tiers
@@ -154,8 +202,15 @@ class ProjectPermissions:
         )
         retired = tuple(rule for tier in tiers for rule in tier.retire_legacy())
         if changed or retired:
-            self._file.write_atomic(json.dumps(settings, indent=2) + "\n")
+            self._write(settings)
         return changed
+
+    @property
+    def _name(self) -> str:
+        return f".claude/{self._file.path.name}"
+
+    def _write(self, settings: dict[str, object]) -> None:
+        self._file.write_atomic(json.dumps(settings, indent=2) + "\n")
 
     def _read(self) -> dict[str, object]:
         """Return the parsed settings, ``{}`` when absent; refuse a non-object."""
@@ -164,9 +219,9 @@ class ProjectPermissions:
         except FileNotFoundError:
             return {}
         except json.JSONDecodeError as exc:
-            msg = f".claude/settings.json is not valid JSON ({exc.msg})"
+            msg = f"{self._name} is not valid JSON ({exc.msg})"
             raise ValueError(msg) from exc
         if not isinstance(data, dict):
-            msg = ".claude/settings.json is not a JSON object"
+            msg = f"{self._name} is not a JSON object"
             raise ValueError(msg)
         return data

@@ -9,10 +9,11 @@ from typing import Final
 # § 6): ask beats allow, so these verbs keep prompting while new safe commands
 # work without a rule update. ``login`` retargets the user-global client config
 # and sends QUARRY_API_KEY to the chosen host; ``logout`` and ``remote`` change
-# that connection; ``install``/``uninstall`` manage the daemon; ``enable`` and
-# ``disable`` change permissions in any repo; ``captures``/``skills`` write
-# outside the repo; ``mcp`` starts a server; ``delete`` (CLI and MCP) drops
-# remembered content that cannot be re-ingested. A global option before the
+# that connection; ``install``/``uninstall`` manage the daemon;
+# ``captures``/``skills`` write outside the repo; ``mcp`` starts a server;
+# ``delete`` (CLI and MCP) and ``disable --purge`` drop remembered content that
+# cannot be re-ingested. ``enable`` and ``disable`` themselves never ask: running
+# one is the consent (punt-kit PERM-14). A global option before the
 # verb runs under the broad allow: the ask tier is a safety net, not a security
 # boundary (punt-kit DES-039). The deterministic rule set: enable adds every
 # missing member, disable removes these exact values (§ 2.8).
@@ -27,8 +28,6 @@ QUARRY_RULES: Final[dict[str, tuple[str, ...]]] = {
                 "remote",
                 "install",
                 "uninstall",
-                "enable",
-                "disable",
                 "captures",
                 "skills",
                 "mcp",
@@ -37,13 +36,20 @@ QUARRY_RULES: Final[dict[str, tuple[str, ...]]] = {
                 "prune-mcp-shadow",
             )
         ),
+        "Bash(quarry disable *--purge*)",
         "mcp__quarry__delete",
     ),
 }
 
-# Repo rules an earlier quarry enable granted and this one does not; grant and
-# revoke both strip them. ``Bash(quarry -*)`` made ``quarry --version`` prompt.
-LEGACY_RULES: Final[dict[str, tuple[str, ...]]] = {"ask": ("Bash(quarry -*)",)}
+# Retired rules: ``enable`` and ``disable`` strip these exact values from their
+# own scope's settings file and never add them.
+LEGACY_RULES: Final[dict[str, tuple[str, ...]]] = {
+    "ask": (
+        "Bash(quarry -*)",
+        "Bash(quarry enable:*)",
+        "Bash(quarry disable:*)",
+    )
+}
 
 
 @dataclass(frozen=True, slots=True)
