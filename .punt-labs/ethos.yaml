@@ -2,3 +2,4 @@ agent: claude
 team: quarry
 resolution: repo-only
 checks: quarry-default
+tracker: "Linear: team Punt Labs (PL), label repo:quarry"
