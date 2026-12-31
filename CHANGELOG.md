@@ -14,6 +14,8 @@ across `transform`, `index`, and `connector`).
 
 ## [Unreleased]
 
+## [4.1.0] - 2026-12-30
+
 ### Security
 
 - infra: require `pyarrow>=26.0.1`. The pyarrow 26.0.0 wheels bundle a Brotli
