@@ -14,6 +14,18 @@ across `transform`, `index`, and `connector`).
 
 ## [Unreleased]
 
+### Changed
+
+- **tool**: `quarry enable` and `quarry disable` run without a Claude Code
+  permission prompt. Either one also removes the prompt rules an earlier version
+  wrote for them, from the settings file of the scope you run it in.
+  `quarry disable --purge` still prompts, because it deletes indexed data.
+
+### Fixed
+
+- **tool**: a permission error about `.claude/settings.local.json` names that
+  file instead of `.claude/settings.json`.
+
 ## [4.1.0] - 2026-12-30
 
 ### Security

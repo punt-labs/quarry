@@ -243,6 +243,9 @@ The default `--scope local` writes an ignored marker and guide under
 normal-use allow rules in `.claude/settings.local.json`. If the repository
 doesn't ignore these paths yet, Quarry adds checkout-local Git exclusions.
 
+Neither `quarry enable` nor `quarry disable` raises a Claude Code permission
+prompt. `quarry disable --purge` does, because it deletes indexed data.
+
 Team scripts that previously used bare `quarry enable` or `quarry disable`
 must now pass `--scope project` to change shared enablement.
 Use `quarry enable --scope project` to share the marker and guide under

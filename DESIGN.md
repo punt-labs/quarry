@@ -3771,6 +3771,11 @@ itself standing permission: rules land when the user asks, in the project.
    `QUARRY_RULES` set to `<repo>/.claude/settings.json` (tool-enable-disable.md
    § 2.8) and prints each rule it added.
 3. `quarry disable` removes the same set by exact value. No tag schema.
+   Turning quarry on or off never prompts, so no `ask` rule names `enable`,
+   `disable` or the MCP enablement tool (punt-kit PERM-14). `disable --purge`
+   asks, because purged notes cannot be re-ingested. Both verbs strip the
+   retired `ask` rules (`LEGACY_RULES`) from their own scope's settings file. A
+   personal enable under a project marker grants nothing and only strips them.
 4. The edit takes the cross-tool `.settings.json.punt-import.lock`
    (`FileLock.shared`, also now used for `CLAUDE.md`), refuses a symlinked
    `.claude/` before locking, is symlink-safe (`SafeRepoPath`),

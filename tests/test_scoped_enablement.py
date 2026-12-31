@@ -3,6 +3,7 @@
 import json
 import subprocess
 import sys
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
@@ -12,6 +13,7 @@ from quarry.enable import disable_project, enable_project
 from quarry.enable_report import EnableReport
 from quarry.enablement_state import Activation, Scope
 from quarry.mcp_server import mcp
+from quarry.scoped_enablement import ScopedEnablement
 from tests.fake_registry_client import FakeRegistryClient
 from tests.inert_git import INERT_KINDS, plant_inert_git
 
@@ -225,3 +227,114 @@ async def test_off_mcp_does_not_dispatch_search(
     assert isinstance(result.content[0], TextContent)
     assert "Quarry off" in result.content[0].text
     assert "quarry enable" in result.content[0].text
+
+
+_OLD_RULES = ("Bash(quarry enable:*)", "Bash(quarry disable:*)")
+_UNRELATED = "Bash(git push:*)"
+
+
+def _seed_old_rules(root: Path, name: str) -> Path:
+    path = root / ".claude" / name
+    path.parent.mkdir(exist_ok=True)
+    ask = [_UNRELATED, *_OLD_RULES]
+    path.write_text(json.dumps({"permissions": {"ask": ask}}))
+    return path
+
+
+def _asks(path: Path) -> list[str]:
+    ask: list[str] = json.loads(path.read_text())["permissions"]["ask"]
+    return ask
+
+
+def _shared_checkout(root: Path, client: FakeRegistryClient) -> None:
+    _git(root, "init", "-q")
+    enable_project(root, client, scope=Scope.PROJECT)
+
+
+@pytest.mark.parametrize("scope", [Scope.LOCAL, Scope.PROJECT])
+@pytest.mark.parametrize("action", [enable_project, disable_project])
+def test_enable_and_disable_remove_old_ask_rules(
+    tmp_path: Path, scope: Scope, action: Callable[..., object]
+) -> None:
+    client = FakeRegistryClient()
+    _git(tmp_path, "init", "-q")
+    enable_project(tmp_path, client, scope=scope)
+    settings = _seed_old_rules(tmp_path, scope.settings)
+
+    action(tmp_path, client, scope=scope)
+
+    assert not set(_OLD_RULES) & set(_asks(settings))
+    assert _UNRELATED in _asks(settings)
+
+
+def test_personal_enable_under_project_marker_removes_old_ask_rules(
+    tmp_path: Path,
+) -> None:
+    client = FakeRegistryClient()
+    _shared_checkout(tmp_path, client)
+    shared = _seed_old_rules(tmp_path, "settings.json")
+    shared_before = shared.read_text()
+    personal = _seed_old_rules(tmp_path, "settings.local.json")
+
+    result = enable_project(tmp_path, client)
+
+    assert json.loads(personal.read_text()) == {"permissions": {"ask": [_UNRELATED]}}
+    assert shared.read_text() == shared_before
+    assert result.permissions.changed == ()
+    assert result.permissions.error == ""
+    assert ".punt-import.lock" not in _git(tmp_path, "status", "--porcelain")
+
+
+def test_personal_enable_under_project_marker_without_old_rules_writes_nothing(
+    tmp_path: Path,
+) -> None:
+    client = FakeRegistryClient()
+    _shared_checkout(tmp_path, client)
+    personal = tmp_path / ".claude" / "settings.local.json"
+    personal.write_text('{"theme":"dark"}')
+
+    enable_project(tmp_path, client)
+
+    assert personal.read_text() == '{"theme":"dark"}'
+    assert not list(personal.parent.glob(".settings.local.json*"))
+
+
+def test_personal_enable_reports_a_tracked_personal_settings_file(
+    tmp_path: Path,
+) -> None:
+    client = FakeRegistryClient()
+    _shared_checkout(tmp_path, client)
+    personal = _seed_old_rules(tmp_path, "settings.local.json")
+    before = personal.read_text()
+    _git(tmp_path, "add", "-f", ".claude/settings.local.json")
+
+    result = enable_project(tmp_path, client)
+
+    assert "tracked" in result.permissions.error
+    assert personal.read_text() == before
+
+
+def test_failed_personal_enable_keeps_old_ask_rules(tmp_path: Path) -> None:
+    _shared_checkout(tmp_path, FakeRegistryClient())
+    personal = _seed_old_rules(tmp_path, "settings.local.json")
+    before = personal.read_text()
+
+    def refuse() -> None:
+        raise OSError("daemon unreachable")
+
+    with pytest.raises(OSError, match="daemon unreachable"):
+        ScopedEnablement(tmp_path, Scope.LOCAL).enable(
+            refresh=False, clear_opt_out=False, register=refuse
+        )
+
+    assert personal.read_text() == before
+
+
+def test_invalid_personal_settings_is_reported_by_name(tmp_path: Path) -> None:
+    client = FakeRegistryClient()
+    _shared_checkout(tmp_path, client)
+    (tmp_path / ".claude" / "settings.local.json").write_text("{broken")
+
+    result = enable_project(tmp_path, client)
+
+    assert ".claude/settings.local.json is not valid JSON" in (result.permissions.error)
