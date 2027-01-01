@@ -107,7 +107,12 @@ class RecallInsights:
             return InsightsResponse.disabled()
         try:
             scope = recall.database_hash()
-            return cls.read(scope) if scope else InsightsResponse()
+            if scope:
+                return cls.read(scope)
+            # Capture is on but never got a scope: it did not start.
+            PrivatePath.refuse_links(QuarryHome.root() / "telemetry.db")
+            logger.warning("Local recall insights are unavailable: capture is off")
+            return InsightsResponse(telemetry_available=False)
         except (HomeUnresolvedError, OSError, sqlite3.Error) as exc:
             # Only this error's text is quarry's own; others can carry content.
             why = exc if isinstance(exc, LinkedPathError) else type(exc).__name__

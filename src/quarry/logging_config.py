@@ -86,4 +86,6 @@ class LoggingConfig:
             PrivatePath.refuse_links(QuarryHome.log_root() / "quarry.log")
         except LinkedPathError as exc:
             return LogRedactor.settle(str(exc)) or "a symlinked path"
+        except OSError:
+            pass  # unreadable: the permissions advice below is the answer
         return "check the owner and permissions of that directory"

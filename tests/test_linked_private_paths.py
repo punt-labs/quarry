@@ -121,3 +121,41 @@ def test_logging_failure_names_the_cause_and_still_redacts(
     assert run.returncode == 0, run.stderr
     assert f"{home / '.punt-labs'} is a symlink".replace(str(home), "~") in run.stderr
     assert "s3cretvalue" not in run.stderr
+
+
+def test_insights_say_unavailable_when_the_link_predates_the_daemon(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    _linked_home(tmp_path, monkeypatch)
+    recall = RecallTelemetry(Settings())
+    with recall.running(), caplog.at_level(logging.WARNING):
+        response = RecallInsights.for_daemon(recall)
+    assert not response.telemetry_available
+    assert "is a symlink" in caplog.text
+
+
+def test_logging_survives_an_unsearchable_directory(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("HOME", str(tmp_path))
+    locked = tmp_path / ".punt-labs" / "quarry"
+    locked.mkdir(parents=True)
+    locked.chmod(0)
+    try:
+        run = subprocess.run(
+            [
+                sys.executable,
+                "-c",
+                "from quarry.logging_config import LoggingConfig\nLoggingConfig.hook()",
+            ],
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=20,
+        )
+    finally:
+        locked.chmod(0o700)
+    assert run.returncode == 0, run.stderr
+    assert "check the owner and permissions" in run.stderr
