@@ -16,6 +16,8 @@ across `transform`, `index`, and `connector`).
 
 ### Changed
 
+- infra: Upgrade punt-observe to 0.2.0. Each process now records a startup line,
+  `Configured <role> diagnostics (pid=N)`, in `quarry.log`.
 - **tool**: `quarry enable` and `quarry disable` run without a Claude Code
   permission prompt. Either one also removes the prompt rules an earlier version
   wrote for them, from the settings file of the scope you run it in. Rules in a
@@ -26,6 +28,12 @@ across `transform`, `index`, and `connector`).
 
 - **tool**: a permission error about `.claude/settings.local.json` names that
   file instead of `.claude/settings.json`.
+- **tool**: when `~/.punt-labs` or something inside it is a symlink, `quarry
+  doctor` fails and names it, and `quarry insights` reports telemetry as
+  unavailable instead of zeros or stale counts. `quarry install` no longer ticks
+  a linked log directory.
+- infra: when the diagnostic log cannot be opened, the message says why, and
+  warnings written to stderr are still redacted.
 
 ## [4.1.0] - 2026-12-30
 

@@ -142,6 +142,11 @@ class SettingsChecks:
                 needs=Need.HOME | need,
             ),
             CheckEntry(
+                "Diagnostic log",
+                RecallDiagnostics.diagnostic_log,
+                needs=Need.HOME,
+            ),
+            CheckEntry(
                 "Recall activity",
                 lambda: RecallDiagnostics.recent_activity(pre.settings),
                 needs=need,

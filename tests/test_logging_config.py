@@ -47,7 +47,7 @@ def test_entry_point_configures_shared_role(
     """All public process surfaces select their role and open a private sink."""
     run = _run(tmp_path, *args)
     assert run.returncode == 0, run.stderr
-    assert f"Configured role={role} pid=" in run.stderr
+    assert f"Configured {role} diagnostics (pid=" in run.stderr
     path = tmp_path / ".punt-labs" / "quarry" / "logs" / "quarry.log"
     assert path.stat().st_mode & 0o777 == 0o600
     if role == "mcp":
@@ -82,7 +82,7 @@ def test_detached_dispatch_logs_exit_status(
     )
     run = _run(tmp_path, "-c", script)
     assert run.returncode == code, run.stderr
-    assert "Configured role=worker pid=" in run.stderr
+    assert "Configured worker diagnostics (pid=" in run.stderr
     log = tmp_path / ".punt-labs" / "quarry" / "logs" / "quarry.log"
     assert "Background sync dispatcher started" in log.read_text()
     assert f"Background sync dispatcher {outcome}" in log.read_text()
@@ -105,7 +105,11 @@ def test_hook_breadcrumb_has_one_logger_prefix_and_intact_unknown(
     run = _run(tmp_path, "-c", script)
     assert run.returncode == 0, run.stderr
     path = tmp_path / ".punt-labs/quarry/logs/quarry.log"
-    assert path.read_text() == (
-        "2000-01-01 00:00:00 [INFO] quarry.hooks: pre-compact: "
-        "entered (config=off, payload_ok=unknown) -> skip:config\n"
-    )
+    startup, *written = path.read_text().splitlines()
+    assert "Configured hook diagnostics (pid=" in startup
+    assert written == [
+        (
+            "2000-01-01 00:00:00 [INFO] quarry.hooks: pre-compact: "
+            "entered (config=off, payload_ok=unknown) -> skip:config"
+        )
+    ]

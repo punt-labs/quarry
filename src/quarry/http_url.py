@@ -5,19 +5,23 @@ from __future__ import annotations
 import hashlib
 import logging
 import re
-from typing import ClassVar, Self, final
+from typing import TYPE_CHECKING, ClassVar, Self, final
 from urllib.parse import quote, urlsplit, urlunsplit
 
-from punt_observe.logging.log_form import LogForm
+from punt_observe.logging import LogRedactor
 
 from quarry.capture_url import CaptureUrl
 from quarry.remote import to_netloc
 from quarry.url_syntax import UrlSyntax
 
+if TYPE_CHECKING:
+    from urllib.parse import SplitResult
+
 logger = logging.getLogger(__name__)
 
 _MALFORMED = "malformed URL"
 _UNPARSEABLE = "(unparseable URL)"
+_IMMUTABLE = "HttpUrl is immutable"
 
 
 @final
@@ -90,12 +94,7 @@ class HttpUrl:
             cls._encoded(part) for part in (parts.path, parts.query, parts.fragment)
         )
         path = cls._PARAMS.sub("", encoded[0])
-        # An ASCII URL is fetched exactly as given; otherwise the encoded form.
-        fetch = (
-            raw
-            if encoded == (parts.path, parts.query, parts.fragment)
-            else (urlunsplit((parts.scheme, parts.netloc, *encoded)))
-        )
+        fetch = cls._fetch_form(raw, parts, encoded)
         root = urlunsplit(
             (parts.scheme, to_netloc(parts.hostname or "", parts.port), "/", "", "")
         )
@@ -107,7 +106,7 @@ class HttpUrl:
             "_document_name": urlunsplit(
                 (parts.scheme, netloc, path or "/", cls._query_key(encoded[1]), "")
             ),
-            "_log_form": LogForm.of(parts.scheme, netloc, path),
+            "_log_form": LogRedactor.url_form(parts._replace(netloc=netloc, path=path)),
         }
         for name, value in fields.items():
             object.__setattr__(self, name, value)
@@ -115,12 +114,17 @@ class HttpUrl:
         return self
 
     def __setattr__(self, name: str, value: object) -> None:
-        msg = "HttpUrl is immutable"
-        raise AttributeError(msg)
+        raise AttributeError(_IMMUTABLE)
 
     def __delattr__(self, name: str) -> None:
-        msg = "HttpUrl is immutable"
-        raise AttributeError(msg)
+        raise AttributeError(_IMMUTABLE)
+
+    @staticmethod
+    def _fetch_form(raw: str, parts: SplitResult, encoded: tuple[str, ...]) -> str:
+        """Return an ASCII URL exactly as given, otherwise its encoded form."""
+        if encoded == (parts.path, parts.query, parts.fragment):
+            return raw
+        return urlunsplit((parts.scheme, parts.netloc, *encoded))
 
     @staticmethod
     def _encoded(part: str) -> str:
@@ -187,7 +191,7 @@ class HttpUrl:
         host = tolerant.hostname or ""
         if tolerant.scheme not in cls._DEFAULT_PORTS or not 0 < len(host) <= 253:
             return _UNPARSEABLE
-        return LogForm.of(tolerant.scheme, tolerant.netloc, tolerant.path)
+        return LogRedactor.url_form(tolerant)
 
     @property
     def fetch_url(self) -> str:

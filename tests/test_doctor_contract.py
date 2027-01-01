@@ -948,6 +948,7 @@ _CHECKS = (
     "Shadow repo",
     "Memory corpus",
     "Memory identity",
+    "Diagnostic log",
     "Recall activity",
 )
 

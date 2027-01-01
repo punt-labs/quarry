@@ -39,6 +39,7 @@ class InsightsResponse(BaseModel):
     """The aggregate recall-telemetry snapshot behind ``quarry insights``."""
 
     telemetry_enabled: bool = True
+    telemetry_available: bool = True
     total_queries: int = 0
     empty_result_rate: float = 0.0
     p50_latency_ms: float = 0.0

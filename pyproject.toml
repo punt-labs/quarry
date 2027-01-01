@@ -16,7 +16,7 @@ classifiers = [
     "Topic :: Text Processing :: Indexing",
 ]
 dependencies = [
-    "punt-observe==0.1.1",
+    "punt-observe==0.2.0",
     "pymupdf>=1.25.0",
     # lancedb and pyarrow (below) are the storage stack: they are bounded to the
     # tested minor, not just floored, so pip, uv tool install and Homebrew
@@ -148,6 +148,11 @@ Homepage = "https://github.com/punt-labs/quarry"
 [build-system]
 requires = ["uv_build>=0.9.14,<0.14.0"]
 build-backend = "uv_build"
+
+[tool.uv]
+# punt-oo-ratchet 0.19.0 (dev only) pins punt-observe==0.1.1. Remove this
+# override when a release of it accepts the version required above.
+override-dependencies = ["punt-observe==0.2.0"]
 
 [tool.uv.build-backend]
 module-name = "quarry"
