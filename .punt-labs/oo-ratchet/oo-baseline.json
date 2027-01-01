@@ -2772,9 +2772,9 @@
   "src/quarry/doctor_recall.py": {
     "encapsulation_ratio": 1.0,
     "max_params": 1.0,
-    "max_complexity": 4.0,
-    "complexity_excess": 0.0,
-    "module_size": 45.0,
+    "max_complexity": 7.0,
+    "complexity_excess": 2.0,
+    "module_size": 57.0,
     "init_violations": 0.0,
     "public_attr_violations": 0.0,
     "future_annotations": 1.0
@@ -4804,7 +4804,7 @@
     "max_params": 3.0,
     "max_complexity": 4.0,
     "complexity_excess": 0.0,
-    "module_size": 101.0,
+    "module_size": 104.0,
     "init_violations": 0.0,
     "public_attr_violations": 0.0,
     "future_annotations": 1.0

@@ -3,10 +3,13 @@
 from __future__ import annotations
 
 import logging
+import os
 import subprocess
 import sys
 from typing import TYPE_CHECKING
 from unittest.mock import patch
+
+import pytest
 
 from quarry.api.insights import InsightsResponse
 from quarry.config import Settings
@@ -19,8 +22,6 @@ from quarry.reports import InsightsReport
 
 if TYPE_CHECKING:
     from pathlib import Path
-
-    import pytest
 
 
 def _linked_home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
@@ -159,3 +160,28 @@ def test_logging_survives_an_unsearchable_directory(
         locked.chmod(0o700)
     assert run.returncode == 0, run.stderr
     assert "check the owner and permissions" in run.stderr
+
+
+def test_unavailable_insights_show_no_metrics() -> None:
+    text = InsightsReport(InsightsResponse(telemetry_available=False)).render()
+    assert "unavailable" in text
+    assert "Total queries" not in text
+    assert "0.0" not in text
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root can write anything")
+@pytest.mark.parametrize("locked", ["logs", "logs/quarry.log"])
+def test_doctor_fails_on_an_unwritable_log(
+    locked: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("HOME", str(tmp_path))
+    root = tmp_path / ".punt-labs" / "quarry"
+    (root / "logs").mkdir(parents=True)
+    (root / "logs" / "quarry.log").touch()
+    (root / locked).chmod(0o500)
+    try:
+        report = RecallDiagnostics.diagnostic_log()
+    finally:
+        (root / locked).chmod(0o700)
+    assert not report.passed
+    assert "not writable" in report.message

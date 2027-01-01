@@ -15,6 +15,8 @@ from quarry.recall_insights import RecallInsights
 from quarry.results import CheckResult
 
 if TYPE_CHECKING:
+    from pathlib import Path
+
     from quarry.config import Settings
 
 
@@ -43,9 +45,22 @@ class RecallDiagnostics:
         path = QuarryHome.log_root() / "quarry.log"
         try:
             PrivatePath.refuse_links(path)
+            blocked = RecallDiagnostics._unwritable(path)
         except LinkedPathError as exc:
             return result(passed=False, message=str(exc))
+        except OSError:
+            return result(passed=False, message=f"cannot inspect {path}")
+        if blocked is not None:
+            return result(passed=False, message=f"{blocked} is not writable")
         return result(passed=True, message=str(path))
+
+    @staticmethod
+    def _unwritable(log: Path) -> Path | None:
+        """Return what stops *log* being appended to and rotated, if anything."""
+        if log.exists() and not (log.is_file() and os.access(log, os.W_OK)):
+            return log
+        folder = next(parent for parent in log.parents if parent.exists())
+        return None if os.access(folder, os.W_OK | os.X_OK) else folder
 
     @staticmethod
     def _summary() -> str:
