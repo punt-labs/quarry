@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
+import os
 import sqlite3
 from functools import partial
 from typing import TYPE_CHECKING, final
 
 from punt_observe.telemetry import TelemetryConfig
-from punt_observe.telemetry.config import resolve
 
 from quarry.home_paths import HomeUnresolvedError
 from quarry.recall_insights import RecallInsights
@@ -26,7 +26,7 @@ class RecallDiagnostics:
         """Return a non-required recall check without starting capture."""
         result = partial(CheckResult, name="Recall telemetry", required=False)
         config = TelemetryConfig(enabled=settings.telemetry_enabled)
-        if not resolve("quarry", config).enabled:
+        if not config.under("quarry", os.environ).enabled:
             return result(passed=True, message="disabled")
         try:
             return result(passed=True, message=RecallDiagnostics._summary())

@@ -16,6 +16,11 @@ across `transform`, `index`, and `connector`).
 
 ### Changed
 
+- infra: Upgrade punt-observe to 0.2.0. Its private files (the diagnostic log and
+  the telemetry store) can no longer be reached through a symlink below your home
+  or temporary directory. If `~/.punt-labs` or a directory inside it is a
+  symlink, replace it with a real directory. Each process's startup line in the
+  log now reads `Configured <role> diagnostics (pid=N)`.
 - **tool**: `quarry enable` and `quarry disable` run without a Claude Code
   permission prompt. Either one also removes the prompt rules an earlier version
   wrote for them, from the settings file of the scope you run it in. Rules in a

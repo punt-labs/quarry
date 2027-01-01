@@ -3341,10 +3341,10 @@
   },
   "src/quarry/http_url.py": {
     "encapsulation_ratio": 1.0,
-    "max_params": 2.0,
-    "max_complexity": 11.0,
-    "complexity_excess": 4.62,
-    "module_size": 130.0,
+    "max_params": 3.0,
+    "max_complexity": 10.0,
+    "complexity_excess": 3.79,
+    "module_size": 132.0,
     "init_violations": 0.0,
     "public_attr_violations": 0.0,
     "future_annotations": 1.0
