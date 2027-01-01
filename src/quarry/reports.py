@@ -119,6 +119,8 @@ class InsightsReport:
         """Return key-value lines plus the row breakdowns."""
         info = self._info
         enabled = "enabled" if info.telemetry_enabled else "disabled"
+        if not info.telemetry_available:
+            enabled = "unavailable (see the daemon's log)"
         lines = [
             "▶  quarry insights",
             f"   Telemetry:        {enabled}",

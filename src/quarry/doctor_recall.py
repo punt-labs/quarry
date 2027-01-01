@@ -9,7 +9,8 @@ from typing import TYPE_CHECKING, final
 
 from punt_observe.telemetry import TelemetryConfig
 
-from quarry.home_paths import HomeUnresolvedError
+from quarry.home_paths import HomeUnresolvedError, QuarryHome
+from quarry.private_path import LinkedPathError, PrivatePath
 from quarry.recall_insights import RecallInsights
 from quarry.results import CheckResult
 
@@ -30,8 +31,21 @@ class RecallDiagnostics:
             return result(passed=True, message="disabled")
         try:
             return result(passed=True, message=RecallDiagnostics._summary())
+        except LinkedPathError as exc:
+            return result(passed=False, message=str(exc))
         except (HomeUnresolvedError, OSError, sqlite3.Error):
             return result(passed=False, message="local telemetry unavailable")
+
+    @staticmethod
+    def diagnostic_log() -> CheckResult:
+        """Report whether the shared diagnostic log can be written privately."""
+        result = partial(CheckResult, name="Diagnostic log", required=False)
+        path = QuarryHome.log_root() / "quarry.log"
+        try:
+            PrivatePath.refuse_links(path)
+        except LinkedPathError as exc:
+            return result(passed=False, message=str(exc))
+        return result(passed=True, message=str(path))
 
     @staticmethod
     def _summary() -> str:

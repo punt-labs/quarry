@@ -7,9 +7,16 @@ import os
 import sys
 from typing import Self, final
 
-from punt_observe.logging import LoggingSetupError, Role, configure_logging
+from punt_observe.logging import (
+    LoggingSetupError,
+    LogRedactor,
+    Role,
+    configure_logging,
+)
 
 from quarry.home_paths import HomeUnresolvedError, QuarryHome
+from quarry.private_path import LinkedPathError, PrivatePath
+from quarry.redacted_stderr import RedactedStderr
 
 
 @final
@@ -66,7 +73,17 @@ class LoggingConfig:
         except HomeUnresolvedError:
             sys.stderr.write("quarry: no home directory; durable logs unavailable\n")
         except LoggingSetupError:
+            RedactedStderr.install()
             sys.stderr.write(
                 "quarry: cannot establish private diagnostics "
-                "in ~/.punt-labs/quarry/logs\n"
+                f"in ~/.punt-labs/quarry/logs: {self._why()}\n"
             )
+
+    @staticmethod
+    def _why() -> str:
+        """Say what stops the log, as far as quarry can tell."""
+        try:
+            PrivatePath.refuse_links(QuarryHome.log_root() / "quarry.log")
+        except LinkedPathError as exc:
+            return LogRedactor.settle(str(exc)) or "a symlinked path"
+        return "check the owner and permissions of that directory"

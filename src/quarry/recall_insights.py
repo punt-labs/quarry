@@ -16,6 +16,7 @@ from quarry.api.insights import (
     InsightsResponse,
 )
 from quarry.home_paths import HomeUnresolvedError, QuarryHome
+from quarry.private_path import LinkedPathError, PrivatePath
 from quarry.recall_telemetry import DECAY_LABELS, HIT, SEARCH, VERSION
 
 if TYPE_CHECKING:
@@ -89,6 +90,7 @@ class RecallInsights:
             sqlite3.Error: The local export cannot be queried.
         """
         path = QuarryHome.root() / "telemetry.db"
+        PrivatePath.refuse_links(path)
         if not path.exists():
             return InsightsResponse()
         with closing(
@@ -106,9 +108,11 @@ class RecallInsights:
         try:
             scope = recall.database_hash()
             return cls.read(scope) if scope else InsightsResponse()
-        except (HomeUnresolvedError, OSError, sqlite3.Error):
-            logger.debug("Local recall insights are unavailable")
-            return InsightsResponse()
+        except (HomeUnresolvedError, OSError, sqlite3.Error) as exc:
+            # Only this error's text is quarry's own; others can carry content.
+            why = exc if isinstance(exc, LinkedPathError) else type(exc).__name__
+            logger.warning("Local recall insights are unavailable: %s", why)
+            return InsightsResponse(telemetry_available=False)
 
     def _snapshot(self) -> InsightsResponse:
         total, empty, memory = self._conn.execute(_OVERVIEW, self._args).fetchone()

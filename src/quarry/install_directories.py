@@ -10,6 +10,7 @@ from quarry.db_pointer import SELECTION
 from quarry.doctor_failure import CheckFailure
 from quarry.home_paths import QuarryHome
 from quarry.model_cache import ModelCache
+from quarry.private_path import LinkedPathError, PrivatePath
 from quarry.results import CheckResult
 
 if TYPE_CHECKING:
@@ -67,7 +68,11 @@ class InstallDirectories:
             )
         else:
             try:
+                if label == "logs":
+                    PrivatePath.refuse_links(directory)
                 directory.mkdir(parents=True, exist_ok=True)
+            except LinkedPathError as exc:
+                failure = f"Failed to create the {label} directory: {exc}"
             except OSError as exc:
                 why = CheckFailure.detail(exc)
                 failure = f"Failed to create the {label} directory {directory}: {why}"

@@ -3952,7 +3952,9 @@ implemented:
 
 **Decision.** Use the punt-kit logging and telemetry standards and the
 punt-observe Python package in place of Quarry-owned sink implementations.
-Retain DES-048's diagnostic volume rule and daemon crash hooks. The CLI, MCP
+Retain DES-048's diagnostic volume rule and daemon crash hooks. The one
+exception to that rule is the INFO startup line punt-observe writes for each
+process, which has no off switch. The CLI, MCP
 server, hook entry point, daemon and detached sync dispatcher select their
 own roles and use the same user-private, redacting, rotating `quarry.log`
 under `~/.punt-labs/quarry/logs/`. A detached dispatcher records its start

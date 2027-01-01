@@ -528,6 +528,11 @@
             "title": "Per Collection Hits",
             "type": "array"
           },
+          "telemetry_available": {
+            "default": true,
+            "title": "Telemetry Available",
+            "type": "boolean"
+          },
           "telemetry_enabled": {
             "default": true,
             "title": "Telemetry Enabled",

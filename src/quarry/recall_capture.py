@@ -111,7 +111,11 @@ class RecallCapture:
             # Don't rebuild providers for a salt error that reopening can't fix.
             try:
                 load_salt()
-            except (OSError, RuntimeError, ValueError):
+            except (OSError, RuntimeError, ValueError) as exc:
+                logger.warning(
+                    "Recall telemetry salt is unavailable",
+                    exc_info=RedactedFailure.of(exc),
+                )
                 return
             telemetry.shutdown()
             self._open()
